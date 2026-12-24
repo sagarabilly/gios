@@ -179,7 +179,7 @@ func (h *Hub) loop(ctx context.Context, s *sources.Source, lane chan struct{}) {
 		case <-ctx.Done():
 			return
 		}
-		fails := h.fetch(ctx, s)
+		fails, retry := h.fetch(ctx, s)
 		<-lane
 		if ctx.Err() != nil {
 			return
@@ -190,6 +190,8 @@ func (h *Hub) loop(ctx context.Context, s *sources.Source, lane chan struct{}) {
 			wait = min(max(s.Every, time.Hour), time.Minute<<min(fails, 10))
 		} else if s.Once {
 			wait = 0
+		} else if retry > 0 {
+			wait = retry
 		}
 		next = time.Now().Add(wait)
 	}
@@ -202,7 +204,7 @@ func clip(s string) string {
 	return s
 }
 
-func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int) {
+func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int, retry time.Duration) {
 	h.note(s.ID, func(x *Health) { x.State = "running" })
 	began := time.Now()
 	r, err := func() (r *sources.Result, err error) {
@@ -214,7 +216,7 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int) {
 		return s.Fetch(ctx, h.env)
 	}()
 	if ctx.Err() != nil {
-		return 0
+		return 0, 0
 	}
 	took := time.Since(began).Milliseconds()
 	if err != nil {
@@ -227,10 +229,12 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int) {
 			x.State, x.Err, x.Took, fails = state, clip(err.Error()), took, x.Fails
 		})
 		h.log("%s: %v", s.ID, err)
-		return fails
+		return fails, 0
 	}
 	h.ingest(s, r)
-	h.succeeded(s)
+	if r.Retry == 0 {
+		h.succeeded(s)
+	}
 	h.note(s.ID, func(x *Health) {
 		x.State, x.Err, x.Fails, x.Took, x.Last = "ok", "", 0, took, h.now()
 		if s.Once {
@@ -243,7 +247,7 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int) {
 	if s.Then != "" {
 		poke(h.wake[s.Then])
 	}
-	return 0
+	return 0, r.Retry
 }
 
 // succeeded keeps the books on how far back each feed's record is complete.

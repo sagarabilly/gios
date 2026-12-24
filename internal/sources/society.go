@@ -612,45 +612,83 @@ func parseWB(b []byte) ([]wbRow, error) {
 	return rows, err
 }
 
+// fetchWorldBank collects every table it can. The service leaves some requests
+// hanging at random, so each gets a short wait and another try, and a table
+// that still will not come keeps its last known figures.
 func fetchWorldBank(ctx context.Context, env *Env) (*Result, error) {
 	stats := map[string]*CountryStats{}
-	for _, c := range env.Geo.Countries {
-		stats[c.ISO3] = &CountryStats{Facts: map[string]Fact{}}
+	if old, _, _ := env.Store.GetKV("blob:stats"); old != nil {
+		_, body, _ := strings.Cut(string(old), "\n") // the first line holds the type
+		_ = json.Unmarshal([]byte(body), &stats)
 	}
-	res := &Result{}
+	for _, c := range env.Geo.Countries {
+		if stats[c.ISO3] == nil {
+			stats[c.ISO3] = &CountryStats{Facts: map[string]Fact{}}
+		}
+	}
+	type table struct {
+		path string
+		use  func([]wbRow)
+	}
+	var tables []table
 	for _, in := range indicators {
-		r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, URL: fmt.Sprintf("https://api.worldbank.org/v2/country/all/indicator/%s?format=json&mrnev=1&per_page=400", in.code)})
-		if err != nil {
-			return nil, err
-		}
-		rows, err := parseWB(r.Body)
-		if err != nil {
-			continue // an indicator the Bank has retired
-		}
-		for _, w := range rows {
-			if s := stats[w.ISO3]; s != nil && w.Value != nil {
-				y, _ := strconv.Atoi(w.Date)
-				s.Facts[in.key] = Fact{*w.Value, y}
-				res.Count++
+		tables = append(tables, table{"all/indicator/" + in.code + "?format=json&mrnev=1&per_page=400", func(rows []wbRow) {
+			for _, w := range rows {
+				if s := stats[w.ISO3]; s != nil && w.Value != nil {
+					y, _ := strconv.Atoi(w.Date)
+					s.Facts[in.key] = Fact{*w.Value, y}
+				}
 			}
-		}
+		}})
 	}
 	for _, iso := range geo.Theatres {
-		r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, URL: fmt.Sprintf("https://api.worldbank.org/v2/country/%s/indicator/SP.POP.TOTL?format=json&date=1960:%d&per_page=100", iso, env.Now().Year())})
-		if err != nil {
-			return nil, err
-		}
-		rows, err := parseWB(r.Body)
-		if err != nil {
-			return nil, err
-		}
-		s := stats[iso]
-		for _, w := range rows {
-			if w.Value != nil {
-				s.History = append(s.History, [2]float64{num(w.Date), *w.Value})
+		tables = append(tables, table{fmt.Sprintf("%s/indicator/SP.POP.TOTL?format=json&date=1960:%d&per_page=100", iso, env.Now().Year()), func(rows []wbRow) {
+			var h [][2]float64
+			for _, w := range rows {
+				if w.Value != nil {
+					h = append(h, [2]float64{num(w.Date), *w.Value})
+				}
 			}
-		}
-		sort.Slice(s.History, func(i, j int) bool { return s.History[i][0] < s.History[j][0] })
+			sort.Slice(h, func(i, j int) bool { return h[i][0] < h[j][0] })
+			stats[iso].History = h
+		}})
+	}
+	res := &Result{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	var last error
+	missed := 0
+	lanes := make(chan struct{}, 4)
+	for _, t := range tables {
+		wg.Go(func() {
+			lanes <- struct{}{}
+			defer func() { <-lanes }()
+			var r *egress.Resp
+			var err error
+			for range 3 {
+				if r, err = env.HTTP.Get(ctx, egress.Req{Fresh: true, Timeout: 9 * time.Second, URL: "https://api.worldbank.org/v2/country/" + t.path}); err == nil || ctx.Err() != nil {
+					break
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				missed, last = missed+1, err
+				return
+			}
+			if rows, err := parseWB(r.Body); err == nil { // otherwise the Bank has retired the table
+				t.use(rows)
+				res.Count += len(rows)
+			}
+		})
+	}
+	wg.Wait()
+	if missed == len(tables) {
+		return nil, last
+	}
+	if missed > 0 {
+		res.Retry = 20 * time.Minute
+		res.Note = fmt.Sprintf("%d of %d tables did not answer and will be asked for again.", missed, len(tables))
 	}
 	for iso, s := range stats {
 		if len(s.Facts) == 0 {

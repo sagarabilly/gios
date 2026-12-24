@@ -27,24 +27,24 @@ type local struct {
 	cmd              *exec.Cmd
 }
 
-// findLocal looks for llama-server and one .gguf model in dir.
+// findLocal looks for what scripts/get-model.ps1 puts in dir.
 func findLocal(dir string, logf func(string, ...any)) *local {
 	bin := ""
 	exe := "llama-server"
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
 	}
-	for _, p := range []string{filepath.Join(dir, exe), filepath.Join(dir, "llama", exe)} {
-		if _, err := os.Stat(p); err == nil {
-			bin = p
-		}
+	if p := filepath.Join(dir, "llama", exe); exists(p) {
+		bin = p
 	}
-	models, _ := filepath.Glob(filepath.Join(dir, "*.gguf"))
+	models, _ := filepath.Glob(filepath.Join(dir, "model", "*.gguf"))
 	if bin == "" || len(models) == 0 {
 		return nil
 	}
 	return &local{bin: bin, model: models[0], name: strings.TrimSuffix(filepath.Base(models[0]), ".gguf"), log: logf}
 }
+
+func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 func (l *local) stop() {
 	l.mu.Lock()

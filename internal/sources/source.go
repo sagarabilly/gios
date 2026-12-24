@@ -49,6 +49,7 @@ type Result struct {
 	Same    bool   // the source says nothing has changed
 	Note    string // something the reader should know about this data
 	Grid    *Grid
+	Retry   time.Duration // part of it was missing: ask again this soon
 }
 
 // Source is one scheduled feed.
