@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -122,8 +123,8 @@ type Analysis struct {
 
 // Input is what a run needs.
 type Input struct {
-	Events []*model.Event       // fused, any order
-	Since  map[model.Kind]int64 // when each kind's record becomes complete
+	Events []*model.Event   // fused, any order
+	Since  map[string]int64 // when each feed's record becomes complete
 	Now    int64
 	Geo    *geo.DB
 	Wind   func(lat, lon float64) (speed, toward float64) // nil when unknown
@@ -270,72 +271,80 @@ func (en *engine) hypotheses(out *Analysis) (tests []pairTest, placebo []float64
 	for i := range Hypotheses {
 		h := &Hypotheses[i]
 		v := Verdict{Hypothesis: *h, Status: "too-little-data", P: 1, Q: 1, BackP: 1}
-		start := max(en.since(h.A), en.since(h.B))
+		feedsA, feedsB := h.feeds()
+		// Judging one anchor needs only B's record; judging the pattern needs both.
+		startB := en.since(feedsB)
+		start := max(en.since(feedsA), startB)
 		v.Days = math.Max(0, float64(en.Now-start)/86400)
-		bs := en.pick(h.B, h.PickB)
-		var anchors []*E
+		var bs []*E
+		for _, b := range en.pick(h.B, h.PickB) {
+			if b.T0 >= startB && inRecord(b, feedsB) {
+				bs = append(bs, b)
+			}
+		}
+		var counted, fresh []*E
 		for _, a := range en.pick(h.A, h.PickA) {
 			// An aftershock is not fresh evidence; only its mainshock counts.
-			if a.T0 >= start && en.after[a.ID] == "" {
-				anchors = append(anchors, a)
+			if a.T0 < startB || en.after[a.ID] != "" || a.Props["onset"] == "unknown" {
+				continue
+			}
+			if a.T0 >= start && inRecord(a, feedsA) {
+				counted = append(counted, a)
+			}
+			if !h.Control && max(a.T1, a.T0) >= en.Now-recent {
+				fresh = append(fresh, a)
 			}
 		}
-		if len(anchors) > 600 { // plenty for the statistics; keep the strongest
-			sort.Slice(anchors, func(i, j int) bool { return anchors[i].Mag > anchors[j].Mag })
-			anchors = anchors[:600]
-		}
-		inRecord := 0
-		for _, b := range bs {
-			if b.T0 >= start {
-				inRecord++
-			}
-		}
-		span := en.Now - start
-		if span < int64((h.Hours[1]-h.Hours[0])*3600)*3 || len(anchors) == 0 || inRecord == 0 {
-			v.Anchors = len(anchors)
+		counted, fresh = strongest(counted, 600), strongest(fresh, 300)
+		v.Anchors = len(counted)
+		span := en.Now - startB
+		if span < int64((h.Hours[1]-h.Hours[0])*3600)*3 || len(counted)+len(fresh) == 0 || len(bs) == 0 {
 			v.Statement = en.verdictText(&v)
 			out.Verdicts = append(out.Verdicts, v)
 			continue
 		}
-
-		near := make([][]*E, len(anchors))
-		times := make([][]int64, len(anchors))
-		wins, back := make([]window, len(anchors)), make([]window, len(anchors))
-		for j, a := range anchors {
+		reach := func(a *E) (near []*E, times []int64) {
 			for _, b := range bs {
-				if b.T0 >= start && b.ID != a.ID && h.covers(a, b) {
-					near[j] = append(near[j], b)
-					times[j] = append(times[j], b.T0)
+				if b.ID != a.ID && h.covers(a, b) {
+					near, times = append(near, b), append(times, b.T0)
 				}
 			}
-			wins[j], back[j] = h.span(a), h.mirror(a)
+			return
 		}
 
-		// Only anchors whose whole window has been observed can be compared fairly
-		// with shifted ones.
+		// The pattern. Only anchors whose whole window has been observed can be
+		// compared fairly with shifted ones.
 		var fwd, rev []window
 		var fwdNear, revNear [][]int64
-		for j := range anchors {
-			if wins[j].to <= en.Now {
-				fwd, fwdNear = append(fwd, wins[j]), append(fwdNear, times[j])
+		for _, a := range counted {
+			_, times := reach(a)
+			from, _ := slices.BinarySearch(times, start)
+			if w := h.span(a); w.to <= en.Now {
+				fwd, fwdNear = append(fwd, w), append(fwdNear, times[from:])
 			}
-			if back[j].from >= start {
-				rev, revNear = append(rev, back[j]), append(revNear, times[j])
+			if w := h.mirror(a); w.from >= start {
+				rev, revNear = append(rev, w), append(revNear, times[from:])
 			}
 		}
-		if len(fwd) >= 8 {
+		if v.Anchors = len(fwd); len(fwd) >= 8 {
 			f := shiftTest(fwdNear, fwd, start, en.Now)
 			r := shiftTest(revNear, rev, start, en.Now)
-			v.Anchors, v.Hits, v.Expected, v.Low, v.High, v.P = f.Anchors, f.Hits, f.Expected, f.Low, f.High, f.P
+			v.Hits, v.Expected, v.Low, v.High, v.P = f.Hits, f.Expected, f.Low, f.High, f.P
 			v.BackHits, v.BackP = r.Hits, r.P
 			if f.Tested && r.Tested {
 				v.Status = "tested"
 			}
-		} else {
-			v.Anchors = len(fwd)
 		}
 
-		// Average worldwide rate for an area this size, used as the prior.
+		// One anchor at a time. The prior is the average worldwide rate for an
+		// area this size.
+		places := append(append([]*E{}, counted...), fresh...)
+		near, times := make([][]*E, len(places)), make([][]int64, len(places))
+		wins := make([]window, len(places))
+		for j, a := range places {
+			near[j], times[j] = reach(a)
+			wins[j] = h.span(a)
+		}
 		prior := func(a *E) float64 {
 			share := 1.0
 			if h.Reach == Radius {
@@ -343,65 +352,55 @@ func (en *engine) hypotheses(out *Analysis) (tests []pairTest, placebo []float64
 			} else if h.Reach == Country {
 				share = 1.0 / 200
 			}
-			return float64(inRecord) * math.Min(1, share) / float64(span)
+			return float64(len(bs)) * math.Min(1, share) / float64(span)
 		}
-		score := func(j int, w window, exclude window) (int, float64, float64) {
-			w.to = min(w.to, en.Now)
-			w.from = max(w.from, start)
-			n := countIn(times[j], w)
-			k := len(times[j]) - countIn(times[j], exclude)
-			exposure := float64(span - (min(exclude.to, en.Now) - max(exclude.from, start)))
-			p, exp := surprise(n, k, exposure, float64(w.to-w.from), prior(anchors[j]))
+		// Count inside w, and measure the normal rate from everything outside it.
+		score := func(j int, w window) (n int, exp, p float64) {
+			w.from, w.to = max(w.from, startB), min(w.to, en.Now)
+			n = countIn(times[j], w)
+			p, exp = surprise(n, len(times[j])-n, float64(span-(w.to-w.from)), float64(w.to-w.from), prior(places[j]))
 			return n, exp, p
 		}
 
 		// Placebo: the same places on random dates. A sound test flags about
 		// 5% of these at the 5% level; the measured curve recalibrates it.
 		var mine []float64
-		for range min(3000, 200*len(anchors)) {
-			j := en.rng.IntN(len(anchors))
+		for range min(3000, 200*len(places)) {
+			j := en.rng.IntN(len(places))
 			length := min(wins[j].to-wins[j].from, span/3)
-			at := start + en.rng.Int64N(max(1, span-length))
-			w := window{at, at + length}
-			real := wins[j]
-			if w.from <= real.to && w.to >= real.from {
+			at := startB + en.rng.Int64N(max(1, span-length))
+			if at <= wins[j].to && at+length >= wins[j].from {
 				continue
 			}
-			n, _, p := score(j, w, w)
+			n, _, p := score(j, window{at, at + length})
 			if n == 0 {
 				p = 1
 			}
 			mine = append(mine, p)
 		}
 		sort.Float64s(mine)
-		flagged := sort.SearchFloat64s(mine, 0.05+1e-12)
 		v.Placebos = len(mine)
 		if len(mine) > 0 {
-			v.Placebo = float64(flagged) / float64(len(mine))
+			v.Placebo = float64(sort.SearchFloat64s(mine, 0.05+1e-12)) / float64(len(mine))
 		}
 		placebo = append(placebo, mine...)
 
-		if !h.Control {
-			for j, a := range anchors {
-				if max(a.T1, a.T0) < en.Now-recent {
-					continue
-				}
-				_, exp, p := score(j, wins[j], wins[j])
-				if len(mine) >= 100 {
-					below := sort.SearchFloat64s(mine, p+1e-12)
-					p = math.Max(p, float64(below+1)/float64(len(mine)+1))
-				}
-				pt := pairTest{h: h, a: a, expected: exp, p: p, verdict: len(out.Verdicts)}
-				for _, b := range near[j] {
-					if b.T0 >= wins[j].from && b.T0 <= wins[j].to {
-						pt.bs = append(pt.bs, b)
-					}
-				}
-				if len(pt.bs) == 0 {
-					pt.p = 1 // looked and found nothing, which still counts as a look
-				}
-				tests = append(tests, pt)
+		for j := len(counted); j < len(places); j++ {
+			_, exp, p := score(j, wins[j])
+			if len(mine) >= 100 {
+				below := sort.SearchFloat64s(mine, p+1e-12)
+				p = math.Max(p, float64(below+1)/float64(len(mine)+1))
 			}
+			pt := pairTest{h: h, a: places[j], expected: exp, p: p, verdict: len(out.Verdicts)}
+			for _, b := range near[j] {
+				if inside(wins[j], b.T0) {
+					pt.bs = append(pt.bs, b)
+				}
+			}
+			if len(pt.bs) == 0 {
+				pt.p = 1 // looked and found nothing, which still counts as a look
+			}
+			tests = append(tests, pt)
 		}
 		out.Verdicts = append(out.Verdicts, v)
 	}
@@ -448,11 +447,39 @@ func (en *engine) hypotheses(out *Analysis) (tests []pairTest, placebo []float64
 	return tests, placebo
 }
 
-func (en *engine) since(k model.Kind) int64 {
-	if t, ok := en.Since[k]; ok {
-		return t
+// since is when the record made of these feeds became complete: the latest
+// start among them, because until then part of the picture was missing.
+func (en *engine) since(feeds []string) int64 {
+	at := int64(0)
+	for _, f := range feeds {
+		t, ok := en.Since[f]
+		if !ok {
+			return en.Now
+		}
+		at = max(at, t)
 	}
-	return en.Now
+	return at
+}
+
+// inRecord reports whether one of these feeds observed the event, and knows
+// when it began.
+func inRecord(e *E, feeds []string) bool {
+	if e.Props["onset"] == "unknown" {
+		return false
+	}
+	seen := func(id string) bool {
+		f, _, _ := strings.Cut(id, ":")
+		return slices.Contains(feeds, f)
+	}
+	return seen(e.ID) || slices.ContainsFunc(e.Reports, seen)
+}
+
+func strongest(l []*E, n int) []*E {
+	if len(l) > n {
+		sort.SliceStable(l, func(i, j int) bool { return l[i].Mag > l[j].Mag })
+		l = l[:n]
+	}
+	return l
 }
 
 // audit decides whether the engine should trust itself today.
@@ -752,7 +779,7 @@ func (en *engine) matrix() []Cell {
 	h := Hypothesis{Hours: [2]float64{0, 72}, Reach: Country}
 	usable := func(k model.Kind) []*E {
 		return en.pick(k, func(e *E) bool {
-			return e.ISO3 != "" && en.after[e.ID] == "" && (k != model.Quake || e.Mag >= 4.5)
+			return e.ISO3 != "" && en.after[e.ID] == "" && (k != model.Quake || e.Mag >= 4.5) && inRecord(e, Records[k])
 		})
 	}
 	lists := map[model.Kind][]*E{}
@@ -764,7 +791,7 @@ func (en *engine) matrix() []Cell {
 	for _, ka := range model.Kinds {
 		for _, kb := range model.Kinds {
 			c := Cell{A: ka.Kind, B: kb.Kind, P: 1, Q: 1, Lift: -1, Known: known[[2]model.Kind{ka.Kind, kb.Kind}]}
-			start := max(en.since(ka.Kind), en.since(kb.Kind))
+			start := max(en.since(Records[ka.Kind]), en.since(Records[kb.Kind]))
 			byCountry := map[string][]int64{}
 			for _, b := range lists[kb.Kind] {
 				if b.T0 >= start {

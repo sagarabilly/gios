@@ -27,7 +27,7 @@ func quake(src string, dt int64, lat, lon, mag float64) *event {
 func TestOneEarthquakeFourAgencies(t *testing.T) {
 	in := []*event{
 		quake("jma", 31, 38.3, 142.4, 6.4), quake("emsc", 3, 38.2, 142.6, 6.2), quake("bmkg", -4, 38.4, 142.3, 6.3), quake("usgs", 0, 38.25, 142.45, 6.2),
-		quake("usgs", 95, 38.3, 142.5, 5.9),  // an aftershock a minute and a half later
+		quake("usgs", 95, 38.3, 142.5, 5.9),   // an aftershock a minute and a half later
 		quake("emsc", 97, 38.31, 142.52, 5.8), // and EMSC's view of that aftershock
 		quake("emsc", 1, -20, -70, 6.2),       // same moment, other side of the world
 	}
@@ -91,7 +91,7 @@ func TestRealFeedsAgree(t *testing.T) {
 		}
 	}
 	t.Logf("%d reports became %d earthquakes, %d of them seen by more than one agency", len(all), len(out), merged)
-	if total != len(all) || merged < 10 {
+	if total != len(all) || merged != 4 { // the four quakes that appear in more than one capture
 		t.Errorf("%d of %d reports kept, %d merged", total, len(all), merged)
 	}
 	// Any strong quake both networks list should have become one entry.

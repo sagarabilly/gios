@@ -68,7 +68,7 @@ func All() []Source {
 		{ID: "gdelt", Name: "Coded news events", Org: "The GDELT Project", Class: "academic", Home: "https://www.gdeltproject.org/", Terms: "Free to use, credit GDELT", Every: 5 * minute, Fetch: newGDELT(30 * time.Hour)},
 		{ID: "ioda", Name: "Internet outages", Org: "IODA, Georgia Tech", Class: "academic", Home: "https://ioda.inetintel.cc.gatech.edu/", Terms: "Research and personal use", Every: 15 * minute, Fetch: fetchIODA(3)},
 		{ID: "who", Name: "Disease Outbreak News", Org: "World Health Organization", Class: "official", Home: "https://www.who.int/", Terms: "CC BY-NC-SA 3.0 IGO", Every: 6 * time.Hour,
-			Fetch: simple("https://www.who.int/api/news/diseaseoutbreaknews?$orderby=PublicationDateAndTime%20desc&$top=40&$select=Title,PublicationDateAndTime,ItemDefaultUrl,DonId", ParseWHO)},
+			Fetch: simple("https://www.who.int/api/news/diseaseoutbreaknews?$orderby=PublicationDateAndTime%20desc&$top=100&$select=Title,PublicationDateAndTime,ItemDefaultUrl,DonId", ParseWHO)},
 		{ID: "worldbank", Name: "Population and economy", Org: "World Bank", Class: "official", Home: "https://data.worldbank.org/", Terms: "CC BY 4.0", Every: 7 * 24 * time.Hour, Fetch: fetchWorldBank},
 		{ID: "fx", Name: "Exchange rates", Org: "Frankfurter, central bank rates", Class: "open", Home: "https://frankfurter.dev/", Terms: "Free to use", Every: 12 * time.Hour, Fetch: fetchFX},
 

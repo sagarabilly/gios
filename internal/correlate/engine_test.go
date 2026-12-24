@@ -133,7 +133,11 @@ type sim struct {
 
 func (s *sim) add(k model.Kind, src string, t int64, lat, lon float64, iso string, mag float64, fill func(*model.Event)) *model.Event {
 	s.n++
-	e := &model.Event{ID: fmt.Sprintf("%s:%d", src, s.n), Src: src, Kind: k, Title: fmt.Sprintf("%s %d", k, s.n), T0: t, T1: t, Geo: true, Lat: lat, Lon: lon, ISO3: iso, Mag: mag, Level: 1, Place: "Testville", Props: map[string]any{}}
+	feed := map[string]string{"openmeteo-air": "aqi", "swpc": "kp", "fireball": "bolide", "tsunami": "tsu"}[src]
+	if feed == "" {
+		feed = src
+	}
+	e := &model.Event{ID: fmt.Sprintf("%s:%d", feed, s.n), Src: src, Kind: k, Title: fmt.Sprintf("%s %d", k, s.n), T0: t, T1: t, Geo: true, Lat: lat, Lon: lon, ISO3: iso, Mag: mag, Level: 1, Place: "Testville", Props: map[string]any{}}
 	if fill != nil {
 		fill(e)
 	}
@@ -181,8 +185,10 @@ func nullWorld(seed uint64) *sim {
 	burst(model.Quake, "usgs", 900, 1.5, 4, gr(4.5), func(e *model.Event) { e.Depth = 20 })
 	burst(model.Outage, "ioda", 160, 1.5, 3, gr(1000), outageFill)
 	burst(model.Flood, "gdacs", 180, 0.8, 4, gr(1), gdacsFlood)
-	burst(model.Volcano, "gvp", 60, 0.2, 10, gr(1), func(e *model.Event) { e.Level = model.Caution })
-	burst(model.Fire, "gdacs", 300, 1.5, 6, func() float64 { return 1500 + 4000*s.rng.ExpFloat64() }, nil)
+	burst(model.Volcano, "gdacs", 60, 0.2, 10, gr(1), func(e *model.Event) { e.Level = model.Caution })
+	burst(model.Fire, "firms", 200, 1.5, 6, func() float64 { return 1500 + 4000*s.rng.ExpFloat64() }, func(e *model.Event) { e.Props["MW"] = e.Mag })
+	burst(model.Fire, "eonet", 200, 1.5, 6, func() float64 { return 500 + 4000*s.rng.ExpFloat64() }, nil)
+	burst(model.Drought, "gdacs", 25, 0, 6, gr(1), func(e *model.Event) { e.T1 = min(simNow, e.T0+40*day) })
 	burst(model.Air, "openmeteo-air", 150, 1, 5, gr(160), surgeEpisode)
 	burst(model.Unrest, "gdelt", 250, 1.5, 3, func() float64 { return 5 + 4*s.rng.ExpFloat64() }, nil)
 	burst(model.Object, "fireball", 45, 0, 1, gr(1), func(e *model.Event) { e.Props["sub"] = "bolide" })
@@ -201,7 +207,7 @@ func nullWorld(seed uint64) *sim {
 		s.add(model.Space, "swpc", s.when(), 0, 0, "", 5+2*s.rng.Float64(), geomag)
 	}
 	for range 40 {
-		s.add(model.Space, "swpc", s.when(), 0, 0, "", 1e-5, func(e *model.Event) { e.Geo, e.ISO3, e.Props["sub"] = false, "", "flare" })
+		s.add(model.Space, "flare", s.when(), 0, 0, "", 1e-4, func(e *model.Event) { e.Geo, e.ISO3, e.Props["sub"] = false, "", "flare" })
 	}
 	return s
 }
@@ -210,11 +216,12 @@ func clampLat(v float64) float64 { return math.Max(-85, math.Min(85, v)) }
 func wrapLon(v float64) float64  { return math.Mod(v+540, 360) - 180 }
 
 func analyse(s *sim) *Analysis {
-	since := map[model.Kind]int64{}
-	for _, k := range model.Kinds {
-		since[k.Kind] = simNow - year
+	since := map[string]int64{"eonet": simNow - year, "flare": simNow - year}
+	for _, feeds := range Records {
+		for _, f := range feeds {
+			since[f] = simNow - year
+		}
 	}
-	since[model.News] = simNow - 7*day
 	return Run(Input{Events: s.events, Since: since, Now: simNow, Geo: world})
 }
 
@@ -435,6 +442,24 @@ func TestSharedRhythmIsNotASequence(t *testing.T) {
 	}
 }
 
+// TestNewFeedsAreNotOutbreaks starts a feed halfway through the record. Its
+// first day must not look like a wave of new events.
+func TestNewFeedsAreNotOutbreaks(t *testing.T) {
+	t.Parallel()
+	s := nullWorld(21)
+	for i := range 60 { // a monitor switched on three days ago reports what it finds
+		c := s.country()
+		s.add(model.Quake, "usgs", simNow-4*day-int64(i)*600, c.Lat, c.Lon, c.ISO3, 6.4, nil)
+		s.add(model.Volcano, "gvp", simNow-3*day, c.Lat, c.Lon, c.ISO3, 1, nil)
+		s.add(model.Volcano, "gdacs", simNow-3*day, c.Lat, c.Lon, c.ISO3, 1, func(e *model.Event) { e.Props["onset"] = "unknown" })
+	}
+	for _, r := range analyse(s).Relations {
+		if r.Rule == "quake-volcano" && r.Grade == Consistent && r.Lag < 2*day {
+			t.Fatalf("mistook a new monitor for new eruptions: %s", r.Statement)
+		}
+	}
+}
+
 // TestRiggedControlsBreakTrust fakes an impossible link and checks that the
 // engine reacts by doubting itself.
 func TestRiggedControlsBreakTrust(t *testing.T) {
@@ -445,7 +470,7 @@ func TestRiggedControlsBreakTrust(t *testing.T) {
 		s.add(model.Space, "swpc", at, 0, 0, "", 6, geomag)
 		s.add(model.Quake, "usgs", at+5*3600, 10, 100, "THA", 6.5, func(e *model.Event) { e.Depth = 10 })
 		s.add(model.Flood, "gdacs", at+9*3600, 15, 100, "THA", 1, gdacsFlood)
-		s.add(model.Volcano, "gvp", at+6*3600, -8, 115, "IDN", 1, nil)
+		s.add(model.Volcano, "gdacs", at+6*3600, -8, 115, "IDN", 1, nil)
 	}
 	a := analyse(s)
 	if a.Audit.Trust != "degraded" || a.Audit.Limit >= baseLimit || a.Audit.ControlsFired < 2 {

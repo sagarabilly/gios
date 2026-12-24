@@ -40,7 +40,29 @@ type Hypothesis struct {
 	Downwind  bool             `json:"-"` // smoke and ash travel with the wind, so check it
 	PickA     func(*E) bool    `json:"-"`
 	PickB     func(*E) bool    `json:"-"`
+	FeedA     string           `json:"-"` // overrides Records
+	FeedB     string           `json:"-"`
 	Scale     func(*E) float64 `json:"-"` // footprint in km as a function of the anchor
+}
+
+// Records names, for each kind, the feeds whose history is deep and even
+// enough to count from. Other feeds still appear on the globe, but one that
+// only began yesterday would look like a sudden outbreak of events.
+var Records = map[model.Kind][]string{
+	model.Quake: {"usgs"}, model.Tsunami: {"tsu"}, model.Volcano: {"gdacs", "eonet"}, model.Storm: {"gdacs"}, model.Flood: {"gdacs", "eonet"},
+	model.Weather: {"nws", "wmo", "bmkgw"}, model.Fire: {"firms"}, model.Air: {"aqi"}, model.Drought: {"gdacs"}, model.Space: {"kp"}, model.Outage: {"ioda"},
+	model.Unrest: {"gdelt"}, model.Health: {"who"}, model.Object: {"bolide"},
+}
+
+func (h *Hypothesis) feeds() (a, b []string) {
+	a, b = Records[h.A], Records[h.B]
+	if h.FeedA != "" {
+		a = []string{h.FeedA}
+	}
+	if h.FeedB != "" {
+		b = []string{h.FeedB}
+	}
+	return
 }
 
 // E shortens signatures below.
@@ -49,6 +71,11 @@ type E = model.Event
 func magAtLeast(m float64) func(*E) bool { return func(e *E) bool { return e.Mag >= m } }
 func sub(name string) func(*E) bool      { return func(e *E) bool { return e.Props["sub"] == name } }
 func isSurge(e *E) bool                  { return e.Props["surge"] == true }
+
+// burning selects fires by radiated power, which only satellites report.
+func burning(mw float64) func(*E) bool {
+	return func(e *E) bool { v, _ := e.Props["MW"].(float64); return v >= mw }
+}
 
 // strongQuake is a shallow earthquake large enough to damage infrastructure.
 func strongQuake(e *E) bool { return e.Mag >= 5.5 && e.Depth <= 100 }
@@ -70,15 +97,15 @@ var Hypotheses = []Hypothesis{
 	{ID: "flood-health", A: model.Flood, B: model.Health, Name: "Major flood, then a disease outbreak notice",
 		Mechanism: "Flooding can contaminate drinking water.", Ref: Ref{"WHO: Disease Outbreak News", "https://www.who.int/emergencies/disease-outbreak-news"}, Hours: [2]float64{72, 24 * 60}, Reach: Country, PickA: func(e *E) bool { return e.Src == "gdacs" && e.Level >= model.Caution }},
 	{ID: "fire-air", A: model.Fire, B: model.Air, Name: "Large fire, then a surge in air pollution downwind", Downwind: true,
-		Mechanism: "Smoke carries fine particles for hundreds of kilometres.", Ref: Ref{"WHO: wildfires", "https://www.who.int/health-topics/wildfires"}, Hours: [2]float64{0, 72}, Reach: Radius, Km: 400, PickA: magAtLeast(1500), PickB: isSurge},
+		Mechanism: "Smoke carries fine particles for hundreds of kilometres.", Ref: Ref{"WHO: wildfires", "https://www.who.int/health-topics/wildfires"}, Hours: [2]float64{0, 72}, Reach: Radius, Km: 400, PickA: burning(1500), PickB: isSurge},
 	{ID: "volcano-air", A: model.Volcano, B: model.Air, Name: "Eruption, then a surge in air pollution downwind", Downwind: true,
 		Mechanism: "Ash and sulphur dioxide drift with the wind.", Ref: Ref{"USGS: volcanic ash impacts", "https://volcanoes.usgs.gov/volcanic_ash/"}, Hours: [2]float64{0, 24 * 10}, Reach: Radius, Km: 300, PickA: func(e *E) bool { return e.Level >= model.Caution }, PickB: isSurge},
 	{ID: "drought-fire", A: model.Drought, B: model.Fire, Name: "Drought, then large fires in the same region",
-		Mechanism: "Dry vegetation ignites easily and burns longer.", Ref: Ref{"NIDIS: drought and wildfire", "https://www.drought.gov/sectors/wildfire-management"}, Hours: [2]float64{0, 24 * 30}, Reach: Radius, Km: 600, PickB: func(e *E) bool { return e.Src == "gdacs" }},
+		Mechanism: "Dry vegetation ignites easily and burns longer.", Ref: Ref{"NIDIS: drought and wildfire", "https://www.drought.gov/sectors/wildfire-management"}, Hours: [2]float64{0, 24 * 30}, Reach: Radius, Km: 600, FeedB: "eonet"},
 	{ID: "unrest-outage", A: model.Unrest, B: model.Outage, Name: "Civil unrest, then internet disruption",
 		Mechanism: "Some governments restrict access during unrest.", Ref: Ref{"Access Now: #KeepItOn", "https://www.accessnow.org/campaign/keepiton/"}, Hours: [2]float64{0, 48}, Reach: Country, PickA: magAtLeast(5)},
 	{ID: "flare-storm", A: model.Space, B: model.Space, Name: "Strong solar flare, then a geomagnetic storm",
-		Mechanism: "Flares often accompany ejections that reach Earth in one to four days.", Ref: Ref{"NOAA SWPC: coronal mass ejections", "https://www.swpc.noaa.gov/phenomena/coronal-mass-ejections"}, Hours: [2]float64{15, 96}, Reach: Global, PickA: sub("flare"), PickB: sub("geomag")},
+		Mechanism: "Flares often accompany ejections that reach Earth in one to four days.", Ref: Ref{"NOAA SWPC: coronal mass ejections", "https://www.swpc.noaa.gov/phenomena/coronal-mass-ejections"}, Hours: [2]float64{15, 96}, Reach: Global, FeedA: "flare", PickA: func(e *E) bool { return e.Props["sub"] == "flare" && e.Mag >= 5e-5 }, PickB: sub("geomag")},
 
 	// Negative controls. No accepted mechanism connects these, so the engine
 	// should find nothing. When it does find something here, that is the
