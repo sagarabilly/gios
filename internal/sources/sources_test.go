@@ -3,8 +3,11 @@ package sources
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"fmt"
+	"io"
 	"math"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -584,8 +587,8 @@ func TestCityFeedsDoNotOverwriteEachOther(t *testing.T) {
 	}
 }
 
-func TestWindWeek(t *testing.T) {
-	got := parseWindWeek([]byte(`[["time_tag","speed","density","temperature","bx","by","bz","bt"],
+func TestWindFile(t *testing.T) {
+	got := parseWind([]byte(`[["time_tag","speed","density","temperature","bx","by","bz","bt"],
 		["2026-12-17T20:20:00Z",344.7,1.04,75672.0,-2.11,1.31,-4.81,5.45],
 		["2026-12-17T20:21:00Z",345.0,1.05,75672.0,-2.11,1.31,-4.81,5.45],
 		["2026-12-17T20:25:00Z",null,1.10,75672.0,-2.11,1.31,3.2,5.5]]`))
@@ -596,7 +599,7 @@ func TestWindWeek(t *testing.T) {
 	if len(by["sw.speed"]) != 1 || by["sw.speed"][0] != 344.7 || len(by["sw.bz"]) != 2 || by["sw.bz"][1] != 3.2 || len(by["sw.density"]) != 2 || len(by["sw.bt"]) != 2 {
 		t.Errorf("read %v", by)
 	}
-	if parseWindWeek([]byte("<html>")) != nil {
+	if parseWind([]byte("<html>")) != nil {
 		t.Error("an error page is not data")
 	}
 }
@@ -627,4 +630,70 @@ func TestFirstReadingIsCompared(t *testing.T) {
 	if n.compare(temp, air); n.Norm != nil {
 		t.Error("nothing to compare without a reading")
 	}
+}
+
+type web func(url string) (int, string)
+
+func (f web) RoundTrip(r *http.Request) (*http.Response, error) {
+	code, body := f(r.URL.String())
+	return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: r}, nil
+}
+
+// TestLargeFilesOnlyFillGaps: a feed read every five minutes must not fetch a
+// week each time, but it has to notice that the computer was asleep.
+func TestLargeFilesOnlyFillGaps(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "gios.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	clock := captured.Truncate(5 * time.Minute)
+	var asked []string
+	broken, silent := false, false
+	env := &Env{Store: st, HTTP: egress.New(), Now: func() time.Time { return clock }}
+	env.HTTP.HTTP.Transport = web(func(u string) (int, string) {
+		span := time.Hour
+		if strings.HasSuffix(u, "solar-wind.json") {
+			span = 7 * 24 * time.Hour
+		}
+		asked = append(asked, map[bool]string{true: "hour", false: "week"}[span == time.Hour])
+		if broken {
+			return 500, ""
+		}
+		b := []byte(`[["time_tag","speed","bz"]`)
+		for at := clock.Add(-span); !at.After(clock); at = at.Add(5 * time.Minute) {
+			if !silent || at.Before(clock.Add(-3*time.Hour)) || span == time.Hour {
+				b = fmt.Appendf(b, `,["%s",400,1]`, at.Format("2006-01-02T15:04:05Z"))
+			}
+		}
+		return 200, string(append(b, ']'))
+	})
+	fetch := newSolarWind()
+	run := func(what, want string) {
+		t.Helper()
+		asked = nil
+		if r, err := fetch(context.Background(), env); err == nil && !silent {
+			st.PutSamples(r.Samples)
+		}
+		if got := strings.Join(asked, " "); got != want {
+			t.Errorf("%s: asked for %q, want %q", what, got, want)
+		}
+	}
+	broken = true
+	run("first launch, service down", "week")
+	broken = false
+	run("first launch, second try", "week")
+	for range 3 {
+		clock = clock.Add(5 * time.Minute)
+		run("an ordinary visit", "hour")
+	}
+	clock = clock.Add(8 * time.Hour)
+	run("after a night's sleep", "week")
+	clock = clock.Add(5 * time.Minute)
+	run("awake again", "hour")
+	silent = true // the satellite sends nothing new
+	clock = clock.Add(7 * time.Hour)
+	run("nothing new for hours", "week")
+	clock = clock.Add(5 * time.Minute)
+	run("still nothing", "hour")
 }

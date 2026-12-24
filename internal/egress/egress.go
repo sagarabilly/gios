@@ -8,6 +8,7 @@
 package egress
 
 import (
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -294,6 +296,7 @@ func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", Agent)
+	req.Header.Set("Accept-Encoding", "gzip") // unpacked by read, which counts what was really sent
 	c.mu.Lock()
 	tag := c.tags[q.URL]
 	c.mu.Unlock()
@@ -316,8 +319,8 @@ func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
 		return &Resp{Status: res.StatusCode, NotModified: true}, nil
 	}
 	limit := rule.MaxMB << 20
-	body, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	c.note(h, res.StatusCode, int64(len(body)), err != nil || res.StatusCode >= 400)
+	body, sent, err := read(res, limit+1)
+	c.note(h, res.StatusCode, sent, err != nil || res.StatusCode >= 400)
 	switch {
 	case err != nil:
 		return nil, err
@@ -341,6 +344,36 @@ func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
 		c.mu.Unlock()
 	}
 	return &Resp{Status: res.StatusCode, Body: body, Type: res.Header.Get("Content-Type")}, nil
+}
+
+// counter counts the bytes that came over the network.
+type counter struct {
+	r io.Reader
+	n int64
+}
+
+func (c *counter) Read(b []byte) (int, error) {
+	n, err := c.r.Read(b)
+	c.n += int64(n)
+	return n, err
+}
+
+// read unpacks an answer, up to a size limit that holds for the unpacked data
+// as well, and says how many bytes were really sent.
+func read(res *http.Response, limit int64) (body []byte, sent int64, err error) {
+	wire := &counter{r: res.Body}
+	var from io.Reader = wire
+	if strings.EqualFold(res.Header.Get("Content-Encoding"), "gzip") {
+		z, err := gzip.NewReader(wire)
+		if err == io.EOF {
+			return nil, wire.n, nil // nothing was packed
+		} else if err != nil {
+			return nil, wire.n, err
+		}
+		from = z
+	}
+	body, err = io.ReadAll(io.LimitReader(from, limit))
+	return body, wire.n, err
 }
 
 func (c *Client) note(h *hostState, code int, n int64, failed bool) {

@@ -3,6 +3,7 @@ package sources
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -148,33 +149,51 @@ func kpHistory(ctx context.Context, env *Env) (*Result, error) {
 	return res, nil
 }
 
-// week reports whether the past week of a five-minute series is mostly there.
-func (env *Env) week(ctx context.Context, series string) bool {
-	now := env.Now().Unix()
-	p, err := env.Store.Series(ctx, series, now-7*86400, now)
-	return err != nil || len(p) > 7*288*85/100
+// gap decides between a source's short file and its long one. The long one is
+// needed on the first launch and after the computer was asleep. It is read at
+// most every six hours, because a satellite can fall silent too, and then no
+// file would help.
+type gap struct{ filled time.Time }
+
+func (g *gap) open(ctx context.Context, env *Env, series string, short time.Duration) bool {
+	now := env.Now()
+	if now.Sub(g.filled) < 6*time.Hour {
+		return false
+	}
+	p, err := env.Store.Series(ctx, series, now.Unix()-7*86400, now.Unix())
+	return err == nil && (len(p) < 7*288*85/100 || now.Unix()-p[len(p)-1].T > int64(short/time.Second))
 }
 
-// newSolarWind reads the L1 monitors about an hour upstream of Earth. The live
-// file holds one day, so the first run after a gap also reads the past week.
+// newSolarWind reads the L1 monitors about an hour upstream of Earth. NOAA's
+// file of the past hour is 2 KB, its file of the past week 300.
 func newSolarWind() func(context.Context, *Env) (*Result, error) {
-	asked := false
+	var g gap
 	return func(ctx context.Context, env *Env) (*Result, error) {
-		res, err := fetchSolarWind(ctx, env)
-		if err == nil && !asked && !env.week(ctx, "sw.speed") {
-			asked = true
-			if r, err := env.get(ctx, swpc+"products/geospace/propagated-solar-wind.json"); err == nil && !r.NotModified {
-				res.Samples = append(parseWindWeek(r.Body), res.Samples...) // live readings win
-				res.Same = false
-			}
+		file, long := "propagated-solar-wind-1-hour.json", g.open(ctx, env, "sw.speed", 50*time.Minute)
+		if long {
+			file = "propagated-solar-wind.json"
 		}
-		return res, err
+		r, err := env.get(ctx, swpc+"products/geospace/"+file)
+		if err != nil {
+			return nil, err
+		}
+		if r.NotModified {
+			return &Result{Same: true}, nil
+		}
+		res := &Result{Samples: parseWind(r.Body)}
+		if res.Count = len(res.Samples); res.Count == 0 {
+			return nil, errors.New("unexpected format")
+		}
+		if long {
+			g.filled = env.Now()
+		}
+		return res, nil
 	}
 }
 
-// parseWindWeek reads NOAA's week of solar wind: rows of values under one
-// heading row, stamped with the time they were measured at L1.
-func parseWindWeek(b []byte) []model.Sample {
+// parseWind reads rows of values under one heading row, stamped with the time
+// they were measured at L1. One reading in five minutes is kept.
+func parseWind(b []byte) []model.Sample {
 	var rows [][]any
 	if json.Unmarshal(b, &rows) != nil || len(rows) < 2 {
 		return nil
@@ -205,50 +224,6 @@ func parseWindWeek(b []byte) []model.Sample {
 	return out
 }
 
-func fetchSolarWind(ctx context.Context, env *Env) (*Result, error) {
-	res := &Result{Same: true}
-	var wind []struct {
-		T       string   `json:"time_tag"`
-		Active  bool     `json:"active"`
-		Speed   *float64 `json:"proton_speed"`
-		Density *float64 `json:"proton_density"`
-	}
-	var mag []struct {
-		T      string   `json:"time_tag"`
-		Active bool     `json:"active"`
-		Bt     *float64 `json:"bt"`
-		Bz     *float64 `json:"bz_gsm"`
-	}
-	add := func(series, ts string, v *float64) {
-		if t := unix(ts); v != nil && t > 0 && t%300 == 0 { // five-minute resolution
-			res.Samples = append(res.Samples, model.Sample{Series: series, T: t, V: *v})
-		}
-	}
-	ok1, err := fetchJSON(ctx, env, swpc+"json/rtsw/rtsw_wind_1m.json", &wind)
-	if err != nil {
-		return nil, err
-	}
-	for _, w := range wind {
-		if w.Active {
-			add("sw.speed", w.T, w.Speed)
-			add("sw.density", w.T, w.Density)
-		}
-	}
-	ok2, err := fetchJSON(ctx, env, swpc+"json/rtsw/rtsw_mag_1m.json", &mag)
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range mag {
-		if m.Active {
-			add("sw.bt", m.T, m.Bt)
-			add("sw.bz", m.T, m.Bz)
-		}
-	}
-	res.Same = !ok1 && !ok2
-	res.Count = len(res.Samples)
-	return res, nil
-}
-
 // FlareClass names an X-ray flux in W/m2: 3.2e-6 becomes C3.2.
 func FlareClass(flux float64) string {
 	for _, c := range []struct {
@@ -265,14 +240,17 @@ func FlareClass(flux float64) string {
 // newXray reads the GOES X-ray and proton monitors: six hours at a time, or a
 // week on the first run after a gap.
 func newXray() func(context.Context, *Env) (*Result, error) {
-	asked := false
+	var g gap
 	return func(ctx context.Context, env *Env) (*Result, error) {
-		span := "6-hour"
-		if !asked && !env.week(ctx, "xray") {
+		span, long := "6-hour", g.open(ctx, env, "xray", 5*time.Hour)
+		if long {
 			span = "7-day"
 		}
-		asked = true
-		return fetchXray(ctx, env, span)
+		res, err := fetchXray(ctx, env, span)
+		if err == nil && long {
+			g.filled = env.Now()
+		}
+		return res, err
 	}
 }
 

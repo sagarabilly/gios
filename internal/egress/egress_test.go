@@ -1,8 +1,11 @@
 package egress
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -137,6 +140,55 @@ func TestPausesAreHonoured(t *testing.T) {
 	} {
 		if got := pauseFor(after, clock); got != want {
 			t.Errorf("Retry-After %q: %v, want %v", after, got, want)
+		}
+	}
+}
+
+type answer func(*http.Request) *http.Response
+
+func (f answer) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }
+
+// TestTrafficIsCountedAsSent: many sources pack their files to a tenth. What
+// GIOS says it downloaded must be what crossed the network.
+func TestTrafficIsCountedAsSent(t *testing.T) {
+	pack := func(b []byte) []byte {
+		var z bytes.Buffer
+		w := gzip.NewWriter(&z)
+		w.Write(b)
+		w.Close()
+		return z.Bytes()
+	}
+	text := bytes.Repeat([]byte("solar wind "), 20000)
+	for name, x := range map[string]struct {
+		body   []byte
+		packed bool
+		want   []byte
+		fails  bool
+	}{
+		"packed":          {pack(text), true, text, false},
+		"plain":           {text, false, text, false},
+		"packed, empty":   {nil, true, nil, false},
+		"broken":          {[]byte("this is not gzip at all"), true, nil, true},
+		"a bomb":          {pack(make([]byte, 40<<20)), true, nil, true},
+		"cut off halfway": {pack(text)[:200], true, nil, true},
+	} {
+		c := New()
+		c.HTTP.Transport = answer(func(r *http.Request) *http.Response {
+			if r.Header.Get("Accept-Encoding") != "gzip" {
+				t.Error("packed data was not asked for")
+			}
+			h := http.Header{}
+			if x.packed {
+				h.Set("Content-Encoding", "gzip")
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(x.body)), Header: h, Request: r}
+		})
+		res, err := c.Get(context.Background(), Req{URL: "https://data.gdeltproject.org/x"})
+		if (err != nil) != x.fails || err == nil && !bytes.Equal(res.Body, x.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if n := c.host("data.gdeltproject.org").usage.Bytes; !x.fails && n != int64(len(x.body)) {
+			t.Errorf("%s: counted %d bytes, %d were sent", name, n, len(x.body))
 		}
 	}
 }
