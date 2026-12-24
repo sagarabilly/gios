@@ -174,6 +174,9 @@ func sentence(s string) string {
 	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
 
+// Small words inside hyphenated names: Rostov-on-Don, Port-au-Prince.
+var joining = map[string]bool{"on": true, "upon": true, "de": true, "du": true, "la": true, "le": true, "les": true, "en": true, "au": true, "aux": true, "sur": true, "di": true, "am": true, "der": true, "the": true, "of": true}
+
 // titleCase capitalises each word of an all-caps agency place name.
 func titleCase(s string) string {
 	words := strings.Fields(strings.ToLower(s))
@@ -181,8 +184,13 @@ func titleCase(s string) string {
 		if i > 0 && (w == "of" || w == "the" || w == "and" || w == "near") {
 			continue
 		}
-		r := []rune(w)
-		words[i] = strings.ToUpper(string(r[0])) + string(r[1:])
+		parts := strings.Split(w, "-")
+		for j, p := range parts {
+			if r := []rune(p); len(r) > 0 && (j == 0 || !joining[p]) {
+				parts[j] = strings.ToUpper(string(r[0])) + string(r[1:])
+			}
+		}
+		words[i] = strings.Join(parts, "-")
 	}
 	return strings.Join(words, " ")
 }

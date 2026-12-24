@@ -219,7 +219,7 @@ func (p *pack) storms() {
 		if c := p.env.Geo.ByISO3(e.ISO3); c != nil {
 			where += ", nearest land " + c.Name
 		}
-		p.add("storms", e.Level, true, e.ID, srcsOf(e), "%s, winds of %.0f knots, last reported at %s at %s.", e.Title, e.Mag, where, p.at(max(e.T1, e.T0)))
+		p.add("storms", e.Level, true, e.ID, srcsOf(e), "%s, winds of %.0f knots, reported at %s at %s.", e.Title, e.Mag, p.at(min(p.now, max(e.T1, e.T0))), where)
 	}
 	if len(cyc) == 0 {
 		p.add("storms", model.Info, false, "", []string{"GDACS", "NOAA NHC"}, "No active tropical cyclone is listed.")
@@ -265,15 +265,21 @@ func (p *pack) fires(ctx context.Context) {
 	f := p.events(model.Fire, p.from, func(e *event) bool { return e.Level >= model.Advisory })
 	big := 0
 	for _, e := range f {
-		if v, _ := e.Props["MW"].(float64); v >= 1500 {
+		if v, _ := e.Props["MW"].(float64); v >= 1000 {
 			big++
 		}
 	}
 	if len(f) > 0 {
-		p.add("fire", model.Info, false, "", []string{"NASA FIRMS", "GDACS"}, "%s radiating more than 1,500 MW in the past 24 hours.", count(big, "fire cluster is", "fire clusters are"))
+		p.add("fire", model.Info, false, "", []string{"NASA FIRMS", "GDACS"}, "%s more than 1,000 MW in a single satellite pass within the past 24 hours.", count(big, "fire cluster radiated", "fire clusters radiated"))
 	}
 	for _, e := range f[:min(3, len(f))] {
-		p.add("fire", e.Level, e.Level >= model.Caution, e.ID, srcsOf(e), "%s. %s.", e.Title, e.Why)
+		size := ""
+		if v, _ := e.Props["MW"].(float64); v > 0 {
+			size = fmt.Sprintf(", %.0f MW", v)
+		} else if v, _ := e.Props["ha"].(float64); v > 0 {
+			size = fmt.Sprintf(", %.0f hectares", v)
+		}
+		p.add("fire", e.Level, e.Level >= model.Caution, e.ID, srcsOf(e), "%s%s. %s.", e.Title, size, e.Why)
 	}
 	b, ok := p.h.Blob("cities")
 	if !ok {
@@ -290,7 +296,7 @@ func (p *pack) fires(ctx context.Context) {
 			bad++
 		}
 	}
-	p.add("fire", pick(bad > 0, model.Advisory, model.Info), bad > 0, "", []string{"Copernicus CAMS"}, "%s of the %d monitored cities above the unhealthy air threshold (US AQI 150).", count(bad, "is", "are"), len(cities))
+	p.add("fire", pick(bad > 0, model.Advisory, model.Info), bad > 0, "", []string{"Copernicus CAMS"}, "%d of the %d monitored cities %s above the unhealthy air threshold (US AQI 150).", bad, len(cities), pick(bad == 1, "is", "are"))
 	for _, c := range cities[:min(3, len(cities))] {
 		g := p.env.Geo.City(c.ID)
 		if g == nil || val(c.AQI) <= 150 {
@@ -434,14 +440,14 @@ func (p *pack) ahead() {
 	if b, ok := p.h.Blob("kp-forecast"); ok {
 		var fc []store.Point
 		if json.Unmarshal(b.Data, &fc) == nil && len(fc) > 0 {
-			top := fc[0]
-			for _, x := range fc {
-				if x.V > top.V {
+			var top store.Point
+			for _, x := range fc { // each value covers three hours
+				if x.T+3*3600 > p.now && x.V > top.V {
 					top = x
 				}
 			}
 			g := sources.GScale(top.V)
-			p.add("ahead", pick(g >= 3, model.Caution, model.Info), g > 0, "", []string{"NOAA SWPC"}, "NOAA forecasts a peak Kp of %.1f around %s, %s.", top.V, time.Unix(top.T, 0).UTC().Format("2 Jan 15:04 UTC"), pick(g > 0, fmt.Sprintf("a G%d storm", g), "below storm level"))
+			p.add("ahead", pick(g >= 3, model.Caution, model.Info), g > 0, "", []string{"NOAA SWPC"}, "NOAA forecasts a peak Kp of %.1f in the three hours from %s, %s.", top.V, time.Unix(top.T, 0).UTC().Format("2 Jan 15:04 UTC"), pick(g > 0, fmt.Sprintf("a G%d storm", g), "below storm level"))
 		}
 	}
 	if b, ok := p.h.Blob("neo"); ok {

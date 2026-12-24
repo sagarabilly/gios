@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"hash/fnv"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -110,6 +111,10 @@ func (h *Hub) Load(ctx context.Context) error {
 
 var blobNames = []string{"fires", "gfs", "aurora", "cities", "kp-forecast", "solar", "cme", "neo", "satellites", "stats", "fx", "flights", "clouds", "sun"}
 
+// Expected reports whether a shared data set exists, even if it has not
+// arrived yet.
+func Expected(name string) bool { return slices.Contains(blobNames, name) }
+
 func (h *Hub) restore(key string, v any) {
 	if b, _, err := h.env.Store.GetKV(key); err == nil && b != nil {
 		_ = json.Unmarshal(b, v)
@@ -141,6 +146,7 @@ var spells = map[string]bool{"nws": true, "wmo": true, "bmkgw": true, "openmeteo
 
 // put stores one raw report and reports whether anything changed.
 func (h *Hub) put(e *event) bool {
+	e.Title = model.Tidy(e.Kind, e.Title)
 	c := contentHash(e)
 	if h.sum[e.ID] == c {
 		return false

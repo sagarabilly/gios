@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -387,6 +388,26 @@ type fireCell struct {
 	parent        [2]int
 	south, north  float64
 	west, east    float64
+	pass          map[int64]float64 // megawatts by acquisition time
+}
+
+// brightest returns the power seen in the strongest single overpass. Adding
+// passes together would count the same flames several times a day.
+func brightest(pass map[int64]float64) float64 {
+	times := make([]int64, 0, len(pass))
+	for t := range pass {
+		times = append(times, t)
+	}
+	slices.Sort(times)
+	var best, sum float64
+	for i, t := range times {
+		if i > 0 && t-times[i-1] > 600 {
+			sum = 0
+		}
+		sum += pass[t]
+		best = math.Max(best, sum)
+	}
+	return best
 }
 
 const fireCellDeg = 0.1 // about 11 km
@@ -403,7 +424,7 @@ func ClusterFires(spots []Hotspot, static map[[2]int]bool) []*model.Event {
 		}
 		c := cells[k]
 		if c == nil {
-			c = &fireCell{t0: h.T, t1: h.T, parent: k, south: h.Lat, north: h.Lat, west: h.Lon, east: h.Lon}
+			c = &fireCell{t0: h.T, t1: h.T, parent: k, south: h.Lat, north: h.Lat, west: h.Lon, east: h.Lon, pass: map[int64]float64{}}
 			cells[k] = c
 		}
 		w := math.Max(h.FRP, 0.1)
@@ -412,6 +433,7 @@ func ClusterFires(spots []Hotspot, static map[[2]int]bool) []*model.Event {
 		c.lat += h.Lat * w
 		c.lon += h.Lon * w
 		c.peak = math.Max(c.peak, h.FRP)
+		c.pass[h.T] += h.FRP
 		c.t0, c.t1 = min(c.t0, h.T), max(c.t1, h.T)
 		c.south, c.north = math.Min(c.south, h.Lat), math.Max(c.north, h.Lat)
 		c.west, c.east = math.Min(c.west, h.Lon), math.Max(c.east, h.Lon)
@@ -473,7 +495,11 @@ func ClusterFires(spots []Hotspot, static map[[2]int]bool) []*model.Event {
 		var frp, lat, lon, peak float64
 		t0, t1 := g[0].t0, g[0].t1
 		box := [4]float64{g[0].south, g[0].west, g[0].north, g[0].east}
+		pass := map[int64]float64{}
 		for _, c := range g {
+			for t, mw := range c.pass {
+				pass[t] += mw
+			}
 			n += c.n
 			frp += c.frp
 			lat += c.lat
@@ -488,7 +514,7 @@ func ClusterFires(spots []Hotspot, static map[[2]int]bool) []*model.Event {
 		out = append(out, &model.Event{
 			ID: fmt.Sprintf("firms:%d:%d:%d", t0/86400, root[0], root[1]), Src: "firms", Kind: model.Fire, T0: t0, T1: t1, Upd: t1, Open: true, Geo: true,
 			Lat: round(lat/frp, 3), Lon: round(lon/frp, 3), Radius: round(math.Max(2, geo.Km(box[0], box[1], box[2], box[3])/2), 1),
-			Mag: round(frp, 0), Unit: "MW", URL: "https://firms.modaps.eosdis.nasa.gov/map/",
+			Mag: round(brightest(pass), 0), Unit: "MW", URL: "https://firms.modaps.eosdis.nasa.gov/map/",
 			Props: map[string]any{"detections": n, "peak": round(peak, 0)},
 		})
 	}
@@ -587,6 +613,12 @@ func newFIRMS() (daily, weekly func(context.Context, *Env) (*Result, error)) {
 		if mask := loadMask(env); len(mask) > 0 {
 			events = finishFires(env, ClusterFires(spots, mask))
 		}
+		// NASA's "24 h" file reaches back to the start of yesterday. Counts and
+		// the map cover the last 24 hours only, and so does "still burning".
+		for _, e := range events {
+			e.Open = e.T1 > now-86400
+		}
+		spots = slices.DeleteFunc(spots, func(h Hotspot) bool { return h.T <= now-86400 })
 		return &Result{
 			Events: events, Count: len(spots),
 			Blobs:   map[string]Blob{"fires": {"application/octet-stream", packFires(spots, now), now}},

@@ -97,7 +97,7 @@ var Hypotheses = []Hypothesis{
 	{ID: "flood-health", A: model.Flood, B: model.Health, Name: "Major flood, then a disease outbreak notice",
 		Mechanism: "Flooding can contaminate drinking water.", Ref: Ref{"WHO: Disease Outbreak News", "https://www.who.int/emergencies/disease-outbreak-news"}, Hours: [2]float64{72, 24 * 60}, Reach: Country, PickA: func(e *E) bool { return e.Src == "gdacs" && e.Level >= model.Caution }},
 	{ID: "fire-air", A: model.Fire, B: model.Air, Name: "Large fire, then a surge in air pollution downwind", Downwind: true,
-		Mechanism: "Smoke carries fine particles for hundreds of kilometres.", Ref: Ref{"WHO: wildfires", "https://www.who.int/health-topics/wildfires"}, Hours: [2]float64{0, 72}, Reach: Radius, Km: 400, PickA: burning(1500), PickB: isSurge},
+		Mechanism: "Smoke carries fine particles for hundreds of kilometres.", Ref: Ref{"WHO: wildfires", "https://www.who.int/health-topics/wildfires"}, Hours: [2]float64{0, 72}, Reach: Radius, Km: 400, PickA: burning(1000), PickB: isSurge},
 	{ID: "volcano-air", A: model.Volcano, B: model.Air, Name: "Eruption, then a surge in air pollution downwind", Downwind: true,
 		Mechanism: "Ash and sulphur dioxide drift with the wind.", Ref: Ref{"USGS: volcanic ash impacts", "https://volcanoes.usgs.gov/volcanic_ash/"}, Hours: [2]float64{0, 24 * 10}, Reach: Radius, Km: 300, PickA: func(e *E) bool { return e.Level >= model.Caution }, PickB: isSurge},
 	{ID: "drought-fire", A: model.Drought, B: model.Fire, Name: "Drought, then large fires in the same region",

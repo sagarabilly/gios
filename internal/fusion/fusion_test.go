@@ -204,7 +204,7 @@ func TestGrades(t *testing.T) {
 		{"moderate, mid-ocean", event{Kind: model.Quake, Mag: 5.6, Depth: 10, Lat: 10, Lon: -140}, model.Advisory},
 		{"small, mid-ocean", event{Kind: model.Quake, Mag: 3.1, Depth: 10, Lat: 10, Lon: -140}, model.Info},
 		{"PAGER outranks size", event{Kind: model.Quake, Mag: 5.7, Depth: 10, Lat: 35, Lon: 45, Props: map[string]any{"pager": "red"}}, model.Warning},
-		{"unrest never tops out", event{Kind: model.Unrest, Mag: 90, Props: map[string]any{"type": "Armed violence"}}, model.Caution},
+		{"software-coded news stays an advisory", event{Kind: model.Unrest, Mag: 90, Props: map[string]any{"type": "Armed violence"}}, model.Advisory},
 		{"chronic smog", event{Kind: model.Air, Mag: 410, Props: map[string]any{"surge": false}}, model.Caution},
 		{"sudden smog", event{Kind: model.Air, Mag: 410, Props: map[string]any{"surge": true}}, model.Warning},
 		{"drought", event{Kind: model.Drought, Props: map[string]any{"alert": "red"}}, model.Caution},

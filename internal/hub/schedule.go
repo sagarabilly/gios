@@ -34,11 +34,20 @@ type Health struct {
 
 func (h *Hub) start(ctx context.Context, wg *sync.WaitGroup) {
 	list := sources.All()
+	was := map[string]Health{}
+	h.restore("health", &was)
 	h.mu.Lock()
 	for _, s := range list {
 		h.order = append(h.order, s.ID)
 		h.wake[s.ID] = make(chan struct{}, 1)
 		h.health[s.ID] = &Health{ID: s.ID, Name: s.Name, Org: s.Org, Class: s.Class, Home: s.Home, Terms: s.Terms, Every: int64(s.Every.Seconds()), State: "waiting", Last: h.runs[s.ID]}
+		// A restart does not make fresh data stale: carry on from the last visit.
+		if x, old := h.health[s.ID], was[s.ID]; x.Last > 0 {
+			x.Count, x.Took, x.Note = old.Count, old.Took, old.Note
+			if h.now()-x.Last < 2*x.Every+300 {
+				x.State = "ok"
+			}
+		}
 		if s.ID == "emsc" {
 			h.order = append(h.order, "emsc-live")
 		}
@@ -300,7 +309,12 @@ func (h *Hub) persist() {
 	for k, v := range h.since {
 		since[k] = v
 	}
+	health := map[string]Health{}
+	for k, v := range h.health {
+		health[k] = *v
+	}
 	h.mu.RUnlock()
+	h.save("health", health)
 	h.save("runs", runs)
 	h.save("since", since)
 	spent := map[string]egress.Usage{}

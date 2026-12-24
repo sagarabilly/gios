@@ -1,0 +1,875 @@
+import * as T from 'three'
+import type { City, Ev, Fleet, Kind, Relation } from '../lib/types'
+import { distance, dot, EARTH_KM, greatCircle, latlon, RAD, subsolar, travel, vec, wrap, type V3 } from '../lib/sphere'
+import { GLYPHS, KIND_ORDER } from '../lib/glyph'
+import { calm, CYAN, INK, LEVEL_INK, MAGENTA, rgb } from '../lib/theme'
+import { Hud } from './hud'
+import { Sats } from './sats'
+import { Tiles } from './tiles'
+import { Grid, isobars, Wind } from './wind'
+import * as S from './shaders'
+
+export type Target =
+  | { type: 'event'; ev: Ev }
+  | { type: 'plane'; i: number }
+  | { type: 'sat'; i: number }
+  | { type: 'city'; city: City }
+  | { type: 'country'; id: number }
+
+export interface Show {
+  base: 'tactical' | 'satellite' | 'relief'
+  field: 'none' | 'temp' | 'rain' | 'wind' | 'press'
+  clouds: boolean; night: boolean; borders: boolean; wind: boolean; isobars: boolean; aurora: boolean
+  fires: boolean; flights: boolean; sats: boolean; links: boolean; labels: boolean; graticule: boolean
+}
+interface Flight { from: [number, number, number]; to: [number, number, number]; start: number; time: number; hop: number }
+interface Stroke { pts: V3[]; color: [number, number, number]; a: number; width: number; dash?: number }
+
+const FOV = 30
+const TAN = Math.tan((FOV / 2) * RAD)
+const NEAREST = 0.018
+const FARTHEST = 7
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
+
+export class Globe {
+  readonly view = { lat: 8, lon: 112, alt: 3.4 }
+  readonly shared: Record<string, T.IUniform>
+  events: Ev[] = []
+  cities: City[] = []
+  fleet: Fleet | null = null
+  readonly sats: Sats
+  peaks: { lat: number; lon: number; p: number; high: boolean }[] = []
+  chosen: string | null = null
+  hovered: Target | null = null
+  pickedPlane = -1
+  show: Show
+  time = Date.now() / 1000
+  live = true
+  width = 1
+  height = 1
+  fps = 0
+
+  onPick: (t: Target | null) => void = () => {}
+  onHover: (t: Target | null, x: number, y: number) => void = () => {}
+  onView: () => void = () => {}
+
+  private readonly gl: T.WebGLRenderer
+  private readonly scene = new T.Scene()
+  private readonly cam = new T.PerspectiveCamera(FOV, 1, 0.01, 20)
+  private readonly matrix = new T.Matrix4()
+  private readonly hud: Hud
+  private readonly tiles: Tiles
+  private readonly wind: Wind
+  private readonly epoch = Math.floor(Date.now() / 3.6e6) // hours
+  private readonly earth: T.ShaderMaterial
+  private readonly marks: T.Mesh
+  private readonly rings: T.Mesh
+  private readonly planes: T.Mesh
+  private readonly embers: T.Points
+  private readonly lines: Record<'coast' | 'border' | 'province' | 'isobar', T.LineSegments>
+  private readonly ribbons: Record<'links' | 'tracks' | 'focus' | 'outline', T.Mesh>
+  private units: V3[] = []
+  private ids: Uint8Array | null = null
+  private filter = { hours: 24, minLevel: 0, kinds: 0xffff }
+  private inScope: (e: Ev) => boolean = () => true
+  private flight: Flight | null = null
+  private spin: [number, number] = [0, 0]
+  private drag: { x: number; y: number; px: number; py: number; t: number; moved: boolean } | null = null
+  private raf = 0
+  private last = 0
+  private windAt = 0
+  private ratio: number
+  private slow = 0
+  private dirty = true
+  private awake = 0
+  private readonly off = new AbortController()
+
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly glass: HTMLCanvasElement, show: Show) {
+    this.show = { ...show }
+    this.ratio = Math.min(devicePixelRatio || 1, 1.5)
+    this.gl = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
+    this.gl.outputColorSpace = T.LinearSRGBColorSpace // the shaders work in display values throughout
+    this.gl.autoClear = false
+    const blank = new T.DataTexture(new Uint8Array(4), 1, 1)
+    blank.needsUpdate = true
+    const u = (value: unknown): T.IUniform => ({ value })
+    this.shared = {
+      uEye: u(new T.Vector3(0, 0, 4)), uSun: u(new T.Vector3(1, 0, 0)), uRes: u(new T.Vector2(1, 1)), uRatio: u(this.ratio), uAnim: u(0), uAlt: u(3),
+      uNight: u(blank), uCloud: u(blank), uField: u(blank), uAurora: u(blank), uIds: u(blank),
+      uNightOn: u(0), uCloudOn: u(0), uFieldOn: u(0), uAuroraOn: u(0), uGridOn: u(1), uGrid: u(15), uPick: u(0), uHover: u(0), uPicked: u(0),
+      uLevels: u(LEVEL_INK.map((c) => new T.Vector3(...rgb(c)))),
+    }
+    const glass3 = (vertexShader: string, fragmentShader: string, uniforms: Record<string, T.IUniform> = {}, extra: Partial<T.ShaderMaterialParameters> = {}) =>
+      new T.ShaderMaterial({ uniforms: { ...this.shared, ...uniforms }, vertexShader, fragmentShader, transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide, ...extra })
+    const add = <O extends T.Object3D>(o: O, order: number) => {
+      o.renderOrder = order
+      o.frustumCulled = false
+      this.scene.add(o)
+      return o
+    }
+
+    this.earth = glass3(S.QUAD_VERT, S.EARTH_FRAG, { uDay: u(blank), uTone: u(1), uRight: u(new T.Vector3()), uUp: u(new T.Vector3()), uFwd: u(new T.Vector3()) }, { transparent: false })
+    add(new T.Mesh(new T.PlaneGeometry(2, 2), this.earth), 0)
+    this.tiles = new Tiles(this.shared)
+    this.tiles.onChange = () => this.poke()
+    this.scene.add(this.tiles.group)
+
+    const line = (color: string, a: number, order: number) => add(new T.LineSegments(new T.BufferGeometry(), glass3(S.LINE_VERT, S.LINE_FRAG, { uColor: u(new T.Vector3(...rgb(color))), uAlpha: u(a), uFull: u(180) })), order)
+    this.lines = { province: line('#7f97a8', 0.18, 2), border: line('#9db4c2', 0.46, 2.1), coast: line('#8fb0c4', 0.62, 2.2), isobar: line('#d9b8e8', 0.34, 2.4) }
+
+    this.embers = add(new T.Points(new T.BufferGeometry(), glass3(S.EMBER_VERT, S.EMBER_FRAG, { uZoom: u(1) }, { blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor })), 3)
+    this.wind = new Wind(this.shared)
+    add(this.wind.mesh, 3.5)
+
+    const quad = new T.PlaneGeometry(1, 1)
+    const swarm = (mat: T.ShaderMaterial, order: number) => {
+      const g = new T.InstancedBufferGeometry()
+      g.index = quad.index
+      g.setAttribute('position', quad.getAttribute('position'))
+      g.instanceCount = 0
+      return add(new T.Mesh(g, mat), order)
+    }
+    const ribbon = (order: number) => add(new T.Mesh(new T.BufferGeometry(), glass3(S.RIBBON_VERT, S.RIBBON_FRAG)), order)
+    this.ribbons = { outline: ribbon(4), tracks: ribbon(5), links: ribbon(6.5), focus: ribbon(8) }
+    this.planes = swarm(glass3(S.PLANE_VERT, S.PLANE_FRAG, { uSince: u(0), uScale: u(1), uDim: u(0.5) }), 5.5)
+    this.sats = new Sats(glass3(S.SAT_VERT, S.SAT_FRAG, { uSince: u(0) }))
+    add(this.sats.points, 6)
+    this.rings = swarm(glass3(S.RING_VERT, S.RING_FRAG), 6.2)
+    this.marks = swarm(glass3(S.MARK_VERT, S.MARK_FRAG, { uAtlas: u(atlas()), uNow: u(0), uHours: u(24), uMinLevel: u(0), uScale: u(1), uKinds: u(0xffff), uEmbers: u(0) }), 7)
+
+    this.hud = new Hud(this, glass)
+    this.listen()
+    void this.fetchMaps()
+    this.apply(show)
+    this.raf = requestAnimationFrame(this.frame)
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.raf)
+    this.off.abort()
+    this.tiles.use('', 0)
+    this.gl.dispose()
+  }
+
+  // ------------------------------------------------------------ map data
+
+  private async fetchMaps() {
+    const load = new T.TextureLoader()
+    const smooth = (t: T.Texture) => {
+      t.wrapS = T.RepeatWrapping
+      t.anisotropy = 8
+      return t
+    }
+    void load.loadAsync('/tex/day.jpg').then((t) => ((this.earth.uniforms.uDay.value = smooth(t)), this.poke()))
+    void load.loadAsync('/tex/night.jpg').then((t) => ((this.shared.uNight.value = smooth(t)), this.apply(this.show)))
+    void fetch('/geo/lines.bin').then(async (r) => {
+      const b = await r.arrayBuffer()
+      const [coast, border, province] = new Uint32Array(b, 0, 3)
+      const all = new Int16Array(b, 12)
+      const set = (o: T.LineSegments, from: number, n: number) => o.geometry.setAttribute('aLL', new T.BufferAttribute(all.slice(from * 4, (from + n) * 4), 2, true)).setAttribute('position', new T.BufferAttribute(new Float32Array(n * 6), 3))
+      set(this.lines.coast, 0, coast)
+      set(this.lines.border, coast, border)
+      set(this.lines.province, coast + border, province)
+      this.poke()
+    })
+    const img = await createImageBitmap(await (await fetch('/geo/country-id.png')).blob(), { colorSpaceConversion: 'none', imageOrientation: 'flipY' })
+    const c = new OffscreenCanvas(img.width, img.height).getContext('2d', { willReadFrequently: true })!
+    c.drawImage(img, 0, 0)
+    const rgba = c.getImageData(0, 0, img.width, img.height).data
+    const ids = new Uint8Array(img.width * img.height)
+    for (let i = 0; i < ids.length; i++) ids[i] = rgba[i * 4]
+    this.ids = ids // row 0 is the south
+    const t = new T.DataTexture(ids, img.width, img.height, T.RedFormat)
+    t.wrapS = T.RepeatWrapping
+    t.needsUpdate = true
+    this.shared.uIds.value = t
+    this.poke()
+  }
+
+  countryAt(lat: number, lon: number): number {
+    if (!this.ids) return 0
+    const x = Math.floor(((lon + 180) / 360) * 4096) & 4095
+    const y = clamp(Math.floor(((lat + 90) / 180) * 2048), 0, 2047)
+    return this.ids[y * 4096 + x]
+  }
+
+  apply(s: Show, day = '') {
+    this.show = { ...s }
+    const u = this.shared
+    u.uNightOn.value = s.night && s.base === 'tactical' ? 1 : 0
+    ;(this.marks.material as T.ShaderMaterial).uniforms.uEmbers.value = s.fires && this.live ? 1 : 0
+    u.uCloudOn.value = s.clouds && this.live && s.base !== 'satellite' && filled(u.uCloud) ? 1 : 0
+    u.uFieldOn.value = s.field !== 'none' && this.live && this.wind.grid ? 0.78 : 0
+    u.uAuroraOn.value = s.aurora && this.live && filled(u.uAurora) ? 1 : 0
+    u.uGridOn.value = s.graticule ? 1 : 0
+    this.earth.uniforms.uTone.value = s.base === 'tactical' ? 1 : 0
+    this.lines.coast.visible = this.lines.border.visible = this.lines.province.visible = s.borders
+    this.lines.isobar.visible = s.isobars && this.live
+    this.wind.mesh.visible = s.wind && this.live && !!this.wind.grid && !calm.matches
+    this.embers.visible = s.fires && this.live
+    this.planes.visible = s.flights && this.live
+    this.sats.points.visible = s.sats
+    this.ribbons.links.visible = s.links
+    if (s.base === 'satellite') this.tiles.use(`truecolor/${day || new Date(this.time * 1000 - 864e5).toISOString().slice(0, 10)}`, 8)
+    else if (s.base === 'relief') this.tiles.use('relief/default', 7)
+    else this.tiles.use('', 0)
+    if (s.field !== this.painted) this.paint()
+    this.poke()
+  }
+
+  // ---------------------------------------------------------- live layers
+
+  async setClouds(b: ArrayBuffer) {
+    const t = new T.Texture((await createImageBitmap(new Blob([b]), { imageOrientation: 'flipY' })) as unknown as HTMLImageElement)
+    t.flipY = false
+    t.wrapS = T.RepeatWrapping
+    t.anisotropy = 8
+    t.needsUpdate = true
+    this.shared.uCloud.value = t
+    this.apply(this.show)
+  }
+  setAurora(b: ArrayBuffer) {
+    const t = new T.DataTexture(new Uint8Array(b), 360, 181, T.RedFormat)
+    t.magFilter = t.minFilter = T.LinearFilter
+    t.wrapS = T.RepeatWrapping
+    t.needsUpdate = true
+    this.shared.uAurora.value = t
+    this.apply(this.show)
+  }
+  setGrid(b: ArrayBuffer) {
+    const g = new Grid(b)
+    this.wind.grid = g
+    const iso = isobars(g)
+    this.peaks = iso.peaks
+    this.lines.isobar.geometry.dispose()
+    this.lines.isobar.geometry = new T.BufferGeometry().setAttribute('aLL', new T.BufferAttribute(iso.lines, 2)).setAttribute('position', new T.BufferAttribute(new Float32Array((iso.lines.length / 2) * 3), 3))
+    ;(this.lines.isobar.material as T.ShaderMaterial).uniforms.uFull.value = 1
+    this.painted = ''
+    this.apply(this.show)
+  }
+  get grid() {
+    return this.wind.grid
+  }
+  private painted = ''
+  private paint() {
+    this.painted = this.show.field
+    const g = this.wind.grid
+    if (!g || this.show.field === 'none') return
+    const ramp = FIELDS[this.show.field]
+    const W = 360, H = 181
+    const px = new Uint8Array(W * H * 4)
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const [r, gr, b, a] = ramp.at(ramp.read(g, 90 - y, x - 180))
+      px.set([r, gr, b, a], (y * W + x) * 4)
+    }
+    const t = new T.DataTexture(px, W, H)
+    t.magFilter = t.minFilter = T.LinearFilter
+    t.wrapS = T.RepeatWrapping
+    t.needsUpdate = true
+    ;(this.shared.uField.value as T.Texture).dispose()
+    this.shared.uField.value = t
+  }
+  setFires(b: ArrayBuffer) {
+    const n = Math.floor(b.byteLength / 12)
+    const g = new T.BufferGeometry()
+    const f = new T.InterleavedBuffer(new Float32Array(b), 3)
+    const w = new T.InterleavedBuffer(new Uint16Array(b), 6)
+    const c = new T.InterleavedBuffer(new Uint8Array(b), 12)
+    g.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3))
+    g.setAttribute('aLL', new T.InterleavedBufferAttribute(f, 2, 0))
+    g.setAttribute('aMW', new T.InterleavedBufferAttribute(w, 1, 4))
+    g.setAttribute('aAge', new T.InterleavedBufferAttribute(c, 1, 10))
+    this.embers.geometry.dispose()
+    this.embers.geometry = g
+    this.poke()
+  }
+  setFleet(f: Fleet) {
+    this.fleet = f
+    this.pickedPlane = -1
+    const n = f.lat.length
+    const fix = new Float32Array(n * 4)
+    const more = new Float32Array(n * 2)
+    for (let i = 0; i < n; i++) {
+      fix.set([f.lat[i], f.lon[i], f.trk[i], f.spd[i]], i * 4)
+      more[i * 2] = f.age[i]
+    }
+    this.instances(this.planes, n, { aFix: [fix, 4], aMore: [more, 2] })
+  }
+  planeAt(i: number): [number, number] {
+    const f = this.fleet!
+    return travel(f.lat[i], f.lon[i], f.trk[i], (Math.min(1800, Date.now() / 1000 - f.t + f.age[i]) * f.spd[i]) / 1000)
+  }
+  choosePlane(i: number) {
+    this.pickedPlane = i
+    const a = (this.planes.geometry as T.InstancedBufferGeometry).getAttribute('aMore') as T.BufferAttribute
+    if (!a) return
+    for (let k = 0; k < a.count; k++) a.setY(k, k === i ? 1 : 0)
+    a.needsUpdate = true
+    this.poke()
+  }
+
+  private instances(m: T.Mesh, n: number, attrs: Record<string, [Float32Array, number]>) {
+    const old = m.geometry as T.InstancedBufferGeometry
+    const g = new T.InstancedBufferGeometry()
+    g.index = old.index
+    g.setAttribute('position', old.getAttribute('position'))
+    for (const [k, [a, size]] of Object.entries(attrs)) g.setAttribute(k, new T.InstancedBufferAttribute(a, size))
+    g.instanceCount = n
+    old.dispose()
+    m.geometry = g
+    this.poke()
+  }
+
+  // --------------------------------------------------------------- events
+
+  setEvents(all: Iterable<Ev>, inScope: (e: Ev) => boolean) {
+    this.inScope = inScope
+    // The most serious are drawn last, so they are never buried.
+    this.events = [...all].filter((e) => e.geo).sort((a, b) => a.level - b.level || a.t0 - b.t0)
+    const n = this.events.length
+    this.units = new Array(n)
+    const pos = new Float32Array(n * 3), when = new Float32Array(n * 4), look = new Float32Array(n * 4)
+    this.events.forEach((e, i) => {
+      const p = (this.units[i] = vec(e.lat, e.lon))
+      pos.set(p, i * 3)
+      when.set([e.t0 / 3600 - this.epoch, e.open ? 1e7 : Math.max(e.t0, e.t1) / 3600 - this.epoch, e.level, KIND_ORDER.indexOf(e.kind)], i * 4)
+      look.set([size(e), (i * 0.618) % 1, inScope(e) ? 1 : 0, e.id === this.chosen ? 1 : 0], i * 4)
+    })
+    this.instances(this.marks, n, { aPos: [pos, 3], aWhen: [when, 4], aLook: [look, 4] })
+    this.setRings()
+    this.setTracks()
+  }
+  setFilter(f: { hours: number; minLevel: number; kinds: ReadonlySet<Kind> | null }) {
+    let bits = 0
+    KIND_ORDER.forEach((k, i) => (bits |= !f.kinds || f.kinds.has(k) ? 1 << i : 0))
+    this.filter = { hours: f.hours, minLevel: f.minLevel, kinds: bits }
+    const u = (this.marks.material as T.ShaderMaterial).uniforms
+    u.uHours.value = f.hours
+    u.uMinLevel.value = f.minLevel
+    u.uKinds.value = bits
+    this.setRings()
+    this.setTracks()
+  }
+  setTime(t: number, isLive: boolean) {
+    const jumped = isLive !== this.live || Math.abs(t - this.time) > 1800
+    this.time = t
+    if (isLive !== this.live) {
+      this.live = isLive
+      this.apply(this.show)
+    }
+    const [la, lo] = subsolar(t)
+    ;(this.shared.uSun.value as T.Vector3).set(...vec(la, lo))
+    ;(this.marks.material as T.ShaderMaterial).uniforms.uNow.value = t / 3600 - this.epoch
+    if (jumped) {
+      this.setRings()
+      this.setTracks()
+    }
+    this.dirty = true
+  }
+  shown(e: Ev): boolean {
+    const f = this.filter
+    if (e.kind === 'fire' && e.level === 0 && this.embers.visible) return false
+    return e.t0 <= this.time && (!!e.open || Math.max(e.t0, e.t1) >= this.time - f.hours * 3600) && e.level >= f.minLevel && ((f.kinds >> KIND_ORDER.indexOf(e.kind)) & 1) === 1
+  }
+  scopeOf = (e: Ev) => this.inScope(e)
+  unit = (i: number) => this.units[i]
+
+  private setRings() {
+    const list = this.events.filter((e) => this.shown(e) && this.inScope(e) && this.time - e.t0 < 86400 && ((e.kind === 'quake' && (e.mag ?? 0) >= 4.5) || (e.level >= 2 && e.kind !== 'weather'))).slice(-60)
+    const pos = new Float32Array(list.length * 3), ring = new Float32Array(list.length * 4)
+    list.forEach((e, i) => {
+      pos.set(vec(e.lat, e.lon), i * 3)
+      const reach = e.kind === 'quake' ? 60 * 1.75 ** ((e.mag ?? 5) - 4.5) + 60 : 220
+      ring.set([Math.min(1100, reach) / EARTH_KM, e.level, (i * 0.618) % 1, 0], i * 4)
+    })
+    this.instances(this.rings, list.length, { aPos: [pos, 3], aRing: [ring, 4] })
+  }
+  private setTracks() {
+    const out: Stroke[] = []
+    for (const e of this.events) {
+      if (!e.track || e.track.length < 2 || !this.shown(e)) continue
+      const past = e.track.filter((p) => p.t <= this.time), next = e.track.filter((p) => p.t > this.time)
+      const path = (l: typeof past) => l.map((p) => vec(p.lat, p.lon, 1.001))
+      if (past.length > 1) out.push({ pts: path(past), color: rgb(LEVEL_INK[e.level]), a: 0.85, width: 1.6 })
+      if (next.length) out.push({ pts: path([...past.slice(-1), ...next]), color: rgb(MAGENTA), a: 0.8, width: 1.6, dash: 60 })
+    }
+    this.stroke(this.ribbons.tracks, out)
+  }
+
+  /** Links between events. Their ends are equal: nothing here implies a cause. */
+  setLinks(list: Relation[], byId: (id: string) => Ev | undefined, chosen: string | null) {
+    const out: Stroke[] = []
+    for (const r of list) {
+      const a = byId(r.a), b = byId(r.b)
+      if (!a?.geo || !b?.geo) continue
+      const p = vec(a.lat, a.lon), q = vec(b.lat, b.lon)
+      const w = Math.acos(clamp(dot(p, q), -1, 1))
+      if (w < 0.002) continue
+      const n = Math.max(8, Math.min(48, Math.ceil(w * 40)))
+      const on = r.id === chosen
+      const strong = r.grade === 'consistent' || r.grade === 'stated'
+      out.push({
+        pts: greatCircle(p, q, n).map((v, i, l) => {
+          const t = i / (l.length - 1)
+          const h = 1.001 + Math.min(0.3, 0.012 + w * 0.22) * 4 * t * (1 - t) * 0.6
+          return [v[0] * h, v[1] * h, v[2] * h] as V3
+        }),
+        color: rgb(r.grade === 'stated' ? INK : MAGENTA), a: on ? 1 : strong ? 0.8 : 0.34, width: on ? 2.6 : strong ? 1.7 : 1, dash: strong || on ? undefined : 70,
+      })
+    }
+    this.stroke(this.ribbons.links, out)
+  }
+
+  /** The chosen event's footprint, and its line in the marks buffer. */
+  choose(e: Ev | null) {
+    this.chosen = e?.id ?? null
+    const look = this.marks.geometry.getAttribute('aLook') as T.BufferAttribute | undefined
+    if (look) {
+      this.events.forEach((x, i) => look.setW(i, x.id === this.chosen ? 1 : 0))
+      look.needsUpdate = true
+    }
+    const out: Stroke[] = []
+    if (e?.geo && e.r && e.r > 15) out.push({ pts: circle(e.lat, e.lon, Math.min(4000, e.r)), color: rgb(LEVEL_INK[e.level]), a: 0.7, width: 1.2, dash: 50 })
+    this.stroke(this.ribbons.focus, out)
+    this.poke()
+  }
+
+  outline(id: number, polys: [number, number][][][] | null) {
+    this.shared.uPick.value = id
+    this.stroke(this.ribbons.outline, (polys ?? []).flatMap((p) => p.map((ring) => ({ pts: ring.map(([lo, la]) => vec(la, lo, 1.0004)), color: rgb(CYAN), a: 0.85, width: 1.1 }))))
+  }
+
+  private stroke(m: T.Mesh, list: Stroke[]) {
+    let verts = 0, quads = 0
+    for (const s of list) (verts += s.pts.length * 2), (quads += s.pts.length - 1)
+    const pos = new Float32Array(verts * 3), next = new Float32Array(verts * 3), info = new Float32Array(verts * 4), tint = new Float32Array(verts * 4)
+    const index = new Uint32Array(quads * 6)
+    let v = 0, q = 0
+    for (const s of list) {
+      let along = 0
+      s.pts.forEach((p, i) => {
+        const n = s.pts.length
+        const b = i < n - 1 ? s.pts[i + 1] : [2 * p[0] - s.pts[i - 1][0], 2 * p[1] - s.pts[i - 1][1], 2 * p[2] - s.pts[i - 1][2]]
+        if (i) along += Math.hypot(p[0] - s.pts[i - 1][0], p[1] - s.pts[i - 1][1], p[2] - s.pts[i - 1][2])
+        for (const side of [-1, 1]) {
+          pos.set(p, v * 3)
+          next.set(b as V3, v * 3)
+          info.set([side, along, s.width, s.dash ?? 0], v * 4)
+          tint.set([...s.color, s.a], v * 4)
+          v++
+        }
+        if (i < n - 1) index.set([v - 2, v - 1, v, v, v - 1, v + 1], q++ * 6)
+      })
+    }
+    const g = new T.BufferGeometry()
+    g.setIndex(new T.BufferAttribute(index, 1))
+    g.setAttribute('position', new T.BufferAttribute(pos, 3))
+    g.setAttribute('aNext', new T.BufferAttribute(next, 3))
+    g.setAttribute('aInfo', new T.BufferAttribute(info, 4))
+    g.setAttribute('aTint', new T.BufferAttribute(tint, 4))
+    m.geometry.dispose()
+    m.geometry = g
+    m.visible = m === this.ribbons.links ? this.show.links : true
+    this.poke()
+  }
+
+  // --------------------------------------------------------------- camera
+
+  resize(w: number, h: number) {
+    if (w < 2 || h < 2) return
+    const first = this.width === 1
+    const share = first ? 1 : this.view.alt / this.fit()
+    this.width = w
+    this.height = h
+    this.gl.setPixelRatio(this.ratio)
+    this.gl.setSize(w, h, false)
+    this.hud.resize(w, h)
+    this.cam.aspect = w / h
+    if (share > 0.8) this.view.alt = clamp(share * this.fit(), NEAREST, FARTHEST) // the whole planet stays in view
+    this.render(performance.now()) // never show a stretched frame
+  }
+  /** The altitude at which the whole planet just fits. */
+  fit(): number {
+    const half = Math.atan(TAN * Math.min(1, this.width / this.height))
+    return 1 / Math.sin(half * 0.93) - 1
+  }
+  flyTo(lat: number, lon: number, alt = Math.min(this.view.alt, 1.1), ms = 1300) {
+    this.spin = [0, 0]
+    alt = clamp(alt, NEAREST, FARTHEST)
+    if (calm.matches) {
+      Object.assign(this.view, { lat, lon, alt })
+      this.flight = null
+    } else {
+      const v = this.view
+      const far = distance(v.lat, v.lon, lat, lon) / EARTH_KM
+      const hop = Math.max(0, Math.min(1.3, far * 1.1 - Math.max(v.alt, alt) * 0.5))
+      this.flight = { from: [v.lat, v.lon, v.alt], to: [lat, lon, alt], start: performance.now(), time: ms * (0.75 + Math.min(0.75, far * 0.5)), hop }
+      this.wind.clear()
+    }
+    this.poke(2500)
+  }
+  private steer(ms: number) {
+    const f = this.flight, v = this.view
+    if (f) {
+      const x = clamp((ms - f.start) / f.time, 0, 1)
+      const e = x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2
+      const a = vec(f.from[0], f.from[1]), b = vec(f.to[0], f.to[1])
+      const w = Math.acos(clamp(dot(a, b), -1, 1))
+      if (w > 1e-5) {
+        const p = Math.sin((1 - e) * w) / Math.sin(w), q = Math.sin(e * w) / Math.sin(w)
+        ;[v.lat, v.lon] = latlon([a[0] * p + b[0] * q, a[1] * p + b[1] * q, a[2] * p + b[2] * q])
+      } else [v.lat, v.lon] = [f.to[0], f.to[1]]
+      v.alt = Math.exp(Math.log(f.from[2]) * (1 - e) + Math.log(f.to[2]) * e) + f.hop * Math.sin(Math.PI * e) ** 2
+      if (x >= 1) this.flight = null
+    } else if (!this.drag && (Math.abs(this.spin[0]) > 1e-3 || Math.abs(this.spin[1]) > 1e-3)) {
+      v.lat += this.spin[0]
+      v.lon += this.spin[1]
+      this.spin = [this.spin[0] * 0.92, this.spin[1] * 0.92]
+      this.poke(200)
+    }
+    v.lat = clamp(v.lat, -86, 86)
+    v.lon = wrap(v.lon)
+  }
+  /** Degrees of arc per css pixel at the centre of the view. */
+  get perPixel() {
+    return (2 * TAN * this.view.alt) / this.height / RAD
+  }
+
+  /** Screen position of a point, or null behind the horizon. */
+  project(p: V3, lift = 1): [number, number] | null {
+    const eye = this.shared.uEye.value as T.Vector3
+    const d = eye.length()
+    if ((p[0] * eye.x + p[1] * eye.y + p[2] * eye.z) / d < 1 / d + 0.004 && lift === 1) return null
+    const v = this.spare.set(p[0] * lift, p[1] * lift, p[2] * lift, 1).applyMatrix4(this.matrix)
+    if (v.w <= 0) return null
+    return [(v.x / v.w * 0.5 + 0.5) * this.width, (0.5 - (v.y / v.w) * 0.5) * this.height]
+  }
+  private readonly spare = new T.Vector4()
+
+  /** The place under a screen position. */
+  ground(x: number, y: number): [number, number] | null {
+    const e = this.earth.uniforms
+    const nx = (x / this.width) * 2 - 1, ny = 1 - (y / this.height) * 2
+    const f = e.uFwd.value as T.Vector3, r = e.uRight.value as T.Vector3, up = e.uUp.value as T.Vector3
+    const eye = this.shared.uEye.value as T.Vector3
+    const ray = f.clone().addScaledVector(r, nx).addScaledVector(up, ny).normalize()
+    const b = eye.dot(ray), h = b * b - eye.lengthSq() + 1
+    if (h < 0 || b > 0) return null
+    const p = eye.clone().addScaledVector(ray, -b - Math.sqrt(h))
+    return latlon([p.x, p.y, p.z])
+  }
+
+  // ---------------------------------------------------------- interaction
+
+  private listen() {
+    const g = this.glass
+    const opt = { signal: this.off.signal }
+    const at = (e: PointerEvent | WheelEvent | MouseEvent): [number, number] => {
+      const b = g.getBoundingClientRect()
+      return [e.clientX - b.left, e.clientY - b.top]
+    }
+    g.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return
+      g.setPointerCapture(e.pointerId)
+      const [x, y] = at(e)
+      this.flight = null
+      this.spin = [0, 0]
+      this.drag = { x, y, px: x, py: y, t: performance.now(), moved: false }
+    }, opt)
+    g.addEventListener('pointermove', (e) => {
+      const [x, y] = at(e)
+      const d = this.drag
+      if (d) {
+        if (!d.moved && Math.hypot(x - d.x, y - d.y) < 4) return
+        d.moved = true
+        const k = this.perPixel
+        const da = (y - d.py) * k, dl = (-(x - d.px) * k) / Math.max(0.25, Math.cos(this.view.lat * RAD))
+        this.view.lat = clamp(this.view.lat + da, -86, 86)
+        this.view.lon = wrap(this.view.lon + dl)
+        this.spin = [this.spin[0] * 0.5 + da * 0.5, this.spin[1] * 0.5 + dl * 0.5]
+        d.px = x
+        d.py = y
+        g.style.cursor = 'grabbing'
+        this.poke(400)
+        this.onView()
+      } else this.hover(x, y)
+    }, opt)
+    g.addEventListener('pointerup', (e) => {
+      const d = this.drag
+      this.drag = null
+      if (!d) return
+      const [x, y] = at(e)
+      if (d.moved) {
+        if (calm.matches) this.spin = [0, 0]
+        this.poke(1200)
+      } else this.onPick(this.pick(x, y))
+      this.hover(x, y)
+    }, opt)
+    g.addEventListener('pointercancel', () => (this.drag = null), opt)
+    g.addEventListener('pointerleave', () => {
+      if (!this.drag) this.setHover(null, 0, 0)
+    }, opt)
+    g.addEventListener('wheel', (e) => {
+      e.preventDefault()
+      const [x, y] = at(e)
+      this.zoom(Math.exp(clamp(e.deltaY * (e.deltaMode === 1 ? 30 : 1), -240, 240) * 0.0017), x, y)
+    }, { passive: false, signal: this.off.signal })
+    g.addEventListener('dblclick', (e) => {
+      const [x, y] = at(e)
+      const p = this.ground(x, y)
+      if (p) this.flyTo(p[0], p[1], this.view.alt * 0.4, 700)
+    }, opt)
+    g.addEventListener('keydown', (e) => {
+      const k = this.perPixel * 60
+      const v = this.view
+      if (e.key === 'ArrowLeft') v.lon = wrap(v.lon - k)
+      else if (e.key === 'ArrowRight') v.lon = wrap(v.lon + k)
+      else if (e.key === 'ArrowUp') v.lat = clamp(v.lat + k, -86, 86)
+      else if (e.key === 'ArrowDown') v.lat = clamp(v.lat - k, -86, 86)
+      else if (e.key === '+' || e.key === '=') this.zoom(0.8)
+      else if (e.key === '-') this.zoom(1.25)
+      else if (e.key === 'Enter') this.onPick(this.pick(this.width / 2, this.height / 2))
+      else return
+      e.preventDefault()
+      this.flight = null
+      this.poke(300)
+    }, opt)
+  }
+  zoom(by: number, x = this.width / 2, y = this.height / 2) {
+    this.flight = null
+    const v = this.view
+    const before = this.ground(x, y)
+    v.alt = clamp(v.alt * by, NEAREST, Math.max(FARTHEST, this.fit()))
+    this.aim()
+    const after = this.ground(x, y)
+    if (before && after) {
+      v.lat = clamp(v.lat + (before[0] - after[0]) * 0.9, -86, 86)
+      v.lon = wrap(v.lon + wrap(before[1] - after[1]) * 0.9)
+    }
+    this.poke(500)
+    this.onView()
+  }
+
+  private hover(x: number, y: number) {
+    this.setHover(this.pick(x, y), x, y)
+  }
+  private setHover(t: Target | null, x: number, y: number) {
+    this.hovered = t
+    const id = t?.type === 'country' ? t.id : 0
+    this.shared.uHover.value = id
+    this.glass.style.cursor = t && t.type !== 'country' ? 'pointer' : 'grab'
+    this.onHover(t, x, y)
+    this.dirty = true
+  }
+
+  pick(x: number, y: number): Target | null {
+    let best: Target | null = null
+    let near = 13
+    const test = (p: V3, reach: number, make: () => Target, lift = 1) => {
+      const s = this.project(p, lift)
+      if (!s) return
+      const d = Math.hypot(s[0] - x, s[1] - y) - reach
+      if (d < near) {
+        near = d
+        best = make()
+      }
+    }
+    for (let i = this.events.length - 1; i >= 0; i--) {
+      const e = this.events[i]
+      if (this.shown(e)) test(this.units[i], e.level * 3 + (this.inScope(e) ? 1 : -4), () => ({ type: 'event', ev: e }))
+    }
+    if (best) return best
+    near = 9
+    for (const c of this.hud.dots) test(vec(c.lat, c.lon), 0, () => ({ type: 'city', city: c }))
+    if (best) return best
+    if (this.sats.points.visible) this.sats.each((p, i) => test(p, 0, () => ({ type: 'sat', i }), 1.000001))
+    if (best) return best
+    if (this.planes.visible && this.fleet && this.view.alt < 2.4) {
+      near = 7
+      const eye = this.shared.uEye.value as T.Vector3
+      const d = eye.length()
+      for (let i = 0; i < this.fleet.lat.length; i++) {
+        const p = vec(this.fleet.lat[i], this.fleet.lon[i])
+        if ((p[0] * eye.x + p[1] * eye.y + p[2] * eye.z) / d > 1 / d) test(vec(...this.planeAt(i)), 0, () => ({ type: 'plane', i }))
+      }
+    }
+    if (best) return best
+    const g = this.ground(x, y)
+    const id = g ? this.countryAt(g[0], g[1]) : 0
+    return id ? { type: 'country', id } : null
+  }
+
+  // ---------------------------------------------------------------- frame
+
+  /** Something changed: draw again, and stay smooth for a while. */
+  poke(ms = 0) {
+    this.dirty = true
+    if (ms) this.awake = Math.max(this.awake, performance.now() + ms)
+  }
+
+  private aim() {
+    const v = this.view, dist = 1 + v.alt
+    const p = vec(v.lat, v.lon, dist)
+    this.cam.position.set(...p)
+    this.cam.up.set(0, 1, 0)
+    this.cam.lookAt(0, 0, 0)
+    this.cam.near = Math.max(0.002, v.alt * 0.2)
+    this.cam.far = dist + 3
+    this.cam.updateProjectionMatrix()
+    this.cam.updateMatrixWorld()
+    this.matrix.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)
+    ;(this.shared.uEye.value as T.Vector3).copy(this.cam.position)
+    const e = this.earth.uniforms
+    const [r, u, f] = [e.uRight.value, e.uUp.value, e.uFwd.value] as T.Vector3[]
+    this.cam.matrixWorld.extractBasis(r, u, f)
+    f.negate()
+    r.multiplyScalar(TAN * this.cam.aspect)
+    u.multiplyScalar(TAN)
+  }
+
+  private resting = false
+  /** Stop drawing while something else covers the globe. */
+  rest(yes: boolean) {
+    this.resting = yes
+    if (!yes) this.poke()
+  }
+
+  private frame = (ms: number) => {
+    this.raf = requestAnimationFrame(this.frame)
+    if (this.resting || document.hidden || !this.canvas.isConnected || this.canvas.offsetParent === null) return
+    const lively = !!this.flight || !!this.drag || ms < this.awake
+    const drifting = (this.wind.mesh.visible && this.view.alt > 0.05) || ((this.rings.geometry as T.InstancedBufferGeometry).instanceCount > 0 && !calm.matches) || this.planes.visible || this.sats.points.visible
+    const gap = lively ? 0 : drifting ? 33 : this.dirty ? 33 : 1000
+    const waited = ms - this.last
+    if (waited < gap - 3) return
+    if (lively && waited < 400) this.pace(waited)
+    this.fps = this.fps * 0.92 + (1000 / Math.max(1, waited)) * 0.08
+    this.last = ms
+    this.render(ms)
+  }
+
+  /** Trade a little sharpness for smoothness when the graphics chip is busy. */
+  private pace(waited: number) {
+    this.slow = clamp(this.slow + (waited > 27 ? 1 : waited < 18 ? -0.6 : 0), -400, 24)
+    if (this.slow >= 24 && this.ratio > 0.75) {
+      this.ratio = Math.max(0.75, this.ratio - 0.2)
+      this.slow = 0
+      this.gl.setPixelRatio(this.ratio)
+      this.gl.setSize(this.width, this.height, false)
+    }
+  }
+
+  private render(ms: number) {
+    this.dirty = false
+    this.steer(ms)
+    this.aim()
+    const u = this.shared
+    const alt = this.view.alt
+    ;(u.uRes.value as T.Vector2).set(this.width * this.ratio, this.height * this.ratio)
+    u.uRatio.value = this.ratio
+    u.uAlt.value = alt
+    if (!calm.matches) u.uAnim.value = (ms / 1000) % 3600
+    u.uPicked.value += ((u.uPick.value ? 1 : 0) - u.uPicked.value) * (calm.matches ? 1 : 0.12)
+    const px = 1 / this.perPixel
+    u.uGrid.value = [1, 2, 5, 10, 15, 30].find((g) => g * px > 64) ?? 30
+    const close = clamp(1.25 - Math.log2(Math.max(alt, 0.03)) * 0.10, 0.92, 1.45)
+    ;(this.marks.material as T.ShaderMaterial).uniforms.uScale.value = close
+    ;(this.embers.material as T.ShaderMaterial).uniforms.uZoom.value = clamp(1.2 / Math.sqrt(alt), 0.85, 3)
+    ;(this.lines.province.material as T.ShaderMaterial).uniforms.uAlpha.value = clamp((1.6 - alt) * 0.32, 0, 0.3)
+    const t = Date.now() / 1000
+    if (this.planes.visible && this.fleet) {
+      const p = (this.planes.material as T.ShaderMaterial).uniforms
+      p.uSince.value = t - this.fleet.t
+      p.uScale.value = clamp(1.18 - Math.log2(Math.max(alt, 0.05)) * 0.30, 0.58, 2)
+      p.uDim.value = clamp(0.62 - alt * 0.135, 0.2, 0.7)
+    }
+    if (this.sats.points.visible) this.sats.update(this.time + (this.live ? (t % 1) : 0))
+    if (this.wind.mesh.visible && ms - this.windAt > 30 && !this.flight) {
+      this.windAt = ms
+      const reach = Math.min(82, (Math.hypot(this.width, this.height) / 2) * this.perPixel * 1.15)
+      this.wind.step(this.view.lat, this.view.lon, reach, alt)
+    }
+    const eye = u.uEye.value as T.Vector3
+    if (this.tiles.update([eye.x, eye.y, eye.z], this.matrix, px * this.ratio, ms)) this.poke(120)
+    if (Math.abs(u.uPicked.value - (u.uPick.value ? 1 : 0)) > 0.01) this.dirty = true
+    this.gl.render(this.scene, this.cam)
+    this.hud.draw()
+  }
+  get loading() {
+    return this.tiles.waiting
+  }
+}
+
+// ------------------------------------------------------------------ helpers
+
+const filled = (u: T.IUniform) => ((u.value as T.Texture).image as { width: number } | null)!.width > 1
+
+function size(e: Ev): number {
+  const base = [9, 13, 17, 21][e.level]
+  if (e.kind === 'quake') return clamp(5 + (e.mag ?? 3) * 1.9 + e.level * 2, 7, 27)
+  if (e.kind === 'news') return 9
+  return base
+}
+
+function circle(lat: number, lon: number, km: number): V3[] {
+  return Array.from({ length: 97 }, (_, i) => vec(...travel(lat, lon, (i / 96) * 360, km), 1.001))
+}
+
+/** All symbols in one texture: red holds the shape, green a wider dark halo. */
+function atlas(): T.Texture {
+  const cell = 96, n = 4
+  const c = document.createElement('canvas')
+  c.width = c.height = cell * n
+  const g = c.getContext('2d')!
+  g.fillStyle = '#000'
+  g.fillRect(0, 0, c.width, c.height)
+  g.globalCompositeOperation = 'lighter'
+  g.lineCap = g.lineJoin = 'round'
+  KIND_ORDER.forEach((k, i) => {
+    const { s, f } = GLYPHS[k]
+    g.setTransform(cell / 30, 0, 0, cell / 30, (i % n) * cell + cell / 10, Math.floor(i / n) * cell + cell / 10)
+    for (const [ink, extra] of [['#0f0', 4.4], ['#f00', 0]] as const) {
+      g.strokeStyle = g.fillStyle = ink
+      if (s) {
+        g.lineWidth = 2.5 + extra
+        g.stroke(new Path2D(s))
+      }
+      if (f) {
+        g.fill(new Path2D(f))
+        if (extra) {
+          g.lineWidth = extra
+          g.stroke(new Path2D(f))
+        }
+      }
+    }
+  })
+  const t = new T.CanvasTexture(c)
+  t.flipY = false
+  t.generateMipmaps = true
+  t.minFilter = T.LinearMipmapLinearFilter
+  return t
+}
+
+type RGBA = [number, number, number, number]
+interface Ramp { name: string; unit: string; stops: [number, string, number][]; read: (g: Grid, lat: number, lon: number) => number; at: (v: number) => RGBA }
+function ramp(name: string, unit: string, stops: [number, string, number][], read: Ramp['read']): Ramp {
+  const c = stops.map(([v, hex, a]) => [v, ...rgb(hex).map((x) => x * 255), a * 255])
+  return {
+    name, unit, stops, read,
+    at(v) {
+      if (v <= c[0][0]) return c[0].slice(1) as RGBA
+      for (let i = 1; i < c.length; i++) if (v <= c[i][0]) {
+        const t = (v - c[i - 1][0]) / (c[i][0] - c[i - 1][0])
+        return c[i].slice(1).map((x, k) => x * t + c[i - 1][k + 1] * (1 - t)) as RGBA
+      }
+      return c[c.length - 1].slice(1) as RGBA
+    },
+  }
+}
+/** Forecast fields. Temperature and pressure diverge around a normal value, wind and rain climb one hue. */
+export const FIELDS: Record<Exclude<Show['field'], 'none'>, Ramp> = {
+  temp: ramp('Temperature', '°C', [[-40, '#2a4fb8', 0.85], [-15, '#4f8fe0', 0.8], [5, '#8fbfd6', 0.62], [15, '#59656d', 0.5], [25, '#d79a63', 0.66], [35, '#e2643b', 0.82], [45, '#c42f2a', 0.9]], (g, a, o) => g.temp(a, o)),
+  rain: ramp('Rainfall', 'mm/h', [[0.05, '#1c4a78', 0], [0.4, '#23649c', 0.5], [2, '#3b8ed0', 0.72], [6, '#7cc0ee', 0.85], [15, '#e3f4ff', 0.95]], (g, a, o) => g.rain(a, o)),
+  wind: ramp('Wind speed', 'kt', [[0, '#123a35', 0.1], [15, '#1d6a5c', 0.42], [30, '#35a58a', 0.66], [50, '#8fe0c0', 0.82], [80, '#f1fff8', 0.94]], (g, a, o) => Math.hypot(...g.wind(a, o)) * 1.944),
+  press: ramp('Sea-level pressure', 'hPa', [[960, '#7c4fd0', 0.85], [990, '#7f7fd2', 0.68], [1013, '#59656d', 0.35], [1030, '#c9a457', 0.62], [1050, '#efc768', 0.85]], (g, a, o) => g.pressure(a, o)),
+}

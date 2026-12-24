@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -140,23 +141,6 @@ func ParseNWS(b []byte, env *Env) (*Result, error) {
 
 // ---------------------------------------------------------------- WMO SWIC
 
-// Common warning phrases from services that publish only in their own language.
-var warnWords = strings.NewReplacer(
-	"aviso de frente frio", "Cold front", "aviso de", "", "aviso por", "", "tormentas fuertes", "Strong thunderstorms", "tormentas", "Thunderstorms", "tormenta", "Thunderstorm",
-	"lluvias", "Rain", "lluvia", "Rain", "viento zonda", "Zonda wind", "vientos", "Wind", "viento", "Wind", "nevadas", "Snow", "nevada", "Snow", "temperaturas extremas calor", "Extreme heat",
-	"altas temperaturas", "High temperatures", "calor", "Heat", "niebla", "Fog", "oleaje", "High surf", "chuvas intensas", "Heavy rain", "tempestade", "Storm", "onda de calor", "Heat wave",
-	"baixa umidade", "Low humidity", "vendaval", "Gale", "granizo", "Hail", "polvo", "Dust", "costeros", "Coastal hazards",
-)
-
-func warnName(s string) string {
-	s = strings.TrimSpace(strings.ToValidUTF8(s, "i"))
-	f := geo.Fold(s)
-	if t := strings.TrimSpace(warnWords.Replace(f)); !strings.EqualFold(t, f) {
-		return sentence(t)
-	}
-	return sentence(s)
-}
-
 // ParseWMO groups the World Meteorological Organization's worldwide warning
 // list by country, region and type. The US and Indonesia have richer feeds of
 // their own and are skipped here.
@@ -195,9 +179,6 @@ func ParseWMO(b []byte, env *Env) (*Result, error) {
 			continue
 		}
 		name := warnName(it.Event)
-		if name == "" || len(name) > 60 {
-			name = "Severe weather"
-		}
 		// Chinese titles carry the province: "Bozhou Meteorological Observatory…".
 		region, lat, lon := c.Name, c.Lat, c.Lon
 		for _, m := range env.Geo.Mentions(plain(it.AreaDesc, 120) + ". " + plain(it.Headline, 160)) {
@@ -370,7 +351,21 @@ func latestCities(env *Env) map[int]*CityNow {
 	return out
 }
 
-func saveCities(env *Env, m map[int]*CityNow) (Blob, error) {
+var cityLock sync.Mutex
+
+// mergeCities applies one feed's changes to the shared table. Weather and air
+// arrive separately, often at the same moment, so each change is made to the
+// newest copy and never to one read before the download began.
+func mergeCities(env *Env, changes map[int]func(*CityNow)) (Blob, error) {
+	cityLock.Lock()
+	defer cityLock.Unlock()
+	m := latestCities(env)
+	for id, change := range changes {
+		if m[id] == nil {
+			m[id] = &CityNow{ID: id}
+		}
+		change(m[id])
+	}
 	list := make([]*CityNow, 0, len(m))
 	for _, c := range m {
 		list = append(list, c)
@@ -385,7 +380,7 @@ func saveCities(env *Env, m map[int]*CityNow) (Blob, error) {
 }
 
 func fetchCityWeather(ctx context.Context, env *Env) (*Result, error) {
-	cities := latestCities(env)
+	changes := map[int]func(*CityNow){}
 	res := &Result{}
 	base := "https://api.open-meteo.com/v1/forecast?timeformat=unixtime&wind_speed_unit=kn&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m"
 	err := eachBatch(ctx, env, base, 1, func(c geo.City, raw json.RawMessage) {
@@ -407,26 +402,24 @@ func fetchCityWeather(ctx context.Context, env *Env) (*Result, error) {
 		if json.Unmarshal(raw, &d) != nil || d.Current.Time == 0 {
 			return
 		}
-		n := cities[c.ID]
-		if n == nil {
-			n = &CityNow{ID: c.ID}
-			cities[c.ID] = n
-		}
 		w := d.Current
-		n.T, n.Temp, n.RH, n.Feels, n.Day, n.Rain, n.Code, n.Cloud, n.Press, n.Wind, n.Dir = w.Time, w.T, w.RH, w.Feels, w.Day, w.Rain, w.Code, w.Cloud, w.Press, w.Wind, w.Dir
+		var norm *float64
 		if w.T != nil {
 			hour := w.Time / 3600 * 3600
 			res.Samples = append(res.Samples, model.Sample{Series: fmt.Sprintf("temp.%d", c.ID), T: hour, V: *w.T})
 			if past, err := env.Store.Series(ctx, fmt.Sprintf("temp.%d", c.ID), hour-30*86400, hour-3600); err == nil {
-				n.Norm = sameHourMean(past, hour)
+				norm = sameHourMean(past, hour)
 			}
+		}
+		changes[c.ID] = func(n *CityNow) {
+			n.T, n.Temp, n.RH, n.Feels, n.Day, n.Rain, n.Code, n.Cloud, n.Press, n.Wind, n.Dir, n.Norm = w.Time, w.T, w.RH, w.Feels, w.Day, w.Rain, w.Code, w.Cloud, w.Press, w.Wind, w.Dir, norm
 		}
 		res.Count++
 	})
 	if err != nil {
 		return nil, err
 	}
-	b, err := saveCities(env, cities)
+	b, err := mergeCities(env, changes)
 	res.Blobs = map[string]Blob{"cities": b}
 	return res, err
 }
@@ -448,7 +441,7 @@ func sameHourMean(past []store.Point, hour int64) *float64 {
 }
 
 func fetchCityAir(ctx context.Context, env *Env) (*Result, error) {
-	cities := latestCities(env)
+	changes := map[int]func(*CityNow){}
 	res := &Result{}
 	base := "https://air-quality-api.open-meteo.com/v1/air-quality?timeformat=unixtime&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide,dust,uv_index"
 	err := eachBatch(ctx, env, base, 1, func(c geo.City, raw json.RawMessage) {
@@ -469,28 +462,26 @@ func fetchCityAir(ctx context.Context, env *Env) (*Result, error) {
 		if json.Unmarshal(raw, &d) != nil || d.Current.Time == 0 || d.Current.AQI == nil {
 			return
 		}
-		n := cities[c.ID]
-		if n == nil {
-			n = &CityNow{ID: c.ID}
-			cities[c.ID] = n
-		}
 		a := d.Current
-		n.AQI, n.PM25, n.PM10, n.O3, n.NO2, n.SO2, n.CO, n.Dust, n.UV = a.AQI, a.PM25, a.PM10, a.O3, a.NO2, a.SO2, a.CO, a.Dust, a.UV
+		var norm *float64
 		hour := a.Time / 3600 * 3600
 		res.Samples = append(res.Samples, model.Sample{Series: fmt.Sprintf("aqi.%d", c.ID), T: hour, V: *a.AQI})
 		past, err := env.Store.Series(ctx, fmt.Sprintf("aqi.%d", c.ID), hour-30*86400, hour-1)
 		if err == nil {
 			if m := median(past); !math.IsNaN(m) {
-				n.AQNorm = &m
+				norm = &m
 			}
 			res.Events = append(res.Events, AirEpisodes(c, append(past, store.Point{T: hour, V: *a.AQI}))...)
+		}
+		changes[c.ID] = func(n *CityNow) {
+			n.AQI, n.PM25, n.PM10, n.O3, n.NO2, n.SO2, n.CO, n.Dust, n.UV, n.AQNorm = a.AQI, a.PM25, a.PM10, a.O3, a.NO2, a.SO2, a.CO, a.Dust, a.UV, norm
 		}
 		res.Count++
 	})
 	if err != nil {
 		return nil, err
 	}
-	b, err := saveCities(env, cities)
+	b, err := mergeCities(env, changes)
 	res.Blobs = map[string]Blob{"cities": b}
 	return res, err
 }

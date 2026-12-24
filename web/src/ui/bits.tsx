@@ -1,0 +1,94 @@
+import { createEffect, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js'
+import type { Kind, Level } from '../lib/types'
+import { GLYPHS } from '../lib/glyph'
+import { LEVELS } from '../lib/fmt'
+import { boot } from '../state'
+
+export function Glyph(p: { kind: Kind; size?: number }) {
+  return (
+    <svg class="glyph" width={p.size ?? 16} height={p.size ?? 16} viewBox="0 0 24 24" aria-hidden="true">
+      <path d={GLYPHS[p.kind].s} fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+      <path d={GLYPHS[p.kind].f} fill="currentColor" />
+    </svg>
+  )
+}
+
+export function Badge(p: { level: Level }) {
+  return <span class={`badge l${p.level}`}>{LEVELS[p.level]}</span>
+}
+
+export function Key(p: { on?: boolean; onPress: () => void; label?: string; title?: string; disabled?: boolean; class?: string; children: JSX.Element }) {
+  return (
+    <button type="button" class={`key ${p.class ?? ''}`} aria-pressed={p.on ?? undefined} aria-label={p.label} title={p.title} disabled={p.disabled} onClick={p.onPress}>
+      {p.children}
+    </button>
+  )
+}
+
+/** One choice out of a few, such as a time range. */
+export function Choice<V extends string | number>(p: { options: readonly (readonly [V, string])[]; value: V; onPick: (v: V) => void; label: string }) {
+  return (
+    <div class="keys" role="group" aria-label={p.label}>
+      <For each={p.options}>{([v, name]) => <Key on={p.value === v} onPress={() => p.onPick(v)}>{name}</Key>}</For>
+    </div>
+  )
+}
+
+export function useWidth(): [() => number, (el: HTMLElement) => void] {
+  const [w, set] = createSignal(300)
+  let el: HTMLElement
+  onMount(() => {
+    const o = new ResizeObserver(() => set(Math.max(60, Math.floor(el.clientWidth))))
+    o.observe(el)
+    onCleanup(() => o.disconnect())
+  })
+  return [w, (e) => (el = e)]
+}
+
+/**
+ * Links that leave GIOS. News is indexed by software from thousands of sites
+ * nobody has vetted, so any address outside the known publishers asks first.
+ */
+const KNOWN = ['bbc.co.uk', 'bbc.com', 'theguardian.com', 'aljazeera.com', 'dw.com', 'france24.com', 'npr.org', 'un.org', 'who.int', 'abc.net.au', 'antaranews.com', 'thehindu.com', 'dawn.com', 'thedailystar.net', 'agenciabrasil.ebc.com.br', 'japantimes.co.jp', 'premiumtimesng.com', 'channelnewsasia.com', 'gov', 'europa.eu', 'go.id', 'go.jp', 'gdacs.org', 'emsc-csem.org', 'wmo.int', 'gatech.edu', 'si.edu', 'gfz.de', 'gfz-potsdam.de', 'worldbank.org', 'openstreetmap.org', 'openfreemap.org', 'accessnow.org', 'open-meteo.com', 'celestrak.org', 'opensky-network.org', 'gdeltproject.org', 'frankfurter.dev', 'adsb.fi', 'geonames.org', 'naturalearthdata.com']
+export const [leaving, setLeaving] = createSignal<string | null>(null)
+export function vetted(url: string): boolean {
+  try {
+    const u = new URL(url)
+    return u.protocol === 'https:' && KNOWN.some((k) => u.hostname === k || u.hostname.endsWith('.' + k))
+  } catch {
+    return false
+  }
+}
+export function Out(p: { url?: string; children: JSX.Element; class?: string }) {
+  return (
+    <Show when={p.url && /^https?:/.test(p.url)} fallback={<span class={p.class}>{p.children}</span>}>
+      <a
+        class={p.class} href={p.url} target="_blank" rel="noopener noreferrer"
+        onClick={(e) => {
+          if (vetted(p.url!)) return
+          e.preventDefault()
+          setLeaving(p.url!)
+        }}
+      >
+        {p.children}
+      </a>
+    </Show>
+  )
+}
+export function Leaving() {
+  let box: HTMLDialogElement | undefined
+  createEffect(() => (leaving() ? box?.showModal() : box?.close()))
+  return (
+    <dialog ref={box} class="sheet" style={{ margin: 'auto', padding: '18px', 'max-width': '460px', color: 'var(--ink)', position: 'fixed' }} onClose={() => setLeaving(null)}>
+      <h2 style={{ 'font-size': '15px' }}>Open a site GIOS has not vetted?</h2>
+      <p class="note" style={{ margin: '8px 0 12px' }}>This report was found by software, not chosen by an editor. The address is:</p>
+      <p class="mono" style={{ 'overflow-wrap': 'anywhere', 'margin-bottom': '16px' }}>{leaving()}</p>
+      <div class="keys" style={{ 'justify-content': 'flex-end', gap: '8px' }}>
+        <Key onPress={() => setLeaving(null)}>Stay here</Key>
+        <Key onPress={() => (window.open(leaving()!, '_blank', 'noopener,noreferrer'), setLeaving(null))}>Open site</Key>
+      </div>
+    </dialog>
+  )
+}
+
+export const kindName = (k: Kind) => boot()?.kinds.find((x) => x.kind === k)?.name ?? 'Headlines'

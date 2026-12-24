@@ -10,7 +10,7 @@ import (
 
 // Grade sets an event's level and says in plain words what set it. An
 // authority's own assessment outranks a rule of thumb, and anything coded by
-// software from news text can never reach the top level.
+// software from news text never counts for more than an advisory.
 func Grade(e *event, g *geo.DB) {
 	e.Level, e.Why = model.Info, ""
 	raise := func(l model.Level, format string, a ...any) {
@@ -93,13 +93,14 @@ func Grade(e *event, g *geo.DB) {
 		}
 
 	case model.Flood, model.Weather:
+		const wide = 30 // some services warn county by county, so few areas is a small place
 		areas := val("areas")
 		switch sev := val("capSeverity"); {
-		case sev >= 4 && areas >= 12:
+		case sev >= 4 && areas >= wide:
 			raise(model.Warning, "Rated extreme across %.0f areas", areas)
 		case sev >= 4:
 			raise(model.Caution, "Rated extreme by the issuing service")
-		case sev >= 3 && areas >= 12:
+		case sev >= 3 && areas >= wide:
 			raise(model.Caution, "Rated severe across %.0f areas", areas)
 		case sev >= 3:
 			raise(model.Advisory, "Rated severe by the issuing service")
@@ -112,32 +113,35 @@ func Grade(e *event, g *geo.DB) {
 	case model.Fire:
 		mw, ha := val("MW"), val("ha")
 		switch {
-		case mw >= 5000:
-			raise(model.Caution, "Radiating %.0f MW, an exceptionally intense fire", mw)
+		case mw >= 3000:
+			raise(model.Caution, "Exceptionally intense in one satellite pass")
 		case ha >= 40000:
 			raise(model.Caution, "Over 40,000 ha burned")
-		case mw >= 1500:
-			raise(model.Advisory, "Radiating %.0f MW", mw)
+		case mw >= 1000:
+			raise(model.Advisory, "Intense in one satellite pass")
 		case ha >= 5000:
 			raise(model.Advisory, "Over 5,000 ha burned")
 		}
-		if mw >= 800 {
+		if mw >= 500 {
 			if c, d := g.NearestCity(e.Lat, e.Lon); c != nil && d <= 60 {
 				raise(model.Caution, "Large fire %.0f km from %s", d, c.Name)
 			}
 		}
 
 	case model.Air:
-		chronic := e.Props["surge"] == false
+		// Weeks of bad air are a standing condition. A sudden turn is news.
+		chronic := e.Props["surge"] == false || e.T1-e.T0 > 14*86400
 		switch {
 		case e.Mag > 300 && !chronic:
-			raise(model.Warning, "AQI above 300, hazardous, and well above normal here")
+			raise(model.Warning, "Hazardous, and well above normal here")
 		case e.Mag > 300:
-			raise(model.Caution, "AQI above 300, hazardous, though not unusual here")
+			raise(model.Caution, "Hazardous, though not unusual here")
+		case e.Mag > 200 && !chronic:
+			raise(model.Caution, "Very unhealthy, and well above normal here")
 		case e.Mag > 200:
-			raise(model.Caution, "AQI above 200, very unhealthy")
+			raise(model.Advisory, "Very unhealthy, though not unusual here")
 		default:
-			raise(model.Advisory, "AQI above 150, unhealthy")
+			raise(model.Advisory, "Unhealthy for everyone")
 		}
 
 	case model.Drought:
@@ -171,9 +175,9 @@ func Grade(e *event, g *geo.DB) {
 	case model.Outage:
 		switch sure := e.Props["corroborated"] == true; {
 		case e.Mag >= 300000 && sure:
-			raise(model.Warning, "Severe loss of connectivity on two or more independent signals")
+			raise(model.Warning, "Severe loss on two or more independent signals")
 		case e.Mag >= 30000 && sure:
-			raise(model.Caution, "Large loss of connectivity on two or more independent signals")
+			raise(model.Caution, "Large loss on two or more independent signals")
 		case sure:
 			raise(model.Advisory, "Drop seen on two or more independent signals")
 		default:
@@ -181,9 +185,7 @@ func Grade(e *event, g *geo.DB) {
 		}
 
 	case model.Unrest:
-		if e.Mag >= 12 && str("type") == "Armed violence" {
-			raise(model.Caution, "Reported by %.0f outlets, coded by software", e.Mag)
-		} else if e.Mag >= 5 {
+		if e.Mag >= 5 {
 			raise(model.Advisory, "Reported by %.0f outlets, coded by software", e.Mag)
 		}
 

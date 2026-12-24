@@ -125,7 +125,63 @@ func kpHistory(ctx context.Context, env *Env) (*Result, error) {
 	return res, nil
 }
 
-// fetchSolarWind reads the L1 monitors about an hour upstream of Earth.
+// week reports whether the past week of a five-minute series is mostly there.
+func (env *Env) week(ctx context.Context, series string) bool {
+	now := env.Now().Unix()
+	p, err := env.Store.Series(ctx, series, now-7*86400, now)
+	return err != nil || len(p) > 7*288*85/100
+}
+
+// newSolarWind reads the L1 monitors about an hour upstream of Earth. The live
+// file holds one day, so the first run after a gap also reads the past week.
+func newSolarWind() func(context.Context, *Env) (*Result, error) {
+	asked := false
+	return func(ctx context.Context, env *Env) (*Result, error) {
+		res, err := fetchSolarWind(ctx, env)
+		if err == nil && !asked && !env.week(ctx, "sw.speed") {
+			asked = true
+			if r, err := env.get(ctx, swpc+"products/geospace/propagated-solar-wind.json"); err == nil && !r.NotModified {
+				res.Samples = append(parseWindWeek(r.Body), res.Samples...) // live readings win
+				res.Same = false
+			}
+		}
+		return res, err
+	}
+}
+
+// parseWindWeek reads NOAA's week of solar wind: rows of values under one
+// heading row, stamped with the time they were measured at L1.
+func parseWindWeek(b []byte) []model.Sample {
+	var rows [][]any
+	if json.Unmarshal(b, &rows) != nil || len(rows) < 2 {
+		return nil
+	}
+	series := map[int]string{}
+	for i, h := range rows[0] {
+		for name, to := range map[string]string{"speed": "sw.speed", "density": "sw.density", "bt": "sw.bt", "bz": "sw.bz"} {
+			if h == name {
+				series[i] = to
+			}
+		}
+	}
+	var out []model.Sample
+	for _, r := range rows[1:] {
+		ts, _ := r[0].(string)
+		t := unix(ts)
+		if t == 0 || t%300 != 0 {
+			continue
+		}
+		for i, name := range series {
+			if i < len(r) {
+				if v, ok := r[i].(float64); ok {
+					out = append(out, model.Sample{Series: name, T: t, V: v})
+				}
+			}
+		}
+	}
+	return out
+}
+
 func fetchSolarWind(ctx context.Context, env *Env) (*Result, error) {
 	res := &Result{Same: true}
 	var wind []struct {
@@ -183,14 +239,28 @@ func FlareClass(flux float64) string {
 	return fmt.Sprintf("A%.1f", flux/1e-8)
 }
 
-func fetchXray(ctx context.Context, env *Env) (*Result, error) {
+// newXray reads the GOES X-ray and proton monitors: six hours at a time, or a
+// week on the first run after a gap.
+func newXray() func(context.Context, *Env) (*Result, error) {
+	asked := false
+	return func(ctx context.Context, env *Env) (*Result, error) {
+		span := "6-hour"
+		if !asked && !env.week(ctx, "xray") {
+			span = "7-day"
+		}
+		asked = true
+		return fetchXray(ctx, env, span)
+	}
+}
+
+func fetchXray(ctx context.Context, env *Env, span string) (*Result, error) {
 	res := &Result{}
 	var rows []struct {
 		T      string  `json:"time_tag"`
 		Flux   float64 `json:"flux"`
 		Energy string  `json:"energy"`
 	}
-	ok, err := fetchJSON(ctx, env, swpc+"json/goes/primary/xrays-6-hour.json", &rows)
+	ok, err := fetchJSON(ctx, env, swpc+"json/goes/primary/xrays-"+span+".json", &rows)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +274,7 @@ func fetchXray(ctx context.Context, env *Env) (*Result, error) {
 		Flux   float64 `json:"flux"`
 		Energy string  `json:"energy"`
 	}
-	if ok, err := fetchJSON(ctx, env, swpc+"json/goes/primary/integral-protons-6-hour.json", &protons); err == nil && ok {
+	if ok, err := fetchJSON(ctx, env, swpc+"json/goes/primary/integral-protons-"+span+".json", &protons); err == nil && ok {
 		for _, r := range protons {
 			if r.Energy == ">=10 MeV" {
 				res.Samples = append(res.Samples, model.Sample{Series: "proton", T: unix(r.T), V: r.Flux})

@@ -173,6 +173,8 @@ func Load() (*DB, error) {
 			c.boxes = append(c.boxes, box)
 		}
 	}
+	// Everyday names for two countries the atlas lists formally.
+	db.iso3["USA"].Short, db.iso3["RUS"].Name = "United States", "Russia"
 	// Codes GDELT uses that Natural Earth leaves blank.
 	for code, iso := range map[string]string{"IS": "ISR", "NO": "NOR", "WE": "PSE", "GZ": "PSE", "OD": "SSD"} {
 		db.fips[code] = db.iso3[iso]

@@ -54,8 +54,8 @@ func All() []Source {
 
 		// Space
 		{ID: "swpc-kp", Feeds: []string{"kp"}, Look: 6 * days, Name: "Geomagnetic index", Org: "NOAA Space Weather Prediction Center", Class: "official", Home: "https://www.swpc.noaa.gov/", Terms: "Public domain", Every: 15 * minute, Fetch: fetchKp},
-		{ID: "swpc-wind", Name: "Solar wind at L1", Org: "NOAA Space Weather Prediction Center", Class: "official", Home: "https://www.swpc.noaa.gov/", Terms: "Public domain", Every: 5 * minute, Fetch: fetchSolarWind},
-		{ID: "swpc-xray", Feeds: []string{"flare"}, Look: 6 * days, Name: "Solar X-rays and protons", Org: "NOAA Space Weather Prediction Center", Class: "official", Home: "https://www.swpc.noaa.gov/", Terms: "Public domain", Every: 5 * minute, Fetch: fetchXray},
+		{ID: "swpc-wind", Name: "Solar wind at L1", Org: "NOAA Space Weather Prediction Center", Class: "official", Home: "https://www.swpc.noaa.gov/", Terms: "Public domain", Every: 5 * minute, Fetch: newSolarWind()},
+		{ID: "swpc-xray", Feeds: []string{"flare"}, Look: 6 * days, Name: "Solar X-rays and protons", Org: "NOAA Space Weather Prediction Center", Class: "official", Home: "https://www.swpc.noaa.gov/", Terms: "Public domain", Every: 5 * minute, Fetch: newXray()},
 		{ID: "swpc-context", Name: "Aurora, scales and bulletins", Org: "NOAA Space Weather Prediction Center", Class: "official", Home: "https://www.swpc.noaa.gov/", Terms: "Public domain", Every: 15 * minute, Fetch: fetchSolarContext},
 		{ID: "donki", Name: "Solar event analysis", Org: "NASA DONKI", Class: "official", Home: "https://ccmc.gsfc.nasa.gov/tools/DONKI/", Terms: "Public domain", Every: 6 * time.Hour, Fetch: fetchDONKI},
 		{ID: "sun", Name: "Solar imagery", Org: "NASA Solar Dynamics Observatory", Class: "official", Home: "https://sdo.gsfc.nasa.gov/", Terms: "Public domain", Every: 30 * minute, Demand: true, Fetch: fetchSun},

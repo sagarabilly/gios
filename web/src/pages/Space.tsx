@@ -1,0 +1,169 @@
+import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
+import type { Series } from '../lib/types'
+import { ago, num, plural, stamp, utc, utcDay, xrayClass } from '../lib/fmt'
+import { AMBER, INK, MAGENTA, RED } from '../lib/theme'
+import { beat, binary, chooseEvent, data, dataAt, events, get, now, rev } from '../state'
+import { BarChart, TimeChart, type Pt } from '../ui/chart'
+import { Choice, Out, useWidth } from '../ui/bits'
+
+interface Day { DateStamp: string; R: { Scale: string | null; MinorProb: string | null; MajorProb: string | null }; S: { Scale: string | null; Prob: string | null }; G: { Scale: string | null; Text: string | null } }
+interface Region { region: number; latitude: number | null; longitude: number | null; area: number | null; number_spots: number | null; mag_class: string | null; m_flare_probability: number | null; x_flare_probability: number | null }
+interface Solar { alerts: { t: number; head: string; body: string }[]; f107: { flux: number; time_tag: string }[]; regions: Region[]; scales: Record<string, Day> }
+interface Cme { t: number; source: string; speed: number | null; lon: number | null; half: number | null; arrival?: number }
+interface Neo { name: string; t: number; ld: number; kms: number; m: number }
+
+const SCALE: Record<'R' | 'S' | 'G', [string, string[]]> = {
+  R: ['Radio blackout', ['none', 'minor', 'moderate', 'strong', 'severe', 'extreme']],
+  S: ['Radiation storm', ['none', 'minor', 'moderate', 'strong', 'severe', 'extreme']],
+  G: ['Geomagnetic storm', ['none', 'minor', 'moderate', 'strong', 'severe', 'extreme']],
+}
+const tone = (n: number) => (n >= 4 ? 'l3' : n === 3 ? 'l2' : n ? 'l1' : 'good')
+
+/** The sun, the wind it sends, how Earth's field responds, and passing asteroids. */
+export function Space() {
+  const [days, setDays] = createSignal<number>(3)
+  const solar = data<Solar>('solar')
+  const forecast = data<{ t: number; v: number }[]>('kp-forecast')
+  const cme = data<Cme[]>('cme')
+  const neo = data<Neo[]>('neo')
+  const sun = binary('sun')
+  const [s] = createResource(() => [days(), Math.floor(beat() / 180)] as const, ([d]) => get<Series>(`/api/series?names=kp,dst,sw.speed,sw.density,sw.bt,sw.bz,xray,proton&from=${now() - d * 86400}&max=420`))
+  const pts = (k: string): Pt[] => s.latest?.[k] ?? []
+  const last = (k: string) => pts(k).at(-1)?.[1]
+  const from = () => now() - days() * 86400
+  const kp = createMemo(() => {
+    const seen = pts('kp').filter((p) => p[0] > now() - Math.min(days(), 3) * 86400)
+    const end = (seen.at(-1)?.[0] ?? now()) + 1
+    const ink = (v: number) => (v >= 7.5 ? RED : v >= 6.5 ? AMBER : v >= 4.5 ? INK : '#8ba0b0')
+    return [
+      ...seen.map(([t, v]) => ({ name: `${stamp(t)}, measured`, label: utcDay(t).split(' ')[0] + ' ' + utc(t).slice(0, 2) + 'h', v, ink: ink(v) })),
+      ...(forecast() ?? []).filter((x) => x.t >= end).slice(0, 24).map((x) => ({ name: `${stamp(x.t)}, forecast`, label: utcDay(x.t).split(' ')[0] + ' ' + utc(x.t).slice(0, 2) + 'h', v: x.v, ink: MAGENTA, hollow: true })),
+    ]
+  })
+  const flares = createMemo(() => {
+    rev()
+    return [...events.values()].filter((e) => e.kind === 'space' && e.t0 > beat() - 30 * 86400).sort((a, b) => b.t0 - a.t0).slice(0, 14)
+  })
+  const flux = () => solar()?.f107?.at(-1)?.flux
+  return (
+    <>
+      <div class="head"><h2>Space weather</h2><span class="fill" /><Choice<number> label="Time range" value={days()} onPick={setDays} options={[[1, '24 h'], [3, '3 d'], [7, '7 d'], [30, '30 d']]} /></div>
+      <div class="scroll"><div class="page">
+        <div class="sun-row">
+          <Sun regions={solar()?.regions ?? []} at={sun() ? dataAt('sun') : 0} />
+          <div style={{ 'min-width': 0 }}>
+            <h3>NOAA scales, 0 to 5</h3>
+            <table class="rows" style={{ 'margin-top': '3px' }}>
+              <thead><tr><th>Now and next</th><For each={['0', '1', '2', '3']}>{(d) => <th class="n fit">{d === '0' ? 'Now' : solar()?.scales?.[d] ? utcDay(Date.parse(solar()!.scales[d].DateStamp + 'T00:00Z') / 1000) : '–'}</th>}</For></tr></thead>
+              <tbody><For each={['R', 'S', 'G'] as const}>{(k) => (
+                <tr><td class="cut" title={SCALE[k][0]}>{SCALE[k][0]}</td><For each={['0', '1', '2', '3']}>{(d) => {
+                  const x = () => solar()?.scales?.[d]?.[k]
+                  const n = () => (x()?.Scale == null ? null : Number(x()!.Scale))
+                  const odds = () => (k === 'R' ? (x() as Day['R'])?.MinorProb : k === 'S' ? (x() as Day['S'])?.Prob : null)
+                  return <td class={`n fit ${n() === null ? 'calc' : d === '0' ? tone(n()!) : 'calc'}`} title={n() !== null ? SCALE[k][1][n()!] : `chance of level 1 or more`}>{n() !== null ? `${k}${n()}` : odds() ? `${odds()}%` : '–'}</td>
+                }}</For></tr>
+              )}</For></tbody>
+            </table>
+            <dl class="pairs" style={{ 'margin-top': '8px' }}>
+              <dt>X-ray level</dt><dd class="mono">{xrayClass(last('xray') ?? 0)}</dd>
+              <dt>Protons over 10 MeV</dt><dd class="mono">{last('proton') === undefined ? '–' : last('proton')!.toFixed(last('proton')! < 10 ? 2 : 0)} pfu</dd>
+              <dt>Radio flux, 10.7 cm</dt><dd class="mono">{num(flux())} sfu{flux() ? `, ${flux()! < 90 ? 'low' : flux()! < 150 ? 'moderate' : 'high'} activity` : ''}</dd>
+              <dt>Sunspot groups</dt><dd class="mono">{solar()?.regions?.length ?? '–'}</dd>
+            </dl>
+          </div>
+        </div>
+        <BarChart title="Planetary index Kp" height={112} max={9} bars={kp()} refs={[{ v: 5, label: 'storm', ink: '#8ba0b0' }]} fmt={(v) => v.toFixed(1)} read={`now ${last('kp')?.toFixed(1) ?? '–'}`}>
+          <span class="legend"><span><i style={{ color: INK }} />measured</span><span><i style={{ color: MAGENTA }} />NOAA forecast</span></span>
+        </BarChart>
+        <div class="two">
+          <TimeChart title="Solar wind speed" unit="km/s" from={from()} to={now()} tracks={[{ name: 'Speed', pts: pts('sw.speed') }]} fmt={(v) => num(v)} refs={[{ v: 500, label: 'fast' }]} />
+          <TimeChart title="Solar wind density" unit="per cm³" from={from()} to={now()} min={0} tracks={[{ name: 'Density', pts: pts('sw.density') }]} fmt={(v) => v.toFixed(1)} />
+          <TimeChart title="Magnetic field" unit="nT" from={from()} to={now()} tracks={[{ name: 'Bz', pts: pts('sw.bz') }, { name: 'Total', pts: pts('sw.bt'), ink: '#6f8494' }]} fmt={(v) => v.toFixed(1).replace('-', '−')} refs={[{ v: 0, label: '' }]} />
+          <TimeChart title="Storm strength Dst" unit="nT" from={from()} to={now()} tracks={[{ name: 'Dst', pts: pts('dst') }]} fmt={(v) => num(v).replace('-', '−')} refs={[{ v: -50, label: 'moderate storm' }]} />
+          <TimeChart title="Solar X-rays" from={from()} to={now()} log min={1e-8} max={1e-3} tracks={[{ name: 'X-rays', pts: pts('xray') }]} fmt={xrayClass} yfmt={(v) => 'ABCMX'[Math.round(Math.log10(v)) + 8] ?? ''} />
+          <TimeChart title="Protons over 10 MeV" unit="pfu" from={from()} to={now()} log min={0.1} max={100} tracks={[{ name: 'Protons', pts: pts('proton') }]} fmt={(v) => v.toFixed(2)} yfmt={(v) => String(v)} refs={[{ v: 10, label: 'S1' }]} />
+        </div>
+        <div class="two">
+          <section>
+            <h3>Flares and storms, 30 days</h3>
+            <ul style={{ 'margin-top': '3px' }}><For each={flares()} fallback={<li class="note">None recorded.</li>}>{(e) => <li><button style={{ display: 'flex', width: '100%', gap: '8px', height: '22px', 'align-items': 'center' }} onClick={() => chooseEvent(e.id)}><span class={`cut l${Math.max(1, e.level)}`} style={{ flex: 1 }}>{e.title}</span><span class="dim mono">{ago(e.t0, now())}</span></button></li>}</For></ul>
+            <h3 style={{ 'margin-top': '12px' }}>Ejections from the sun</h3>
+            <Show when={cme()?.length} fallback={<p class="note" style={{ 'margin-top': '3px' }}>{cme() ? 'NASA lists none in the past days.' : 'NASA has not answered yet. Its free key allows few requests a day, so this can take a while.'}</p>}>
+              <table class="rows" style={{ 'margin-top': '3px' }}><thead><tr><th>Left the sun</th><th class="n fit">km/s</th><th class="n fit">Reaches Earth</th></tr></thead><tbody>
+                <For each={[...cme()!].sort((a, b) => b.t - a.t).slice(0, 8)}>{(c) => <tr><td class="cut mono">{stamp(c.t).replace(' UTC', '')}</td><td class="n fit">{num(c.speed)}</td><td class={`n fit ${c.arrival ? 'calc' : 'dim'}`}>{c.arrival ? stamp(c.arrival).replace(' UTC', '') : 'not expected'}</td></tr>}</For>
+              </tbody></table>
+            </Show>
+          </section>
+          <section>
+            <h3>Notices from NOAA</h3>
+            <ul style={{ 'margin-top': '3px' }}><For each={solar()?.alerts?.slice(0, 9)} fallback={<li class="note">None.</li>}>{(a) => (
+              <li><details><summary style={{ display: 'flex', gap: '8px', height: '22px', 'align-items': 'center', cursor: 'pointer' }}><span class="cut" style={{ flex: 1 }}>{sentence(a.head)}</span><span class="dim mono">{ago(a.t, now())}</span></summary><p class="note" style={{ padding: '2px 0 8px' }}>{a.body}</p></details></li>
+            )}</For></ul>
+            <p class="note" style={{ 'margin-top': '6px' }}>Storms can disturb power grids, satellites and radio, and push the aurora toward the equator. <Out url="https://www.swpc.noaa.gov/phenomena/geomagnetic-storms">How NOAA explains them</Out></p>
+          </section>
+        </div>
+        <Asteroids list={neo() ?? []} />
+      </div></div>
+    </>
+  )
+}
+const sentence = (s: string) => {
+  const [a, ...b] = s.split(': ')
+  return b.length ? `${a[0]}${a.slice(1).toLowerCase()}: ${b.join(': ')}` : s
+}
+
+/** The sun right now, with its active regions numbered. */
+function Sun(p: { regions: Region[]; at: number }) {
+  // The solar disc fills 0.8 of the picture's half-width in these images.
+  const R = 92 * 0.795
+  return (
+    <figure style={{ position: 'relative', width: '184px' }}>
+      <div style={{ position: 'relative', width: '184px', height: '184px' }}>
+        <Show when={p.at} fallback={<div style={{ width: '184px', height: '184px', 'border-radius': '50%', border: '1px solid var(--line)' }} />}>
+          <img src={`/api/blob/sun?at=${p.at}`} width="184" height="184" alt="The sun in extreme ultraviolet light" style={{ display: 'block', 'border-radius': '3px' }} />
+        </Show>
+        <svg width="184" height="184" style={{ position: 'absolute', inset: 0 }} aria-hidden="true">
+          <For each={p.regions.filter((r) => r.latitude != null && r.longitude != null && Math.abs(r.longitude) < 80)}>{(r) => {
+            const la = (r.latitude! * Math.PI) / 180, lo = (r.longitude! * Math.PI) / 180
+            const x = 92 + R * Math.cos(la) * Math.sin(lo), y = 92 - R * Math.sin(la)
+            return <g><circle cx={x} cy={y} r="9" fill="none" stroke="#4fdcff" stroke-width="1.3" /><text x={x} y={y - 13} text-anchor="middle" style={{ font: '10px var(--num)', fill: '#e9eff3', 'paint-order': 'stroke', stroke: '#000', 'stroke-width': '3px' }}>{r.region}</text></g>
+          }}</For>
+        </svg>
+      </div>
+      <figcaption class="note" style={{ 'font-size': '11px' }}>NASA SDO, {p.at ? `${stamp(p.at)}` : 'waiting'}</figcaption>
+    </figure>
+  )
+}
+
+/** Close approaches on a distance scale where 1 is the moon. */
+function Asteroids(p: { list: Neo[] }) {
+  const [w, ref] = useWidth()
+  const [at, setAt] = createSignal<Neo | null>(null)
+  const H = 138, L = 34, B = 18, T = 8
+  const from = () => now() - 7 * 86400, to = () => now() + 30 * 86400
+  const list = createMemo(() => p.list.filter((n) => n.t > from() && n.t < to()))
+  const x = (t: number) => L + ((t - from()) / (to() - from())) * (w() - L - 8)
+  const y = (ld: number) => T + (1 - (Math.log10(Math.max(ld, 0.1)) + 1) / (Math.log10(20) + 1)) * (H - T - B)
+  const next = createMemo(() => list().filter((n) => n.t > now()).sort((a, b) => a.t - b.t))
+  return (
+    <figure class="chart" ref={ref}>
+      <figcaption class="cap"><h3>Asteroids passing within 20 lunar distances</h3><span class="read">{at() ? `${at()!.name}, ${at()!.ld} LD, about ${num(at()!.m)} m, ${utcDay(at()!.t)}` : next().length ? `${plural(next().length, 'pass', 'passes')} ahead` : ''}</span></figcaption>
+      <svg height={H} role="img" aria-label={`${list().length} asteroid passes by date and distance`} onPointerLeave={() => setAt(null)} onPointerMove={(e) => {
+        const b = e.currentTarget.getBoundingClientRect(), X = e.clientX - b.left, Y = e.clientY - b.top
+        let best: Neo | null = null, d = 260
+        for (const n of list()) {
+          const k = (x(n.t) - X) ** 2 + (y(n.ld) - Y) ** 2
+          if (k < d) (d = k), (best = n)
+        }
+        setAt(best)
+      }}>
+        <For each={[0.1, 1, 10]}>{(v) => <g><line x1={L} x2={w() - 4} y1={y(v)} y2={y(v)} stroke={v === 1 ? '#6f8494' : '#17222c'} stroke-dasharray={v === 1 ? '3 3' : undefined} /><text x={L - 5} y={y(v) + 3} text-anchor="end">{v}</text></g>}</For>
+        <text x={w() - 6} y={y(1) - 4} text-anchor="end">the moon</text>
+        <line x1={x(now())} x2={x(now())} y1={T} y2={H - B} stroke="#8ba0b0" /><text x={x(now()) + 4} y={T + 8}>now</text>
+        <For each={[-5, 5, 10, 15, 20, 25]}>{(d) => <text x={x(now() + d * 86400)} y={H - 4} text-anchor="middle">{utcDay(now() + d * 86400)}</text>}</For>
+        <For each={list()}>{(n) => <circle cx={x(n.t)} cy={y(n.ld)} r={Math.max(2.5, Math.min(11, Math.sqrt(n.m) * 0.75))} fill={n.t > now() ? MAGENTA : INK} opacity={at() === n ? 1 : 0.62} stroke="#070c11" stroke-width="1" />}</For>
+      </svg>
+      <p class="note" style={{ 'font-size': '11px' }}>Larger circles are larger rocks. None of these is on a course to hit Earth. Sizes are estimated from brightness.</p>
+    </figure>
+  )
+}

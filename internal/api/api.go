@@ -117,8 +117,9 @@ func (s *Server) boot(w http.ResponseWriter, _ *http.Request) {
 	for _, iso := range geo.Theatres {
 		ts = append(ts, theatre{Country: s.Env.Geo.ByISO3(iso), Cities: s.Env.Geo.CitiesOf(iso)})
 	}
-	names := map[string]string{}
+	names, ids := map[string]string{}, map[int]string{}
 	for _, c := range s.Env.Geo.Countries {
+		ids[c.ID] = c.ISO3
 		if s.Env.Geo.ByISO3(c.ISO3) == c {
 			names[c.ISO3] = c.Name
 		}
@@ -127,7 +128,7 @@ func (s *Server) boot(w http.ResponseWriter, _ *http.Request) {
 	for k, l := range sources.Layers {
 		layers[k] = l.Max
 	}
-	s.json(w, map[string]any{"app": "gios", "now": s.Env.Now().Unix(), "theatres": ts, "countries": names, "kinds": model.Kinds, "outlets": sources.Outlets(), "layers": layers})
+	s.json(w, map[string]any{"app": "gios", "now": s.Env.Now().Unix(), "theatres": ts, "countries": names, "ids": ids, "kinds": model.Kinds, "outlets": sources.Outlets(), "layers": layers})
 }
 
 func (s *Server) snapshot(w http.ResponseWriter, _ *http.Request) {
@@ -201,7 +202,11 @@ func (s *Server) analysis(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) blob(w http.ResponseWriter, r *http.Request) {
 	b, ok := s.Hub.Blob(r.PathValue("name"))
 	if !ok {
-		s.fail(w, http.StatusNotFound, fmt.Errorf("not received yet"))
+		if hub.Expected(r.PathValue("name")) {
+			w.WriteHeader(http.StatusNoContent) // on its way
+			return
+		}
+		s.fail(w, http.StatusNotFound, fmt.Errorf("no such data"))
 		return
 	}
 	w.Header().Set("Content-Type", b.Type)
@@ -217,8 +222,8 @@ func (s *Server) series(w http.ResponseWriter, r *http.Request) {
 	now := s.Env.Now().Unix()
 	from, to := atoi(q.Get("from"), now-86400), atoi(q.Get("to"), now)
 	most := int(min(4000, max(10, atoi(q.Get("max"), 600))))
-	if len(names) > 32 {
-		s.fail(w, http.StatusBadRequest, fmt.Errorf("ask for 32 series or fewer"))
+	if len(names) > 64 {
+		s.fail(w, http.StatusBadRequest, fmt.Errorf("ask for 64 series or fewer"))
 		return
 	}
 	out := map[string][][2]float64{}

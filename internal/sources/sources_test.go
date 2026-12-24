@@ -4,7 +4,9 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -192,7 +194,7 @@ func TestGDELT(t *testing.T) {
 	if known < len(rows)*85/100 {
 		t.Errorf("only %d of %d rows matched a country", known, len(rows))
 	}
-	checkEvents(t, Unrest(rows), 0)
+	checkEvents(t, Unrest(rows, world), 0)
 }
 
 func TestUnrestNeedsThreeOutlets(t *testing.T) {
@@ -202,11 +204,11 @@ func TestUnrestNeedsThreeOutlets(t *testing.T) {
 		row.Domain, row.URL = d, "https://"+d+"/"+string(rune('a'+len(rows)))
 		rows = append(rows, row)
 	}
-	if n := len(Unrest(rows)); n != 0 {
+	if n := len(Unrest(rows, world)); n != 0 {
 		t.Errorf("two outlets produced %d events", n)
 	}
 	row.Domain, row.URL = "c.com", "https://c.com/x"
-	ev := Unrest(append(rows, row))
+	ev := Unrest(append(rows, row), world)
 	if len(ev) != 1 || ev[0].Title != "Protest reports, Bandung, Indonesia" {
 		t.Errorf("three outlets produced %v", ev)
 	}
@@ -305,6 +307,14 @@ func TestFIRMSClustering(t *testing.T) {
 	ev := ClusterFires(spots, nil)
 	if len(ev) != 1 || ev[0].Mag != 400 || ev[0].Props["detections"] != 5 {
 		t.Fatalf("got %+v", ev)
+	}
+	// A second overpass sees the same fire again. Its power must not double.
+	for i := 0; i < 5; i++ {
+		csv += strings.Replace(line("-2.05", "113.0"+string(rune('1'+i)), "nominal", "60"), ",0630,", ",1812,", 1)
+	}
+	again, _ := ParseFIRMS(strings.NewReader(csv))
+	if ev := ClusterFires(again, nil); len(ev) != 1 || ev[0].Mag != 400 || ev[0].Props["detections"] != 10 {
+		t.Fatalf("two passes: got %+v", ev)
 	}
 	mask := map[[2]int]bool{{int(math.Floor(-2.05 / fireCellDeg)), 1130}: true}
 	if n := len(ClusterFires(spots, mask)); n != 0 {
@@ -408,11 +418,50 @@ func TestSyndicatedStoryCountsOnce(t *testing.T) {
 	for _, d := range []string{"wabc.example", "kiss.example", "rock.example", "talk.example", "news.example"} {
 		copies = append(copies, row("https://"+d+"/featured/content/2026-12-24-shots-fired-downtown/"))
 	}
-	if n := len(Unrest(copies)); n != 0 {
+	if n := len(Unrest(copies, world)); n != 0 {
 		t.Error("five copies of one article passed for five reports")
 	}
 	copies = append(copies, row("https://one.example/local/police-respond-downtown-springfield"), row("https://two.example/world/clashes-in-ohio-continue"))
-	if ev := Unrest(copies); len(ev) != 1 || ev[0].Mag != 3 {
+	if ev := Unrest(copies, world); len(ev) != 1 || ev[0].Mag != 3 {
 		t.Errorf("three independent stories gave %+v", ev)
+	}
+}
+
+func TestCityFeedsDoNotOverwriteEachOther(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "gios.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	env := &Env{Store: st, Now: func() time.Time { return captured }}
+	temp, aqi := 28.5, 98.0
+	var wg sync.WaitGroup
+	for id := 1; id <= 20; id++ { // both feeds landing at once, again and again
+		wg.Go(func() { mergeCities(env, map[int]func(*CityNow){id: func(n *CityNow) { n.Temp = &temp }}) })
+		wg.Go(func() { mergeCities(env, map[int]func(*CityNow){id: func(n *CityNow) { n.AQI = &aqi }}) })
+	}
+	wg.Wait()
+	all := latestCities(env)
+	for id := 1; id <= 20; id++ {
+		if n := all[id]; n == nil || n.Temp == nil || n.AQI == nil {
+			t.Fatalf("city %d lost a reading: %+v", id, n)
+		}
+	}
+}
+
+func TestWindWeek(t *testing.T) {
+	got := parseWindWeek([]byte(`[["time_tag","speed","density","temperature","bx","by","bz","bt"],
+		["2026-12-17T20:20:00Z",344.7,1.04,75672.0,-2.11,1.31,-4.81,5.45],
+		["2026-12-17T20:21:00Z",345.0,1.05,75672.0,-2.11,1.31,-4.81,5.45],
+		["2026-12-17T20:25:00Z",null,1.10,75672.0,-2.11,1.31,3.2,5.5]]`))
+	by := map[string][]float64{}
+	for _, s := range got {
+		by[s.Series] = append(by[s.Series], s.V)
+	}
+	if len(by["sw.speed"]) != 1 || by["sw.speed"][0] != 344.7 || len(by["sw.bz"]) != 2 || by["sw.bz"][1] != 3.2 || len(by["sw.density"]) != 2 || len(by["sw.bt"]) != 2 {
+		t.Errorf("read %v", by)
+	}
+	if parseWindWeek([]byte("<html>")) != nil {
+		t.Error("an error page is not data")
 	}
 }

@@ -96,7 +96,7 @@ type unrestCell struct {
 // Unrest distils coded conflict rows into events. A place needs reports from
 // at least three separate outlets before GIOS shows it, because a single
 // article is often coded to the wrong town.
-func Unrest(rows []CodedEvent) []*model.Event {
+func Unrest(rows []CodedEvent, g *geo.DB) []*model.Event {
 	cells := map[string]*unrestCell{}
 	for _, r := range rows {
 		if !isConflict(r) {
@@ -126,10 +126,17 @@ func Unrest(rows []CodedEvent) []*model.Event {
 			continue
 		}
 		short := strings.SplitN(c.place, ",", 2)[0]
-		country := c.place[strings.LastIndex(c.place, ",")+1:]
+		country, iso := strings.TrimSpace(c.place[strings.LastIndex(c.place, ",")+1:]), c.iso3
+		if x := g.At(c.lat, c.lon); x != nil { // our own map outranks the coder's label
+			country, iso = x.Name, x.ISO3
+		}
+		where := short + ", " + country
+		if short == "Jerusalem" || short == country { // claimed by two sides, or a whole country
+			where = short
+		}
 		out = append(out, &model.Event{
-			ID: "gdelt:" + hash(k), Src: "gdelt", Kind: model.Unrest, Title: fmt.Sprintf("%s reports, %s, %s", c.label, short, strings.TrimSpace(country)), Place: c.place,
-			T0: c.t0, T1: c.t1, Upd: c.t1, Geo: true, Lat: round(c.lat, 3), Lon: round(c.lon, 3), ISO3: c.iso3, Mag: float64(n), Unit: "outlets", URL: c.link,
+			ID: "gdelt:" + hash(k), Src: "gdelt", Kind: model.Unrest, Title: fmt.Sprintf("%s reports, %s", c.label, where), Place: where,
+			T0: c.t0, T1: c.t1, Upd: c.t1, Geo: true, Lat: round(c.lat, 3), Lon: round(c.lon, 3), ISO3: iso, Mag: float64(n), Unit: "outlets", URL: c.link,
 			Props: map[string]any{"articles": len(c.stories), "coded": true, "type": c.label},
 		})
 	}
@@ -204,7 +211,7 @@ func newGDELT(history time.Duration) func(context.Context, *Env) (*Result, error
 		}
 		res.Same = res.Count == 0
 		if !res.Same {
-			res.Events = Unrest(window)
+			res.Events = Unrest(window, env.Geo)
 			if b, err := json.Marshal(gdeltState{last, window}); err == nil && now-saved > 3600 {
 				if env.Store.SetKV("gdelt.window", now, b) == nil {
 					saved = now
@@ -295,7 +302,7 @@ func gdeltHistory(span time.Duration) func(context.Context, *Env) (*Result, erro
 		if missing > len(slots)/10 { // GDELT skips the odd slot; more than that is a real gap
 			return nil, fmt.Errorf("%d of %d history files unavailable", missing, len(slots))
 		}
-		res.Events = Unrest(rows)
+		res.Events = Unrest(rows, env.Geo)
 		return res, nil
 	}
 }

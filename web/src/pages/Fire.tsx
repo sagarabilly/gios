@@ -1,0 +1,153 @@
+import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
+import type { Ev, Series } from '../lib/types'
+import { aqi, aqiBand, num, plural, span } from '../lib/fmt'
+import { distance } from '../lib/sphere'
+import { MAGENTA } from '../lib/theme'
+import { beat, binary, boot, chooseCity, chooseEvent, city, cityNow, countryName, events, get, inScope, now, rev, selected, theatre, theatreInfo } from '../state'
+import { BarChart, TimeChart } from '../ui/chart'
+import { Choice } from '../ui/bits'
+
+type Pollutant = 'aqi' | 'pm25' | 'o3' | 'no2' | 'dust'
+const NAMES: Record<Pollutant, [string, string]> = { aqi: ['US AQI', ''], pm25: ['PM2.5', 'µg/m³'], o3: ['Ozone', 'µg/m³'], no2: ['NO₂', 'µg/m³'], dust: ['Dust', 'µg/m³'] }
+
+/** Everything satellites see burning, and the air people are breathing. */
+export function Fire() {
+  const [by, setBy] = createSignal<Pollutant>('aqi')
+  const raw = binary('fires')
+  /** Detections grouped by hour, from the same 12-byte records the globe draws. */
+  const seen = createMemo(() => {
+    const b = raw()
+    if (!b) return null
+    const n = Math.floor(b.byteLength / 12)
+    const f = new Float32Array(b), w = new Uint16Array(b), c = new Uint8Array(b)
+    const t = theatreInfo(), at = city()
+    const hours = new Array(24).fill(0)
+    let count = 0, sure = 0, near = 0, top = 0
+    for (let i = 0; i < n; i++) {
+      const lat = f[i * 3], lon = f[i * 3 + 1]
+      if (at ? distance(at.lat, at.lon, lat, lon) > 400 : t && !inside(t.iso3, lat, lon)) continue
+      const mw = w[i * 6 + 4] / 10
+      count++
+      if (mw > top) top = mw
+      if (c[i * 12 + 11] & 1) sure++
+      const h = c[i * 12 + 10]
+      if (h < 6) near++
+      if (h < 24) hours[23 - h]++
+    }
+    return { count, sure, near, top, hours }
+  })
+  const fires = createMemo(() => {
+    rev()
+    theatreInfo()
+    city()
+    return [...events.values()].filter((e) => e.kind === 'fire' && inScope(e) && (e.open || e.t1 > beat() - 86400))
+  })
+  const intense = createMemo(() => fires().filter((e) => e.unit === 'MW').sort((a, b) => (b.mag ?? 0) - (a.mag ?? 0)).slice(0, 12))
+  const largest = createMemo(() => fires().filter((e) => e.unit === 'ha' || e.unit === 'hectare').sort((a, b) => (b.mag ?? 0) - (a.mag ?? 0)).slice(0, 10))
+  const countries = createMemo(() => {
+    const m = new Map<string, number>()
+    for (const e of fires()) if (e.unit === 'MW' && e.iso3) m.set(e.iso3, (m.get(e.iso3) ?? 0) + (e.mag ?? 0))
+    return [...m].sort((a, b) => b[1] - a[1]).slice(0, 10)
+  })
+  const cities = createMemo(() => (boot()?.theatres ?? []).filter((t) => !theatre() || t.iso3 === theatre()).flatMap((t) => t.cities).map((c) => ({ c, v: cityNow(c.id)?.[by()] ?? null, n: cityNow(c.id) })).filter((x) => x.v !== null).sort((a, b) => b.v! - a.v!))
+  const bands = createMemo(() => {
+    const n = [0, 0, 0, 0, 0, 0]
+    for (const t of boot()?.theatres ?? []) if (!theatre() || t.iso3 === theatre()) for (const c of t.cities) {
+      const v = cityNow(c.id)?.aqi
+      if (v != null) n[v <= 50 ? 0 : v <= 100 ? 1 : v <= 150 ? 2 : v <= 200 ? 3 : v <= 300 ? 4 : 5]++
+    }
+    return n
+  })
+  const worst = () => city() ?? cities()[0]?.c
+  const [past] = createResource(() => worst()?.id, (id) => get<Series>(`/api/series?names=aqi.${id}&from=${now() - 30 * 86400}&max=360`))
+  const place = () => city()?.name ?? theatreInfo()?.name
+  return (
+    <>
+      <div class="head"><h2>Fire and air</h2><span class="fill" /><span class="dim cut">{place() ?? 'Worldwide'}</span></div>
+      <div class="scroll"><div class="page">
+        <Show when={seen()} fallback={<p class="empty">Waiting for the satellite fire file, which arrives every three hours.</p>}>{(s) => (
+          <section>
+            <div class="quad">
+              <div><span>Detections, 24 h</span><b>{num(s().count)}</b></div><div><span>High confidence</span><b>{num(s().sure)}</b></div>
+              <div><span>Seen in the last 6 h</span><b>{num(s().near)}</b></div><div><span>Strongest detection</span><b>{num(s().top)} MW</b></div>
+            </div>
+            <div style={{ height: '8px' }} />
+            <BarChart title="Detections by hour" height={96} bars={s().hours.map((v, i) => ({ name: `${23 - i} to ${24 - i} h before`, label: i === 23 ? 'now' : `−${23 - i}h`, v }))} read="latest file" />
+            <p class="note" style={{ 'font-size': '11px', 'margin-top': '4px' }}>One NOAA-20 satellite passes each place about twice a day, so the hours show when it looked as well as what burned. Farm burning, gas flares and volcanoes are included.</p>
+          </section>
+        )}</Show>
+        <div class="two">
+          <section>
+            <h3>Most intense now</h3>
+            <table class="rows" style={{ 'margin-top': '3px' }}><thead><tr><th>Cluster in</th><th class="n fit" title="The strongest single satellite pass">Heat</th><th class="n fit">Began</th></tr></thead><tbody><For each={intense()} fallback={<tr><td class="dim" colspan="3" style={{ 'max-width': 'none' }}>No intense fire {place() ? `in ${place()}` : ''}.</td></tr>}>{(e) => <FireRow e={e} unit="MW" />}</For></tbody></table>
+          </section>
+          <section>
+            <h3>Largest burned areas</h3>
+            <table class="rows" style={{ 'margin-top': '3px' }}><thead><tr><th>Fire in</th><th class="n fit">Area</th><th class="n fit">Began</th></tr></thead><tbody><For each={largest()} fallback={<tr><td class="dim" colspan="3" style={{ 'max-width': 'none' }}>None reported.</td></tr>}>{(e) => <FireRow e={e} unit="ha" />}</For></tbody></table>
+          </section>
+        </div>
+        <Show when={!theatre() && countries().length > 2}>
+          <section>
+            <h3>Heat from fire clusters, by country</h3>
+            <ul style={{ 'margin-top': '4px' }}><For each={countries()}>{([iso, v]) => (
+              <li style={{ display: 'grid', 'grid-template-columns': '150px 1fr 76px', gap: '8px', height: '20px', 'align-items': 'center' }}><span class="cut">{countryName(iso)}</span><i style={{ height: '7px', width: `${(v / countries()[0][1]) * 100}%`, background: '#8ba0b0' }} /><span class="n">{num(v)} MW</span></li>
+            )}</For></ul>
+          </section>
+        </Show>
+
+        <section>
+          <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}><h3 style={{ flex: 1 }}>Air in {plural(cities().length, 'city', 'cities')}</h3><Choice<Pollutant> label="Pollutant" value={by()} onPick={setBy} options={(Object.keys(NAMES) as Pollutant[]).map((k) => [k, NAMES[k][0]] as const)} /></div>
+          <Bands n={bands()} />
+          <table class="rows" style={{ 'margin-top': '6px' }}>
+            <thead><tr><th>City</th><th class="n fit">{NAMES[by()][0]}</th><th>Band</th><th class="n fit">PM2.5</th><th class="n fit" title="Average of the past month">Month</th></tr></thead>
+            <tbody><For each={cities().slice(0, 18)}>{({ c, v, n }) => (
+              <tr class="go" onClick={() => chooseCity(c)}>
+                <td class="cut"><button style={{ color: 'var(--cyan)' }}>{c.name}</button> <span class="dim">{c.iso3}</span></td><td class={`n fit ${by() === 'aqi' ? `l${Math.max(1, aqiBand(v).level)}` : ''}`}>{by() === 'aqi' ? aqi(v) : num(v)}</td>
+                <td class="cut dim">{aqiBand(n?.aqi).name}</td><td class="n fit">{num(n?.pm25)}</td><td class="n fit dim">{aqi(n?.aqNorm)}</td>
+              </tr>
+            )}</For></tbody>
+          </table>
+        </section>
+        <Show when={(past.latest?.[`aqi.${worst()?.id}`]?.length ?? 0) > 20}>
+          <TimeChart title={`${worst()!.name}, 30 days`} unit="AQI" height={104} from={now() - 30 * 86400} to={now()} min={0} tracks={[{ name: 'AQI', pts: past.latest![`aqi.${worst()!.id}`], ink: MAGENTA }]} refs={[{ v: 150, label: 'unhealthy' }]} note="From the Copernicus atmosphere model, not from street-level sensors." />
+        </Show>
+      </div></div>
+    </>
+  )
+}
+
+function FireRow(p: { e: Ev; unit: string }) {
+  return (
+    <tr class="go" aria-selected={selected() === p.e.id} onClick={() => chooseEvent(p.e.id)}>
+      <td class="cut"><button style={{ color: 'var(--cyan)' }}>{p.e.title.replace(/^(Fire cluster, |Wildfire in )/, '')}</button></td><td class={`n fit l${Math.max(1, p.e.level)}`}>{num(p.e.mag)} {p.unit}</td><td class="n fit dim">{span(now() - p.e.t0)}</td>
+    </tr>
+  )
+}
+
+const BAND = ['Good', 'Moderate', 'Sensitive groups', 'Unhealthy', 'Very unhealthy', 'Hazardous']
+const BAND_INK = ['#2f4a45', '#3f5561', '#8ba0b0', '#8f6a1f', '#ffb020', '#ff4a3d']
+function Bands(p: { n: number[] }) {
+  const sum = () => p.n.reduce((a, b) => a + b, 0) || 1
+  return (
+    <div style={{ 'margin-top': '7px' }}>
+      <div style={{ display: 'flex', gap: '2px', height: '10px' }}><For each={p.n}>{(n, i) => <Show when={n}><i title={`${BAND[i()]}: ${n}`} style={{ flex: n / sum(), background: BAND_INK[i()] }} /></Show>}</For></div>
+      <div class="legend" style={{ 'flex-wrap': 'wrap', 'margin-top': '4px', color: 'var(--dim)', 'font-size': '11px', gap: '2px 12px' }}><For each={p.n}>{(n, i) => <span><i style={{ width: '8px', height: '8px', background: BAND_INK[i()] }} />{BAND[i()]} {n}</span>}</For></div>
+    </div>
+  )
+}
+
+/** Quick test against the country raster the globe has already loaded. */
+let ids: Uint8Array | null = null
+void (async () => {
+  const img = await createImageBitmap(await (await fetch('/geo/country-id.png')).blob(), { colorSpaceConversion: 'none' })
+  const c = new OffscreenCanvas(img.width, img.height).getContext('2d')!
+  c.drawImage(img, 0, 0)
+  const px = c.getImageData(0, 0, img.width, img.height).data
+  ids = new Uint8Array(img.width * img.height)
+  for (let i = 0; i < ids.length; i++) ids[i] = px[i * 4]
+})().catch(() => {})
+function inside(iso3: string, lat: number, lon: number): boolean {
+  if (!ids) return false
+  const id = ids[Math.min(2047, Math.floor(((90 - lat) / 180) * 2048)) * 4096 + (Math.floor(((lon + 180) / 360) * 4096) & 4095)]
+  return boot()?.ids[id] === iso3
+}
