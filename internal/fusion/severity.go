@@ -151,27 +151,35 @@ func Grade(e *event, g *geo.DB) {
 		}
 
 	case model.Air:
-		// Weeks of bad air are a standing condition. A sudden turn is news.
-		chronic := e.Props["surge"] == false || e.T1-e.T0 > 14*86400
-		aqi, peak := e.Mag, ""
+		// The same figure is an emergency in one city and an ordinary winter
+		// day in another, so it is also held against the city's past month.
+		aqi, norm, surge, manner, peak := e.Mag, val("norm"), e.Props["surge"] == true, "", ""
 		if e.Now > 0 {
-			aqi = e.Now
-			chronic = chronic || e.Now < 1.5*val("norm")
+			aqi, surge = e.Now, surge && e.Now >= 1.5*norm
 			if e.Mag > 500 && e.Now <= 500 {
 				peak = ". Peaked at 500+"
 			} else if e.Mag >= 1.2*e.Now && e.Now <= 500 {
 				peak = fmt.Sprintf(". Peaked at %.0f", e.Mag)
 			}
 		}
+		switch days := float64(e.T1-e.T0) / 86400; {
+		case surge && e.Now == 0 && days > 14:
+			// Weeks of bad air are a standing condition, whatever its worst day.
+			surge, manner = false, fmt.Sprintf(" at its worst, in a spell of %.0f days", days)
+		case surge:
+			manner = ", and well above normal here"
+		case norm > 0:
+			manner = ", though not unusual here"
+		}
 		switch {
-		case aqi > 300 && !chronic:
-			raise(model.Warning, "Hazardous, and well above normal here%s", peak)
+		case aqi > 300 && surge:
+			raise(model.Warning, "Hazardous%s%s", manner, peak)
 		case aqi > 300:
-			raise(model.Caution, "Hazardous, though not unusual here%s", peak)
-		case aqi > 200 && !chronic:
-			raise(model.Caution, "Very unhealthy, and well above normal here%s", peak)
+			raise(model.Caution, "Hazardous%s%s", manner, peak)
+		case aqi > 200 && surge:
+			raise(model.Caution, "Very unhealthy%s%s", manner, peak)
 		case aqi > 200:
-			raise(model.Advisory, "Very unhealthy, though not unusual here%s", peak)
+			raise(model.Advisory, "Very unhealthy%s%s", manner, peak)
 		case aqi > 150:
 			raise(model.Advisory, "Unhealthy for everyone%s", peak)
 		default:

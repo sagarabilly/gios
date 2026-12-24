@@ -277,3 +277,22 @@ func TestComposePutsTheSeriousFirst(t *testing.T) {
 		t.Errorf("sections %+v", r.Sections)
 	}
 }
+
+func TestEachPlaceIsNamedOnce(t *testing.T) {
+	var l []*event
+	for _, x := range []struct {
+		id, title string
+		n         float64
+	}{
+		{"a", "Armed violence reports, Kyiv", 69}, {"b", "Armed violence reports, Moscow", 60}, {"c", "Armed violence reports, Moscow", 59}, {"d", "Protest reports, Gaza", 23},
+		{"e", "Armed violence reports, Gaza", 20}, {"f", "Protest reports, Gaza", 9}, {"g", "Armed violence reports, Goma", 8}, {"h", "Armed violence reports, Bamako", 7},
+	} {
+		l = append(l, &event{ID: x.id, Title: x.title, Mag: x.n})
+	}
+	if got, first := busiest(l, "Armed violence reports, "); strings.Join(got, ", ") != "Kyiv (69 outlets), Moscow (60 outlets), Gaza (20 outlets), Goma (8 outlets)" || first != "a" {
+		t.Errorf("%q, first %q", got, first)
+	}
+	if got, first := busiest(l, "Protest reports, "); len(got) != 1 || first != "d" {
+		t.Errorf("%q, first %q", got, first)
+	}
+}

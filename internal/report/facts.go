@@ -513,6 +513,20 @@ func (p *pack) space(ctx context.Context) {
 	}
 }
 
+// busiest names up to four places from a list that starts with the most widely
+// covered report. Each place counts once, on its busiest day.
+func busiest(list []*event, title string) (places []string, first string) {
+	named := map[string]bool{}
+	for _, e := range list {
+		if where, ok := strings.CutPrefix(e.Title, title); ok && len(places) < 4 && !named[where] {
+			named[where] = true
+			places = append(places, fmt.Sprintf("%s (%.0f outlets)", where, e.Mag))
+			first = pick(first == "", e.ID, first)
+		}
+	}
+	return places, first
+}
+
 func (p *pack) society() {
 	o := p.events(model.Outage, p.from, func(e *event) bool { return e.Props["corroborated"] == true || e.Level >= model.Caution })
 	for _, e := range o[:min(4, len(o))] {
@@ -526,15 +540,7 @@ func (p *pack) society() {
 	u := p.events(model.Unrest, p.from, func(e *event) bool { return e.Mag >= 5 })
 	sort.SliceStable(u, func(i, j int) bool { return u[i].Mag > u[j].Mag })
 	for _, t := range [][2]string{{"Armed violence reports, ", "armed violence"}, {"Protest reports, ", "protests"}} {
-		var l []string
-		first := ""
-		for _, e := range u {
-			if where, ok := strings.CutPrefix(e.Title, t[0]); ok && len(l) < 4 {
-				l = append(l, fmt.Sprintf("%s (%.0f outlets)", where, e.Mag))
-				first = pick(first == "", e.ID, first)
-			}
-		}
-		if len(l) > 0 {
+		if l, first := busiest(u, t[0]); len(l) > 0 {
 			p.add("society", model.Advisory, false, first, []string{"GDELT"}, "Software reading the news placed the most widely covered reports of %s in %s.", t[1], join(l))
 		}
 	}

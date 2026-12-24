@@ -249,7 +249,7 @@ void main() {
 export const MARK_VERT = /* glsl */ `
 ${common}
 attribute vec3 aPos;
-attribute vec4 aWhen;  // start and end in hours from the time origin, level, kind
+attribute vec4 aWhen;  // start and end in hours from the time origin, level, kind (plus 32 if it lasts a while)
 attribute vec4 aLook;  // size px, seed, in scope, chosen
 uniform float uNow, uHours, uMinLevel, uScale, uEmbers;
 uniform int uKinds;
@@ -257,9 +257,11 @@ varying vec2 vUv;
 varying vec4 vLook;
 varying float vA, vHalf;
 void main() {
-  int kind = int(aWhen.w + 0.5);
-  bool on = aWhen.x <= uNow && aWhen.y >= uNow - uHours && aWhen.z >= uMinLevel && ((uKinds >> kind) & 1) == 1;
-  if (uEmbers > 0.5 && kind == 6 && aWhen.z < 0.5) on = false; // the embers already show it
+  int code = int(aWhen.w + 0.5);
+  int kind = code & 31;
+  float level = code > 31 && aWhen.y < uNow ? 0.0 : aWhen.z; // what is over is no longer an alert
+  bool on = aWhen.x <= uNow && aWhen.y >= uNow - uHours && level >= uMinLevel && ((uKinds >> kind) & 1) == 1;
+  if (uEmbers > 0.5 && kind == 6 && level < 0.5) on = false; // the embers already show it
   float f = facing(aPos);
   if ((!on && aLook.w < 0.5) || f <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vA = smoothstep(0.0, 0.14, f) * mix(0.30, 1.0, aLook.z);
@@ -269,7 +271,7 @@ void main() {
   c.xy += position.xy * size * uRatio / uRes * 2.0 * c.w;
   vHalf = size * uRatio * 0.5;
   vUv = (vec2(mod(float(kind), 4.0), floor(float(kind) / 4.0)) + vec2(position.x + 0.5, 0.5 - position.y)) / 4.0;
-  vLook = vec4(aWhen.z, aLook.y, aLook.z, aLook.w);
+  vLook = vec4(level, aLook.y, aLook.z, aLook.w);
   gl_Position = c;
 }
 `

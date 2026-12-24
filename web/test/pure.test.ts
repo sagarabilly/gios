@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Ev } from '../src/lib/types'
 import { aqi, aqiBand, compass, coords, describeAge, measure, num, short, signed, span, stormScale, xrayClass } from '../src/lib/fmt'
 import { bearing, distance, greatCircle, latlon, subsolar, sunAltitude, travel, vec, wrap } from '../src/lib/sphere'
+import { lasts, levelAt } from '../src/lib/spell'
 import { latOf, lonOf, pxPerKm, worldX, worldY } from '../src/city/streets'
 
 const at = (iso: string) => Date.parse(iso) / 1000
@@ -23,6 +24,20 @@ describe('words for time', () => {
   it('does not call something over that was still going at the moment replayed', () => {
     const t = 1_000_000
     expect(describeAge(ev({ kind: 'air', t0: t - 7200, t1: t + 3 * 86400 }), t)).toBe('for 2 h')
+  })
+})
+
+describe('how serious something still is', () => {
+  const t = 1_000_000
+  it('lets a spell keep its level only while it lasts', () => {
+    const smog = ev({ kind: 'air', level: 2, t0: t - 90000, t1: t - 7200 })
+    expect([levelAt(smog, t), levelAt(smog, t - 7300), levelAt({ ...smog, open: true }, t)]).toEqual([0, 2, 2])
+  })
+  it('leaves an earthquake as serious as it was: it was over at once', () => {
+    expect(levelAt(ev({ level: 3, t0: t - 7200, t1: t - 7200 }), t)).toBe(3)
+  })
+  it('treats a geomagnetic storm as a spell and a solar flare as a moment', () => {
+    expect([lasts(ev({ kind: 'space', sub: 'geomag' })), lasts(ev({ kind: 'space', sub: 'flare' }))]).toEqual([true, false])
   })
 })
 

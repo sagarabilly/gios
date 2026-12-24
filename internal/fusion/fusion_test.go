@@ -240,6 +240,8 @@ func TestSpellsAreJudgedByToday(t *testing.T) {
 		{"smog easing", event{Kind: model.Air, Mag: 653, Now: 233, Props: map[string]any{"surge": true, "norm": 120.0}}, model.Caution, model.Warning, "Very unhealthy, and well above normal here. Peaked at 500+"},
 		{"smog back to its usual level", event{Kind: model.Air, Mag: 480, Now: 233, Props: map[string]any{"surge": true, "norm": 200.0}}, model.Advisory, model.Warning, "Very unhealthy, though not unusual here. Peaked at 480"},
 		{"smog at its worst today", event{Kind: model.Air, Mag: 404, Now: 404, Props: map[string]any{"surge": true, "norm": 210.0}}, model.Warning, model.Warning, "Hazardous, and well above normal here"},
+		{"weeks of smog, twice as bad today", event{Kind: model.Air, Mag: 528, Now: 471, T1: 31 * 86400, Props: map[string]any{"surge": true, "norm": 228.0}}, model.Warning, model.Caution, "Hazardous, and well above normal here. Peaked at 500+"},
+		{"smog in a city without a record", event{Kind: model.Air, Mag: 310, Now: 310, Props: map[string]any{"surge": false}}, model.Caution, model.Caution, "Hazardous"},
 		{"smog lifting", event{Kind: model.Air, Mag: 190, Now: 120, Props: map[string]any{"surge": true, "norm": 90.0}}, model.Advisory, model.Advisory, "Easing. Peaked at 190"},
 	} {
 		c.e.Open = true

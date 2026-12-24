@@ -99,7 +99,7 @@ export class Hud {
     const left = x + h + 10 + w > this.g.width
     const tx = left ? x - h - 10 - w : x + h + 10
     this.taken.push([tx - 4, y - 16, w + 8, 34])
-    this.text(lines[0], tx, y - 7, LEVEL_INK[Math.max(1, e.level)])
+    this.text(lines[0], tx, y - 7, LEVEL_INK[Math.max(1, this.g.levelOf(e))])
     c.font = `11px ${NUM}`
     this.text(lines[1], tx, y + 9, INK)
   }
@@ -112,7 +112,8 @@ export class Hud {
     c.textAlign = 'left'
     for (let i = g.events.length - 1; i >= 0 && n < most; i--) {
       const e = g.events[i]
-      const enough = e.level >= 2 || (alt < 0.8 && e.level === 1) || (e.kind === 'quake' && (e.mag ?? 0) >= 5.5)
+      const level = g.levelOf(e)
+      const enough = level >= 2 || (alt < 0.8 && level === 1) || (e.kind === 'quake' && (e.mag ?? 0) >= 5.5)
       if (!enough) {
         if (e.level < 1) break
         continue
@@ -126,7 +127,7 @@ export class Hud {
         const box: Box = [s[0] + dx - 3, s[1] + dy - 7, w + 6, 14]
         if (!this.free(box)) continue
         this.taken.push(box)
-        this.text(label, s[0] + dx, s[1] + dy, LEVEL_INK[Math.max(1, e.level)])
+        this.text(label, s[0] + dx, s[1] + dy, LEVEL_INK[Math.max(1, level)])
         n++
         break
       }

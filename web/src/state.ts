@@ -7,6 +7,7 @@ import { batch, createMemo, createRoot, createSignal, untrack, type Accessor } f
 import { createStore, reconcile } from 'solid-js/store'
 import type { Analysis, Boot, City, CityNow, Desk, Ev, Feed, Kind, Level, Relation, Stats, Theatre } from './lib/types'
 import { distance } from './lib/sphere'
+import { isOver } from './lib/spell'
 
 export async function get<T>(path: string): Promise<T> {
   const r = await fetch(path)
@@ -226,9 +227,6 @@ export function inScope(e: Ev): boolean {
 
 const slowTime = () => playhead() ?? beat()
 
-/** Kinds that last for a while. An earthquake is over at once and is not among them. */
-const SPELLS: ReadonlySet<Kind> = new Set(['storm', 'flood', 'weather', 'fire', 'air', 'drought', 'volcano', 'outage'])
-export const isOver = (e: Ev, t: number) => (SPELLS.has(e.kind) || e.sub === 'geomag') && !e.open && Math.max(e.t0, e.t1) < t
 /** What is over stays on the map for a time, but it is no longer an alert. */
 const quiet = new WeakMap<Ev, Ev>()
 function calmed(e: Ev): Ev {

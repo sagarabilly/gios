@@ -2,6 +2,7 @@ import * as T from 'three'
 import type { City, Ev, Fleet, Kind, Relation } from '../lib/types'
 import { distance, dot, EARTH_KM, greatCircle, latlon, RAD, subsolar, travel, vec, wrap, type V3 } from '../lib/sphere'
 import { GLYPHS, KIND_ORDER } from '../lib/glyph'
+import { lasts, levelAt } from '../lib/spell'
 import { calm, CYAN, INK, LEVEL_INK, MAGENTA, rgb } from '../lib/theme'
 import { Hud } from './hud'
 import { Sats } from './sats'
@@ -341,7 +342,7 @@ export class Globe {
     this.events.forEach((e, i) => {
       const p = (this.units[i] = vec(e.lat, e.lon))
       pos.set(p, i * 3)
-      when.set([e.t0 / 3600 - this.epoch, e.open ? 1e7 : Math.max(e.t0, e.t1) / 3600 - this.epoch, e.level, KIND_ORDER.indexOf(e.kind)], i * 4)
+      when.set([e.t0 / 3600 - this.epoch, e.open ? 1e7 : Math.max(e.t0, e.t1) / 3600 - this.epoch, e.level, KIND_ORDER.indexOf(e.kind) + (lasts(e) ? 32 : 0)], i * 4)
       look.set([size(e), (i * 0.618) % 1, inScope(e) ? 1 : 0, e.id === this.chosen ? 1 : 0], i * 4)
     })
     this.instances(this.marks, n, { aPos: [pos, 3], aWhen: [when, 4], aLook: [look, 4] })
@@ -377,19 +378,21 @@ export class Globe {
   }
   shown(e: Ev): boolean {
     const f = this.filter
-    if (e.kind === 'fire' && e.level === 0 && this.embers.visible) return false
-    return e.t0 <= this.time && (!!e.open || Math.max(e.t0, e.t1) >= this.time - f.hours * 3600) && e.level >= f.minLevel && ((f.kinds >> KIND_ORDER.indexOf(e.kind)) & 1) === 1
+    const level = this.levelOf(e)
+    if (e.kind === 'fire' && level === 0 && this.embers.visible) return false
+    return e.t0 <= this.time && (!!e.open || Math.max(e.t0, e.t1) >= this.time - f.hours * 3600) && level >= f.minLevel && ((f.kinds >> KIND_ORDER.indexOf(e.kind)) & 1) === 1
   }
   scopeOf = (e: Ev) => this.inScope(e)
+  levelOf = (e: Ev) => levelAt(e, this.time)
   unit = (i: number) => this.units[i]
 
   private setRings() {
-    const list = this.events.filter((e) => this.shown(e) && this.inScope(e) && this.time - e.t0 < 86400 && ((e.kind === 'quake' && (e.mag ?? 0) >= 4.5) || (e.level >= 2 && e.kind !== 'weather'))).slice(-60)
+    const list = this.events.filter((e) => this.shown(e) && this.inScope(e) && this.time - e.t0 < 86400 && ((e.kind === 'quake' && (e.mag ?? 0) >= 4.5) || (this.levelOf(e) >= 2 && e.kind !== 'weather'))).slice(-60)
     const pos = new Float32Array(list.length * 3), ring = new Float32Array(list.length * 4)
     list.forEach((e, i) => {
       pos.set(vec(e.lat, e.lon), i * 3)
       const reach = e.kind === 'quake' ? 60 * 1.75 ** ((e.mag ?? 5) - 4.5) + 60 : 220
-      ring.set([Math.min(1100, reach) / EARTH_KM, e.level, (i * 0.618) % 1, 0], i * 4)
+      ring.set([Math.min(1100, reach) / EARTH_KM, this.levelOf(e), (i * 0.618) % 1, 0], i * 4)
     })
     this.instances(this.rings, list.length, { aPos: [pos, 3], aRing: [ring, 4] })
   }
@@ -399,7 +402,7 @@ export class Globe {
       if (!e.track || e.track.length < 2 || !this.shown(e)) continue
       const past = e.track.filter((p) => p.t <= this.time), next = e.track.filter((p) => p.t > this.time)
       const path = (l: typeof past) => l.map((p) => vec(p.lat, p.lon, 1.001))
-      if (past.length > 1) out.push({ pts: path(past), color: rgb(LEVEL_INK[e.level]), a: 0.85, width: 1.6 })
+      if (past.length > 1) out.push({ pts: path(past), color: rgb(LEVEL_INK[this.levelOf(e)]), a: 0.85, width: 1.6 })
       if (next.length) out.push({ pts: path([...past.slice(-1), ...next]), color: rgb(MAGENTA), a: 0.8, width: 1.6, dash: 60 })
     }
     this.stroke(this.ribbons.tracks, out)
@@ -438,7 +441,7 @@ export class Globe {
       look.needsUpdate = true
     }
     const out: Stroke[] = []
-    if (e?.geo && e.r && e.r > 15) out.push({ pts: circle(e.lat, e.lon, Math.min(4000, e.r)), color: rgb(LEVEL_INK[e.level]), a: 0.7, width: 1.2, dash: 50 })
+    if (e?.geo && e.r && e.r > 15) out.push({ pts: circle(e.lat, e.lon, Math.min(4000, e.r)), color: rgb(LEVEL_INK[this.levelOf(e)]), a: 0.7, width: 1.2, dash: 50 })
     this.stroke(this.ribbons.focus, out)
     this.poke()
   }
@@ -685,7 +688,7 @@ export class Globe {
     }
     for (let i = this.events.length - 1; i >= 0; i--) {
       const e = this.events[i]
-      if (this.shown(e)) test(this.units[i], e.level * 3 + (this.inScope(e) ? 1 : -4), () => ({ type: 'event', ev: e }))
+      if (this.shown(e)) test(this.units[i], this.levelOf(e) * 3 + (this.inScope(e) ? 1 : -4), () => ({ type: 'event', ev: e }))
     }
     if (best) return best
     near = 9

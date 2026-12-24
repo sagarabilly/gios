@@ -2,8 +2,9 @@ import { createMemo, createResource, createSignal, For, Match, Show, Switch } fr
 import type { Ev, FullEvent, Grade, Relation } from '../lib/types'
 import { compass, coords, describeAge, km, LEVELS, measure, num, plural, signed, span, stamp } from '../lib/fmt'
 import {
-  acknowledge, activeAll, alerts, chooseEvent, chooseTheatre, city, countryName, event, get, inScope, isAcked, isOver, kinds, notices, now, relation, selected, setKinds, setRelation, theatreInfo, time,
+  acknowledge, activeAll, alerts, chooseEvent, chooseTheatre, city, countryName, event, get, inScope, isAcked, kinds, notices, now, relation, selected, setKinds, setRelation, theatreInfo, time,
 } from '../state'
+import { isOver } from '../lib/spell'
 import { Badge, Choice, Glyph, Key, kindName, Out } from '../ui/bits'
 import { lookAt } from '../ui/Scope'
 

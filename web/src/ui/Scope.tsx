@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js'
 import type { City, Ev, Fleet, Kind, Level, Theatre } from '../lib/types'
 import { ago, aqi, clock, coords, isoDay, measure, num, plural, sky, span, stamp, utc, utcDay } from '../lib/fmt'
+import { levelAt } from '../lib/spell'
 import { distance, EARTH_KM } from '../lib/sphere'
 import { KIND_ORDER } from '../lib/glyph'
 import { CityMap } from '../city/CityMap'
@@ -236,7 +237,7 @@ function Tip(p: { t: Target }) {
       <Match when={t().type === 'event' && (t() as Extract<Target, { type: 'event' }>).ev}>
         {(e) => (
           <>
-            <div style={{ display: 'flex', gap: '7px', 'align-items': 'center' }}><span class={`l${e().level}`}><Glyph kind={e().kind} size={15} /></span><b>{e().title}</b></div>
+            <div style={{ display: 'flex', gap: '7px', 'align-items': 'center' }}><span class={`l${levelAt(e(), time())}`}><Glyph kind={e().kind} size={15} /></span><b>{e().title}</b></div>
             <div class="dim">{[measure(e()), e().open && e().kind !== 'quake' ? `for ${span(now() - e().t0)}` : `${ago(e().t0, now())} ago`.replace('now ago', 'just now'), e().n ? `${e().n} reports` : ''].filter(Boolean).join(', ')}</div>
             <Show when={e().why}><div>{e().why}</div></Show>
           </>
