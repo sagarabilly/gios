@@ -3,7 +3,7 @@ import type { Ev, Series } from '../lib/types'
 import { airInk, aqi, aqiBand, num, plural, span } from '../lib/fmt'
 import { distance } from '../lib/sphere'
 import { MAGENTA } from '../lib/theme'
-import { beat, binary, boot, chooseCity, chooseEvent, city, cityNow, countryName, events, get, inScope, now, rev, selected, theatre, theatreInfo } from '../state'
+import { beat, binary, boot, chooseCity, chooseEvent, city, cityNow, countryName, events, get, inScope, none, now, rev, selected, theatre, theatreInfo } from '../state'
 import { BarChart, TimeChart } from '../ui/chart'
 import { Choice } from '../ui/bits'
 
@@ -79,11 +79,11 @@ export function Fire() {
         <div class="two">
           <section>
             <h3>Most intense now</h3>
-            <table class="rows" style={{ 'margin-top': '3px' }}><thead><tr><th>Cluster in</th><th class="n fit" title="The strongest single satellite pass">Heat</th><th class="n fit">Began</th></tr></thead><tbody><For each={intense()} fallback={<tr><td class="dim" colspan="3" style={{ 'max-width': 'none' }}>No intense fire {place() ? `in ${place()}` : ''}.</td></tr>}>{(e) => <FireRow e={e} unit="MW" />}</For></tbody></table>
+            <table class="rows" style={{ 'margin-top': '3px' }}><thead><tr><th>Cluster in</th><th class="n fit" title="The strongest single satellite pass">Heat</th><th class="n fit">Began</th></tr></thead><tbody><For each={intense()} fallback={<tr><td class="dim" colspan="3" style={{ 'max-width': 'none' }}>{none(`No intense fire${place() ? ` in ${place()}` : ''}.`, 'fire')}</td></tr>}>{(e) => <FireRow e={e} unit="MW" />}</For></tbody></table>
           </section>
           <section>
             <h3>Largest burned areas</h3>
-            <table class="rows" style={{ 'margin-top': '3px' }}><thead><tr><th>Fire in</th><th class="n fit">Area</th><th class="n fit">Began</th></tr></thead><tbody><For each={largest()} fallback={<tr><td class="dim" colspan="3" style={{ 'max-width': 'none' }}>None reported.</td></tr>}>{(e) => <FireRow e={e} unit="ha" />}</For></tbody></table>
+            <table class="rows" style={{ 'margin-top': '3px' }}><thead><tr><th>Fire in</th><th class="n fit">Area</th><th class="n fit">Began</th></tr></thead><tbody><For each={largest()} fallback={<tr><td class="dim" colspan="3" style={{ 'max-width': 'none' }}>{none('None reported.', 'fire')}</td></tr>}>{(e) => <FireRow e={e} unit="ha" />}</For></tbody></table>
           </section>
         </div>
         <Show when={!theatre() && countries().length > 2}>
@@ -96,7 +96,8 @@ export function Fire() {
         </Show>
 
         <section>
-          <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}><h3 style={{ flex: 1 }}>Air in {plural(cities().length, 'city', 'cities')}</h3><Choice<Pollutant> label="Pollutant" value={by()} onPick={setBy} options={(Object.keys(NAMES) as Pollutant[]).map((k) => [k, NAMES[k][0]] as const)} /></div>
+          <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}><h3 style={{ flex: 1 }}>{cities().length ? `Air in ${plural(cities().length, 'city', 'cities')}` : 'Air in the cities'}</h3><Choice<Pollutant> label="Pollutant" value={by()} onPick={setBy} options={(Object.keys(NAMES) as Pollutant[]).map((k) => [k, NAMES[k][0]] as const)} /></div>
+          <Show when={cities().length} fallback={<p class="note" style={{ 'margin-top': '4px' }}>City air has not arrived yet.</p>}>
           <Bands n={bands()} />
           <table class="rows" style={{ 'margin-top': '6px' }}>
             <thead><tr><th>City</th><th class="n fit">{NAMES[by()][0]}</th><th>Band</th><th class="n fit">PM2.5</th><th class="n fit" title="Average of the past month">Month</th></tr></thead>
@@ -107,6 +108,7 @@ export function Fire() {
               </tr>
             )}</For></tbody>
           </table>
+          </Show>
         </section>
         <Show when={(past.latest?.[`aqi.${worst()?.id}`]?.length ?? 0) > 20}>
           <TimeChart title={`${worst()!.name}, 30 days`} unit="AQI" height={104} from={now() - 30 * 86400} to={now()} min={0} tracks={[{ name: 'AQI', pts: past.latest![`aqi.${worst()!.id}`], ink: MAGENTA }]} refs={[{ v: 150, label: 'unhealthy' }]} note="From the Copernicus atmosphere model, not from street-level sensors." />

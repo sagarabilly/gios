@@ -242,6 +242,12 @@ type Resp struct {
 	NotModified bool
 }
 
+// Unreached tells a missing connection from a host that answered badly.
+func Unreached(err error) bool {
+	op := (*net.OpError)(nil)
+	return errors.As(err, &op) && op.Op == "dial"
+}
+
 // Get fetches a URL, waiting its turn for the host.
 func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
 	u, err := url.Parse(q.URL)
@@ -311,6 +317,11 @@ func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
 	res, err := c.HTTP.Do(req)
 	if err != nil {
 		c.note(h, 0, 0, true)
+		if Unreached(err) { // the host never heard of it, so it costs nothing
+			c.mu.Lock()
+			h.usage.Cost = max(0, h.usage.Cost-cost)
+			c.mu.Unlock()
+		}
 		return nil, err
 	}
 	defer res.Body.Close()

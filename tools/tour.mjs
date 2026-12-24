@@ -15,9 +15,10 @@ const context = await b.newContext({ viewport: { width, height }, deviceScaleFac
 const page = await context.newPage()
 const seen = new Set()
 let stop = 'start'
+const shout = (s) => !seen.has(s) && seen.add(s) && console.log(`[${stop}] ${s.slice(0, 600)}`) // never lost among other messages
 const say = (s) => !seen.has(s) && seen.add(s) && seen.size < 25 && console.log(`[${stop}] ${s.slice(0, 600)}`)
 page.on('console', (m) => ['error', 'warning'].includes(m.type()) && say(`${m.type()}: ${m.text()}`))
-page.on('pageerror', (e) => say(`page error: ${e.message}\n${(e.stack ?? '').split('\n').slice(1, 4).join('\n')}`))
+page.on('pageerror', (e) => shout(`page error: ${e.message}\n${(e.stack ?? '').split('\n').slice(1, 4).join('\n')}`))
 page.on('response', (r) => r.status() >= 400 && say(`${r.status()} ${r.url()}`))
 await page.goto(url, { waitUntil: 'domcontentloaded' })
 await page.waitForTimeout(Number(first))

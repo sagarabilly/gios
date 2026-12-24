@@ -70,25 +70,31 @@ const watchers = new Set<(n: Notice) => void>()
 export const onNotice = (f: (n: Notice) => void) => (watchers.add(f), () => void watchers.delete(f))
 
 let seq = -1
+let ahead = -1 // the latest change heard of while the record was loading
 let loading: Promise<void> | null = null
 
 function resync(): Promise<void> {
   return (loading ??= (async () => {
     try {
-      const s = await get<{ seq: number; events: Ev[] }>('/api/snapshot')
-      events.clear()
-      for (const e of s.events) events.set(e.id, seen(e))
-      seq = s.seq
-      setRev(rev() + 1)
+      let tries = 0
+      do {
+        const s = await get<{ seq: number; events: Ev[] }>('/api/snapshot')
+        events.clear()
+        for (const e of s.events) events.set(e.id, seen(e))
+        seq = s.seq
+        setRev(rev() + 1)
+      } while (ahead > seq && ++tries < 4)
     } finally {
+      ahead = -1
       loading = null
     }
   })())
 }
 
 function apply(d: { seq: number; up?: Ev[]; gone?: string[] }) {
-  if (loading || d.seq <= seq) return
-  if (d.seq !== seq + 1) return void resync()
+  if (loading) return void (ahead = Math.max(ahead, d.seq))
+  if (d.seq <= seq) return
+  if (d.seq !== seq + 1) return void resync().catch(() => {}) // the next change asks again
   seq = d.seq
   const fresh: Notice[] = []
   const t = wall()
@@ -115,6 +121,47 @@ function apply(d: { seq: number; up?: Ev[]; gone?: string[] }) {
 export const [feeds, setFeeds] = createStore<Feed[]>([])
 /** Changes whenever one of these feeds delivers, so charts refresh with their data. */
 export const fed = (...ids: string[]) => feeds.filter((f) => ids.includes(f.id)).map((f) => f.last).join()
+
+/**
+ * Who speaks for each kind of event. One feed of every group is needed: with a
+ * whole group silent, an empty list says nothing about the world.
+ */
+const SPEAKS: Record<Kind, string[][]> = {
+  quake: [['usgs', 'emsc']], tsunami: [['tsu-pac'], ['tsu-us']], volcano: [['gvp', 'hans']], storm: [['gdacs', 'nhc']], flood: [['gdacs'], ['wmo']], weather: [['nws'], ['wmo']],
+  fire: [['firms', 'eonet']], air: [['openmeteo-air']], drought: [['gdacs']], space: [['swpc-kp'], ['swpc-xray']], outage: [['ioda']], unrest: [['gdelt']], health: [['who']],
+  object: [['cad'], ['fireball']], news: [['news']],
+}
+const fresh = (f: Feed, t: number) => f.last > 0 && t - f.last <= Math.max(4 * f.every, 3600)
+/** Live feeds that have not delivered lately. */
+export const silent = createRoot(() => createMemo(() => feeds.filter((f) => f.every > 0 && f.state !== 'idle' && !fresh(f, beat()))))
+/** Still on its very first request, which is normal in the first minute. */
+const early = (f: Feed) => !f.last && !f.fails && (f.state === 'waiting' || f.state === 'running')
+export type Hush = 'waiting' | 'silent'
+/** Kinds of event that GIOS cannot see right now, which is not the same as calm. */
+export const blind = createRoot(() =>
+  createMemo<ReadonlyMap<Kind, Hush>>(() => {
+    const off = new Map(silent().map((f) => [f.id, f]))
+    const out = new Map<Kind, Hush>()
+    if (live()) for (const k of Object.keys(SPEAKS) as Kind[]) {
+      const lost = SPEAKS[k].filter((g) => g.every((id) => off.has(id)))
+      if (lost.length) out.set(k, lost.every((g) => g.some((id) => early(off.get(id)!))) ? 'waiting' : 'silent')
+    }
+    return out
+  }),
+)
+/** Set while no feed at all has delivered lately, as without internet. */
+export const hushed = createRoot(() =>
+  createMemo<Hush | null>(() => {
+    const quiet = silent()
+    if (!quiet.length || quiet.length < feeds.filter((f) => f.every > 0 && f.state !== 'idle').length) return null
+    return quiet.filter(early).length * 2 > quiet.length ? 'waiting' : 'silent'
+  }),
+)
+/** What stands where a list is empty: the calm words only if someone would have told otherwise. */
+export const none = (calm: string, ...of: Kind[]) => {
+  const why = of.map((k) => blind().get(k))
+  return why.includes('silent') ? 'Not known right now: a feed that would tell has not answered lately.' : why.includes('waiting') ? 'Waiting for the first answer.' : calm
+}
 export const [analysis, setAnalysis] = createSignal<Analysis | null>(null)
 export const [desk, setDesk] = createSignal<Desk>()
 export const [reportDays, setReportDays] = createSignal<string[]>([])
@@ -360,13 +407,21 @@ export async function connect() {
     })
   }
   const es = new EventSource('/api/stream')
-  es.addEventListener('hello', async (m) => {
+  let calls = 0
+  const hello = async (at: number) => {
+    const call = ++calls
     const back = link() === 'lost'
-    if (JSON.parse(m.data).seq !== seq) await resync()
-    await load().catch(() => {})
+    try {
+      if (at !== seq) await resync()
+      await load()
+    } catch { // the line is open but the server did not answer, so ask again
+      if (call === calls) setTimeout(() => call === calls && void hello(-2), 2000)
+      return setLink('lost')
+    }
     if (back) for (const name of slots.keys()) void pull(name)
     setLink('live')
-  })
+  }
+  es.addEventListener('hello', (m) => void hello(JSON.parse(m.data).seq))
   es.addEventListener('delta', (m) => apply(JSON.parse(m.data)))
   es.addEventListener('health', (m) => {
     const f = JSON.parse(m.data) as Feed

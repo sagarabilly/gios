@@ -3,7 +3,7 @@ import type { Ev, Fleet, Series } from '../lib/types'
 import { num, short, stormScale, xrayClass } from '../lib/fmt'
 import { calm } from '../lib/theme'
 import { worldPopulation } from '../lib/people'
-import { beat, data, events, fed, feeds, get, live, now, rev, setPage } from '../state'
+import { beat, blind, data, events, fed, feeds, get, live, now, rev, setPage, silent } from '../state'
 import { Spark, type Pt } from './chart'
 import { Out } from './bits'
 
@@ -14,7 +14,12 @@ export function Strip() {
   const [s] = createResource(() => fed('swpc-kp', 'swpc-wind', 'swpc-xray', 'swpc-context', 'kp-year'), () => get<Series>(`/api/series?names=${NAMES}&max=140&from=${now() - 86400}`))
   const fleet = data<Fleet>('flights')
   const pts = (k: string): Pt[] => s.latest?.[k] ?? []
-  const last = (k: string) => pts(k).at(-1)?.[1]
+  /** The latest value, if it is recent enough to be called the present one. Kp covers three hours at a time. */
+  const last = (k: string) => {
+    const p = pts(k).at(-1)
+    return p && beat() - p[0] < (k === 'kp' ? 9 : 3) * 3600 ? p[1] : undefined
+  }
+  const awake = (id: string) => !silent().some((f) => f.id === id)
   const quakes = createMemo(() => {
     rev()
     const t = beat()
@@ -28,7 +33,8 @@ export function Strip() {
     const days = (t - first) / 86400
     return { today, usual: days > 60 ? year / days : null }
   })
-  const fires = () => feeds.find((f) => f.id === 'firms')?.count || null
+  const fires = () => (awake('firms') && feeds.find((f) => f.id === 'firms')?.count) || null
+  const craft = () => { const f = fleet(); return f && beat() - f.t < 3600 ? f.lat.length : null }
   const nowadays = () => (live() ? '' : ', now') // these stay live while the globe replays
   return (
     <footer class="strip">
@@ -47,13 +53,13 @@ export function Strip() {
         <span>Solar X-rays{nowadays()}</span><b>{xrayClass(last('xray') ?? 0)}<small>class</small></b><Spark pts={pts('xray')} width={96} height={16} log />
       </button>
       <button class="gauge" onClick={() => setPage('seismic')} title="Earthquakes of magnitude 4.5 or more in the past 24 hours, and the usual number">
-        <span>Quakes, M 4.5+{nowadays()}</span><b>{quakes().today}</b><span>in 24 h{quakes().usual ? `, usually ${quakes().usual!.toFixed(0)}` : ''}</span>
+        <span>Quakes, M 4.5+{nowadays()}</span><b>{blind().has('quake') ? '–' : quakes().today}</b><span>in 24 h{quakes().usual ? `, usually ${quakes().usual!.toFixed(0)}` : ''}</span>
       </button>
       <button class="gauge" onClick={() => setPage('fire')} title="Satellite fire detections in the past 24 hours">
         <span>Fire detections{nowadays()}</span><b>{short(fires())}</b><span>in 24 h, NASA</span>
       </button>
       <div class="gauge" title="Aircraft whose position was received by OpenSky volunteers">
-        <span>Aircraft tracked{nowadays()}</span><b>{fleet() ? num(fleet()!.lat.length) : '–'}</b><span>OpenSky network</span>
+        <span>Aircraft tracked{nowadays()}</span><b>{num(craft())}</b><span>OpenSky network</span>
       </div>
       <div class="gauge" style={{ 'flex-basis': '150px' }} title="World Bank counts carried forward at current growth rates">
         <span>World population, estimated</span><b class="calc">{num(worldPopulation(now()))}</b><span>from World Bank figures</span>
@@ -88,7 +94,7 @@ function Wire() {
   const [full] = createResource(() => at()?.id, (id) => get<{ event: { url?: string } }>(`/api/event?id=${encodeURIComponent(id)}`).catch(() => null))
   return (
     <div class="wire" onPointerEnter={() => setHold(true)} onPointerLeave={() => setHold(false)}>
-      <Show when={at()} fallback={<span class="dim">Waiting for headlines</span>}>
+      <Show when={at()} fallback={<span class="dim">{blind().get('news') === 'silent' ? 'No newsroom has answered lately' : 'Waiting for headlines'}</span>}>
         {(e) => (
           <>
             <span class="dim" style={{ 'font-size': '10.5px' }}>{e().tag ?? 'Headline'}, {num((now() - e().t0) / 60)} min ago</span>

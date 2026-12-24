@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -54,8 +55,26 @@ type pack struct {
 	env   *sources.Env
 	now   int64
 	from  int64
+	feeds []hub.Health
 	facts []Fact
 	n     map[string]int
+}
+
+// fresh says whether a feed has delivered lately enough to speak for today.
+func fresh(f hub.Health, now int64) bool {
+	return f.Last > 0 && now-f.Last <= max(4*f.Every, 3600)
+}
+
+// heard reports whether all of these feeds are fresh. Nothing may be called
+// absent, quiet or current on the word of a feed that has fallen silent.
+func (p *pack) heard(ids ...string) bool {
+	n := 0
+	for _, f := range p.feeds {
+		if slices.Contains(ids, f.ID) && fresh(f, p.now) {
+			n++
+		}
+	}
+	return n == len(ids)
 }
 
 func (p *pack) add(topic string, level model.Level, key bool, ev string, srcs []string, format string, a ...any) {
@@ -181,7 +200,7 @@ func (p *pack) near(lat, lon float64) string {
 }
 
 func gather(ctx context.Context, h *hub.Hub, env *sources.Env, now int64) []Fact {
-	p := &pack{h: h, env: env, now: now, from: now - 86400, n: map[string]int{}}
+	p := &pack{h: h, env: env, now: now, from: now - 86400, feeds: h.Health(), n: map[string]int{}}
 	p.seismic()
 	p.storms()
 	p.fires(ctx)
@@ -201,7 +220,9 @@ func (p *pack) seismic() {
 	for _, e := range year {
 		oldest = min(oldest, e.T0)
 	}
-	if days := float64(p.now-oldest) / 86400; days > 60 {
+	if !p.heard("usgs") && !p.heard("emsc") {
+		// Without either, a small number of earthquakes would mean nothing.
+	} else if days := float64(p.now-oldest) / 86400; days > 60 {
 		usual := float64(len(year)) / days
 		how := "close to"
 		if d := float64(len(today)) - usual; math.Abs(d) > 1.5*math.Sqrt(usual) { // more than chance alone would give
@@ -232,7 +253,7 @@ func (p *pack) seismic() {
 		c, _ := e.Props["category"].(string)
 		p.add("seismic", e.Level, e.Level >= model.Caution, e.ID, []string{"NOAA"}, "NOAA tsunami bulletin at %s for %s, category: %s.", p.at(e.T0), e.Place, strings.ToLower(c))
 	}
-	if len(tsu) == 0 {
+	if len(tsu) == 0 && p.heard("tsu-pac", "tsu-us") {
 		p.add("seismic", model.Info, false, "", []string{"NOAA"}, "The two US tsunami warning centres issued no bulletins in the past 24 hours.")
 	}
 	vol := p.events(model.Volcano, p.now-9*86400, func(e *event) bool { return e.Open || e.T1 > p.from })
@@ -273,7 +294,7 @@ func (p *pack) storms() {
 	for _, e := range cyc[:min(5, len(cyc))] {
 		p.add("storms", e.Level, true, e.ID, srcsOf(e), "%s %s. It was last reported at %s, %s.", e.Title, winds(e), p.at(min(p.now, max(e.T1, e.T0))), p.near(e.Lat, e.Lon))
 	}
-	if len(cyc) == 0 {
+	if len(cyc) == 0 && p.heard("gdacs") {
 		p.add("storms", model.Info, false, "", []string{"GDACS", "NOAA NHC"}, "No active tropical cyclone is listed.")
 	}
 	fl := p.events(model.Flood, p.from, func(e *event) bool { return e.Src == "gdacs" && e.Level >= model.Caution })
@@ -421,13 +442,25 @@ func (p *pack) fires(ctx context.Context) {
 		p.add("fire", model.Advisory, false, "", []string{"NASA FIRMS", "NASA EONET"}, "Other intense fires were seen in %s.", join(rest))
 	}
 	b, ok := p.h.Blob("cities")
-	if !ok {
-		return
-	}
 	var cities []*sources.CityNow
-	if json.Unmarshal(b.Data, &cities) != nil {
+	if !ok || json.Unmarshal(b.Data, &cities) != nil {
 		return
 	}
+	if p.heard("openmeteo-air") {
+		p.air(cities)
+	}
+	hot := append([]*sources.CityNow(nil), cities...)
+	sort.Slice(hot, func(i, j int) bool { return math.Abs(anomaly(hot[i])) > math.Abs(anomaly(hot[j])) })
+	if len(hot) > 0 && math.Abs(anomaly(hot[0])) >= 6 && p.heard("openmeteo") {
+		if g := p.env.Geo.City(hot[0].ID); g != nil {
+			d := anomaly(hot[0])
+			p.add("fire", model.Info, false, "", []string{"Open-Meteo"}, "The largest temperature departure is in %s, %.0f°C %s than its 30-day average for this hour.", g.Name, math.Abs(d), pick(d > 0, "warmer", "colder"))
+		}
+	}
+}
+
+// air tells how the monitored cities stand by the Copernicus model.
+func (p *pack) air(cities []*sources.CityNow) {
 	sort.Slice(cities, func(i, j int) bool { return val(cities[i].AQI) > val(cities[j].AQI) })
 	bad := 0
 	for _, c := range cities {
@@ -456,14 +489,6 @@ func (p *pack) fires(ctx context.Context) {
 	}
 	if len(odd) > 0 {
 		p.add("fire", level, true, "", []string{"Copernicus CAMS"}, "The air is well above the city's own 30-day norm in %s.", join(odd))
-	}
-	hot := append([]*sources.CityNow(nil), cities...)
-	sort.Slice(hot, func(i, j int) bool { return math.Abs(anomaly(hot[i])) > math.Abs(anomaly(hot[j])) })
-	if len(hot) > 0 && math.Abs(anomaly(hot[0])) >= 6 {
-		if g := p.env.Geo.City(hot[0].ID); g != nil {
-			d := anomaly(hot[0])
-			p.add("fire", model.Info, false, "", []string{"Open-Meteo"}, "The largest temperature departure is in %s, %.0f°C %s than its 30-day average for this hour.", g.Name, math.Abs(d), pick(d > 0, "warmer", "colder"))
-		}
 	}
 }
 
@@ -505,7 +530,7 @@ func (p *pack) space(ctx context.Context) {
 		p.add("space", pick(g >= 3, model.Caution, pick(g > 0, model.Advisory, model.Info)), g > 0, "", []string{"NOAA SWPC"}, "The planetary Kp index peaked at %.1f, %s.", v, s)
 	}
 	if v, last, n := peak("sw.speed", up); n > 0 {
-		p.add("space", model.Info, false, "", []string{"NOAA SWPC"}, "Solar wind speed peaked at %.0f km/s and is now %.0f km/s.", v, last)
+		p.add("space", model.Info, false, "", []string{"NOAA SWPC"}, "Solar wind speed peaked at %.0f km/s%s.", v, pick(p.heard("swpc-wind"), fmt.Sprintf(" and is now %.0f km/s", last), ""))
 	}
 	fl := p.events(model.Space, p.from, func(e *event) bool { return e.Props["sub"] == "flare" })
 	if len(fl) > 0 {
@@ -534,7 +559,7 @@ func (p *pack) society() {
 		when := pick(e.Open, "has been down %.0f%% on average since "+p.at(e.T0), "was down %.0f%% on average from "+p.at(e.T0)+" to "+p.at(e.T1))
 		p.add("society", e.Level, e.Level >= model.Caution, e.ID, []string{"IODA"}, "Internet connectivity in %s "+when+", %s.", the(e.Place), e.Mag, seen)
 	}
-	if len(o) == 0 {
+	if len(o) == 0 && p.heard("ioda") {
 		p.add("society", model.Info, false, "", []string{"IODA"}, "No large country-level internet disruption was seen in the past 24 hours.")
 	}
 	u := p.events(model.Unrest, p.from, func(e *event) bool { return e.Mag >= 5 })
@@ -611,7 +636,7 @@ func (p *pack) links() {
 }
 
 func (p *pack) ahead() {
-	if b, ok := p.h.Blob("kp-forecast"); ok {
+	if b, ok := p.h.Blob("kp-forecast"); ok && p.heard("swpc-kp") {
 		var fc []store.Point
 		if json.Unmarshal(b.Data, &fc) == nil && len(fc) > 0 {
 			var top store.Point
@@ -624,7 +649,7 @@ func (p *pack) ahead() {
 			p.add("ahead", pick(g >= 3, model.Caution, model.Info), g > 0, "", []string{"NOAA SWPC"}, "NOAA forecasts a peak Kp of %.1f in the three hours from %s, %s.", top.V, time.Unix(top.T, 0).UTC().Format("2 Jan 15:04 UTC"), pick(g > 0, fmt.Sprintf("a G%d storm", g), "below storm level"))
 		}
 	}
-	if b, ok := p.h.Blob("neo"); ok {
+	if b, ok := p.h.Blob("neo"); ok && p.heard("cad") {
 		var l []struct {
 			Name  string
 			T     int64
@@ -647,18 +672,26 @@ func (p *pack) ahead() {
 
 func (p *pack) gaps() {
 	var down []string
-	for _, f := range p.h.Health() {
-		if (f.State == "failing" || f.State == "resting") && f.Every > 0 && (f.Last == 0 || p.now-f.Last > 4*f.Every) {
+	asked, heard := answering(p.feeds, p.now)
+	for _, f := range p.feeds {
+		if f.Every > 0 && f.State != "idle" && !fresh(f, p.now) {
 			down = append(down, f.Name)
 		}
 	}
 	sort.Strings(down)
-	if len(down) > 0 {
-		p.add("gaps", model.Advisory, false, "", []string{"GIOS"}, "%s no fresh data: %s.", count(len(down), "feed has", "feeds have"), join(down[:min(6, len(down))]))
-	} else {
+	switch {
+	case heard == 0:
+		p.add("gaps", model.Caution, true, "", []string{"GIOS"}, "No feed has answered lately, so this report cannot say how things stand.")
+	case len(down) > 0: // a large failure belongs at the top
+		names := down
+		if n := len(down) - 6; n > 0 {
+			names = append(names[:6:6], fmt.Sprintf("%d more", n))
+		}
+		p.add("gaps", pick(4*len(down) > asked, model.Caution, model.Advisory), 4*len(down) > asked, "", []string{"GIOS"}, "%s no fresh data: %s.", count(len(down), "feed has", "feeds have"), join(names))
+	default:
 		p.add("gaps", model.Info, false, "", []string{"GIOS"}, "Every feed has answered on schedule.")
 	}
-	for _, f := range p.h.Health() {
+	for _, f := range p.feeds {
 		if f.Note != "" && f.Every > 0 {
 			p.add("gaps", model.Info, false, "", []string{f.Org}, "%s: %s", f.Name, f.Note)
 		}
@@ -673,7 +706,7 @@ func (p *pack) gaps() {
 			dark = append(dark, p.env.Geo.ByISO3(iso).Name)
 		}
 	}
-	if len(dark) > 0 {
+	if len(dark) > 0 && p.heard("wmo") {
 		p.add("gaps", model.Info, false, "", []string{"WMO"}, "No weather warnings were received from %s in the past week. The service may be quiet or simply not sharing them.", join(dark))
 	}
 	p.add("gaps", model.Info, false, "", []string{"GIOS"}, "Air quality is modelled, unrest is coded by software from news text, and satellites miss fires under cloud.")

@@ -18,14 +18,15 @@ export function System() {
   const [src] = createResource(() => Math.floor(beat() / 60), () => get<Source>('/api/sources'))
   const live = createMemo(() => feeds.filter((f) => f.every > 0 || f.id === 'emsc-live'))
   const past = createMemo(() => feeds.filter((f) => !(f.every > 0 || f.id === 'emsc-live')))
-  const count = (s: Feed['state'][]) => feeds.filter((f) => s.includes(f.state)).length
+  const asked = createMemo(() => feeds.filter((f) => f.state !== 'idle').length) // idle ones are read only while needed
+  const down = createMemo(() => feeds.filter((f) => f.state === 'failing' || f.state === 'resting').length)
   const sum = (k: 'requests' | 'bytes') => (src.latest?.hosts ?? []).reduce((a, h) => a + h[k], 0)
   return (
     <>
       <div class="head"><h2>Sources and system</h2><span class="fill" /><Choice<'feeds' | 'hosts' | 'about'> label="View" value={view()} onPick={setView} options={[['feeds', 'Feeds'], ['hosts', 'Traffic'], ['about', 'About']]} /></div>
       <div class="scroll"><div class="page">
         <div class="quad">
-          <div><span>Feeds working</span><b class="good">{count(['ok', 'running', 'done', 'idle'])} of {feeds.length}</b></div>
+          <div><span>Feeds working</span><b class={down() > 2 ? 'l2' : 'good'}>{asked() - down()} of {asked()}</b></div>
           <div><span>Events held</span><b>{(rev(), num(events.size))}</b></div>
           <div><span>Requests today</span><b>{num(sum('requests'))}</b></div>
           <div><span>Downloaded today</span><b>{num(sum('bytes') / 1e6)} MB</b></div>

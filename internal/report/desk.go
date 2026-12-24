@@ -122,7 +122,8 @@ func (d *Desk) Request() bool {
 }
 
 // Run writes one report shortly after launch if today has none, and closes
-// each day just after midnight UTC.
+// each day just after midnight UTC. Both wait for the feeds: a report made
+// without them says nothing, and must not replace one that did.
 func (d *Desk) Run(ctx context.Context) {
 	launch := time.Now()
 	tick := time.NewTicker(20 * time.Second)
@@ -135,12 +136,16 @@ func (d *Desk) Run(ctx context.Context) {
 		case <-d.ask:
 			d.make(ctx, false)
 		case <-tick.C:
+			if time.Since(launch) < 3*time.Minute {
+				continue // the feeds are still coming in
+			}
 			now := d.env.Now().UTC()
-			yesterday := now.AddDate(0, 0, -1).Format(time.DateOnly)
-			if now.Hour() == 0 && now.Minute() >= 3 && !d.final(yesterday) && time.Since(launch) > 3*time.Minute {
+			asked, heard := answering(d.hub.Health(), now.Unix())
+			most := 4*heard >= 3*asked
+			if most && d.closes(now) {
 				d.make(ctx, true)
 			}
-			if !opened && time.Since(launch) > 3*time.Minute && d.hub.Analysis() != nil {
+			if !opened && d.hub.Analysis() != nil && (most || heard > 0 && time.Since(launch) > 15*time.Minute) {
 				opened = true
 				if b, _ := d.env.Store.Report(now.Format(time.DateOnly)); b == nil {
 					d.make(ctx, false)
@@ -150,10 +155,29 @@ func (d *Desk) Run(ctx context.Context) {
 	}
 }
 
-func (d *Desk) final(day string) bool {
-	b, _ := d.env.Store.Report(day)
+// answering counts the live feeds, and those that have delivered lately.
+func answering(feeds []hub.Health, now int64) (asked, heard int) {
+	for _, f := range feeds {
+		if f.Every == 0 || f.State == "idle" { // history, or read only while someone watches
+			continue
+		}
+		asked++
+		if fresh(f, now) {
+			heard++
+		}
+	}
+	return asked, heard
+}
+
+// closes says whether it is time to close yesterday. Later than an hour after
+// midnight, "the past 24 hours" would hold too much of the next day.
+func (d *Desk) closes(now time.Time) bool {
+	if now.Hour() != 0 || now.Minute() < 3 {
+		return false
+	}
+	b, _ := d.env.Store.Report(now.AddDate(0, 0, -1).Format(time.DateOnly))
 	var r Report
-	return b != nil && json.Unmarshal(b, &r) == nil && r.Final
+	return b == nil || json.Unmarshal(b, &r) != nil || !r.Final
 }
 
 // Stop ends the local model if one is running.

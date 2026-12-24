@@ -125,6 +125,14 @@ type Analysis struct {
 	Audit      Audit       `json:"audit"`
 }
 
+// list turns "no list" into an empty one.
+func list[T any](l []T) []T {
+	if l == nil {
+		return []T{}
+	}
+	return l
+}
+
 // Input is what a run needs.
 type Input struct {
 	Events []*model.Event   // fused, any order
@@ -181,6 +189,12 @@ func Run(in Input) *Analysis {
 	}
 	out.Matrix = en.matrix()
 	out.Situations = en.situations(out.Relations)
+	// The page expects lists, however little there is to tell.
+	out.Relations, out.Verdicts, out.Matrix, out.Situations = list(out.Relations), list(out.Verdicts), list(out.Matrix), list(out.Situations)
+	for i := range out.Relations {
+		r := &out.Relations[i]
+		r.For, r.Against = list(r.For), list(r.Against)
+	}
 	out.Audit.Millis = time.Since(began).Milliseconds()
 	return out
 }

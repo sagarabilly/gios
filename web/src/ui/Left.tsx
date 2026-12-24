@@ -5,7 +5,7 @@ import { daily, population, rank, worldPopulation } from '../lib/people'
 import { MAGENTA } from '../lib/theme'
 import { KIND_ORDER } from '../lib/glyph'
 import {
-  activeAll, beat, boot, byCountry, chooseCity, chooseEvent, chooseTheatre, city, cityNow, data, events, fed, feeds, get, inScope, live, now, rev, serious, setKinds, setPage, stats, tallies, theatre, theatreInfo, time,
+  none, blind, activeAll, beat, boot, byCountry, chooseCity, chooseEvent, chooseTheatre, city, cityNow, data, events, fed, feeds, get, inScope, live, now, rev, serious, setKinds, setPage, stats, tallies, theatre, theatreInfo, time,
 } from '../state'
 import { CityDeck } from '../city/CityDeck'
 import { Glyph, Key, kindName } from './bits'
@@ -61,10 +61,11 @@ function KindTable(p: { silent?: Partial<Record<Kind, string>> }) {
       <tbody>
         <For each={KIND_ORDER.filter((k) => k !== 'news')}>{(k) => {
           const t = () => tallies().get(k)
+          const why = () => (blind().has(k) ? (blind().get(k) === 'waiting' ? 'waiting' : 'no answer') : p.silent?.[k])
           return (
             <tr class="go" onClick={() => { setKinds(new Set([k])); setPage('alerts') }}>
               <td><span style={{ display: 'flex', gap: '7px', 'align-items': 'center' }}><span class={`l${t()?.top ?? 0}`}><Glyph kind={k} size={14} /></span><span class="cut">{kindName(k)}</span></span></td>
-              <Show when={t() || !p.silent?.[k]} fallback={<td colspan="4" class="n dim" style={{ 'max-width': 'none' }}>{p.silent![k]}</td>}>
+              <Show when={t() || !why()} fallback={<td colspan="4" class="n dim" style={{ 'max-width': 'none' }}>{why()}</td>}>
                 <For each={[0, 1, 2, 3]}>{(l) => <td class={`n fit ${t()?.by[l] ? `l${l}` : ''}`} style={{ color: t()?.by[l] ? undefined : '#33434f' }}>{t()?.by[l] || '·'}</td>}</For>
               </Show>
             </tr>
@@ -115,12 +116,14 @@ function World() {
         <For each={strongest()}>{([name, e]) => (
           <Show when={e}>{(x) => <tr class="go" onClick={() => chooseEvent(x().id)}><td class="dim fit">{name}</td><td class="cut">{x().title.replace(/^(M [\d.]+|Fire cluster), /, '')}</td><td class="n fit">{measure(x())}</td></tr>}</Show>
         )}</For>
+        <Show when={strongest().every(([, e]) => !e)}><tr><td class="dim" style={{ 'white-space': 'normal', height: 'auto' }}>{none('No earthquake, storm or fire stands out.', 'quake', 'storm', 'fire')}</td></tr></Show>
       </tbody></table>
       <div class="sub"><h3>Extremes among 144 cities{live() ? '' : ', now'}</h3></div>
       <table class="rows"><tbody>
         <For each={records()}>{([name, r, f]) => (
           <Show when={r}>{(x) => <tr class="go" onClick={() => chooseCity(x().c)}><td class="dim fit">{name}</td><td class="cut">{x().c.name}</td><td class="n fit calc">{f(x().v)}</td></tr>}</Show>
         )}</For>
+        <Show when={records().every(([, r]) => !r)}><tr><td class="dim">City weather has not arrived yet.</td></tr></Show>
       </tbody></table>
     </div>
   )

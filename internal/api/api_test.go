@@ -50,6 +50,24 @@ func ask(h http.Handler, method, host, path string, headers ...string) *httptest
 	return w
 }
 
+// TestAnEmptyRecordIsAList: on a first launch the window may ask before any
+// feed has answered. A null instead of a list would leave it at the start page.
+func TestAnEmptyRecordIsAList(t *testing.T) {
+	_, h := newServer(t)
+	for path, lists := range map[string][]string{"/api/snapshot": {"events"}, "/api/reports": {"days"}, "/api/boot": {"theatres", "kinds", "outlets"}, "/api/series?names=kp": {"kp"}} {
+		w := ask(h, "GET", "127.0.0.1:4600", path)
+		var got map[string]json.RawMessage
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 {
+			t.Fatalf("%s: %d %v", path, w.Code, err)
+		}
+		for _, l := range lists {
+			if !strings.HasPrefix(string(got[l]), "[") {
+				t.Errorf("%s: %s is %.20s, want a list", path, l, got[l])
+			}
+		}
+	}
+}
+
 func TestOtherWebsitesAreKeptOut(t *testing.T) {
 	_, h := newServer(t)
 	for _, c := range []struct {

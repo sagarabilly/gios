@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -94,6 +95,51 @@ func TestBudgetStopsSpending(t *testing.T) {
 	}
 	if f.calls != 1 {
 		t.Errorf("%d requests left the machine", f.calls)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestNoConnectionCostsNothing: free services allow so many requests a day.
+// Tries that never left this computer must not use them up.
+func TestNoConnectionCostsNothing(t *testing.T) {
+	c := New()
+	down := true
+	c.HTTP = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if down {
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: r.URL.Host}}
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("{}")), Header: http.Header{}, Request: r}, nil
+	})}
+	const host = "api.nasa.gov"
+	rule := Allow[host]
+	defer func() { Allow[host] = rule }()
+	quick := rule
+	quick.Gap = 0 // the pacing between requests would only slow this down
+	Allow[host] = quick
+	budget := rule.Daily
+	if budget == 0 {
+		t.Fatal("this host should have a daily budget")
+	}
+	for range 3 * budget {
+		_, err := c.Get(context.Background(), Req{URL: "https://" + host + "/x"})
+		if p := (*Pause)(nil); err == nil || errors.As(err, &p) || !Unreached(err) {
+			t.Fatalf("while offline: %v", err)
+		}
+	}
+	down = false
+	if _, err := c.Get(context.Background(), Req{URL: "https://" + host + "/x"}); err != nil {
+		t.Errorf("once back online: %v", err)
+	}
+	for _, u := range c.Usage() {
+		if u.Host == host && u.Cost != 1 {
+			t.Errorf("spent %d, want 1", u.Cost)
+		}
+	}
+	if Unreached(errors.New("HTTP 500")) || Unreached(&net.OpError{Op: "read", Err: errors.New("reset")}) {
+		t.Error("a host that answered badly was reached")
 	}
 }
 

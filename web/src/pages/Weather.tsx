@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import type { City, CityNow, Ev } from '../lib/types'
 import { compass, measure, num, plural, signed, sky, span } from '../lib/fmt'
-import { beat, boot, chooseCity, chooseEvent, city, cityNow, countryName, events, inScope, layers, now, rev, selected, setLayer, theatre, theatreInfo } from '../state'
+import { beat, boot, chooseCity, chooseEvent, city, cityNow, countryName, events, inScope, layers, none, now, rev, selected, setLayer, theatre, theatreInfo } from '../state'
 import { Badge, Choice, Key } from '../ui/bits'
 
 type Sort = 'temp' | 'off' | 'wind' | 'rain'
@@ -44,13 +44,13 @@ export function Weather() {
       <div class="scroll"><div class="page">
         <section>
           <h3>Tropical cyclones</h3>
-          <For each={storms()} fallback={<p class="note" style={{ 'margin-top': '4px' }}>None active {place() ? `near ${place()}` : 'anywhere, according to GDACS and the US hurricane centre'}.</p>}>{(e) => <Storm e={e} />}</For>
+          <For each={storms()} fallback={<p class="note" style={{ 'margin-top': '4px' }}>{none(`None active ${place() ? `near ${place()}` : 'anywhere, according to GDACS and the US hurricane centre'}.`, 'storm')}</p>}>{(e) => <Storm e={e} />}</For>
         </section>
         <div class="two">
           <List title="Official warnings" list={warnings()} empty={silent(theatre())} />
           <div style={{ display: 'grid', gap: '14px', 'align-content': 'start' }}>
-            <List title="Floods" list={floods()} empty="No flood is listed." most={8} />
-            <List title="Droughts" list={droughts()} empty="No drought alert is listed." most={5} />
+            <List title="Floods" list={floods()} empty={none('No flood is listed.', 'flood')} most={8} />
+            <List title="Droughts" list={droughts()} empty={none('No drought alert is listed.', 'drought')} most={5} />
           </div>
         </div>
         <Show when={!theatre() && by().length}>
@@ -87,7 +87,7 @@ export function Weather() {
   )
 }
 const NO_FEED = new Set(['IND', 'PAK', 'NGA', 'BRA', 'BGD', 'ETH', 'JPN'])
-const silent = (iso: string | null) => (iso && NO_FEED.has(iso) ? 'This country does not share its warnings with the WMO hub, so there may be warnings GIOS cannot see. Check the national weather service.' : 'No warning is in force.')
+const silent = (iso: string | null) => (iso && NO_FEED.has(iso) ? 'This country does not share its warnings with the WMO hub, so there may be warnings GIOS cannot see. Check the national weather service.' : none('No warning is in force.', 'weather'))
 
 function Storm(p: { e: Ev }) {
   const next = () => p.e.track?.filter((x) => x.t > now()) ?? []

@@ -120,6 +120,37 @@ describe('what is shown', () => {
   })
 })
 
+describe('silence is not calm', () => {
+  const feed = (id: string, age: number, o = {}) => ({ id, name: id, org: '', class: '', home: '', terms: '', every: 600, state: 'ok', last: age < 0 ? 0 : T - age, next: 0, took: 0, count: 0, fails: 0, ...o })
+  const all = ['usgs', 'emsc', 'tsu-pac', 'tsu-us', 'gvp', 'hans', 'gdacs', 'nhc', 'nws', 'wmo', 'firms', 'eonet', 'openmeteo-air', 'swpc-kp', 'swpc-xray', 'ioda', 'gdelt', 'who', 'cad', 'fireball', 'news']
+  const set = (age: Record<string, number>) => s.setFeeds(all.map((id) => feed(id, age[id] ?? 60)) as never)
+  it('flags a kind only when nobody is left who would tell', () => {
+    set({})
+    expect([...s.blind().keys()]).toEqual([])
+    set({ emsc: -1 }) // the other earthquake feed still answers
+    expect([...s.blind().keys()]).toEqual([])
+    set({ emsc: -1, usgs: 86400 })
+    expect([...s.blind().keys()]).toEqual(['quake'])
+    set({ 'tsu-us': 7200 }) // each centre covers its own ocean
+    expect([[...s.blind()], s.hushed()]).toEqual([[['tsunami', 'silent']], null])
+    expect([s.none('None issued.', 'tsunami'), s.none('None listed.', 'volcano')]).toEqual([expect.stringMatching(/^Not known/), 'None listed.'])
+  })
+  it('tells a first launch from a lost connection', () => {
+    s.setFeeds([feed('usgs', -1, { state: 'running' }), feed('emsc', -1, { state: 'waiting' }), feed('gdelt', -1, { state: 'running' })] as never)
+    expect([s.hushed(), s.blind().get('quake'), s.none('None.', 'quake')]).toEqual(['waiting', 'waiting', 'Waiting for the first answer.'])
+    s.setFeeds([feed('usgs', -1, { state: 'failing', fails: 1 }), feed('emsc', -1, { state: 'running', fails: 1 }), feed('gdelt', -1)] as never)
+    expect([s.hushed(), s.blind().get('quake'), s.none('None.', 'quake')]).toEqual(['silent', 'silent', expect.stringMatching(/^Not known/)])
+    s.setFeeds([feed('usgs', 30), feed('gdelt', -1, { state: 'failing', fails: 9 })] as never)
+    expect([s.hushed(), s.blind().get('unrest'), s.blind().has('quake')]).toEqual([null, 'silent', false])
+  })
+  it('leaves out feeds that rest on purpose, and says nothing about replays', () => {
+    s.setFeeds([feed('opensky', -1, { state: 'idle' }), feed('usgs-year', -1, { every: 0 }), feed('usgs', -1)] as never)
+    expect(s.silent().map((f) => f.id)).toEqual(['usgs'])
+    s.setPlayhead(T - 5 * 86400)
+    expect(s.blind().size).toBe(0)
+  })
+})
+
 describe('acknowledging', () => {
   it('holds until the event becomes more serious, and across restarts', () => {
     const e = ev({ id: 'storm', kind: 'storm', level: 2 })

@@ -1,14 +1,20 @@
 import { createMemo, For } from 'solid-js'
 import type { Level } from '../lib/types'
 import { clock, plural, utc } from '../lib/fmt'
-import { acknowledge, alerts, boot, city, feeds, inScope, isAcked, kinds, link, now, setPage, soloKind, tallies, theatreInfo } from '../state'
+import { acknowledge, alerts, blind, boot, city, feeds, hushed, inScope, isAcked, kinds, link, now, setPage, soloKind, tallies, theatreInfo } from '../state'
 
-/** The warning lights along the top. Dark means nothing to worry about. */
+/** The warning lights along the top. Dark means nothing to worry about, hatched means that GIOS cannot tell. */
 export function Bar(p: { test: boolean; onSearch: () => void }) {
   const lights = createMemo(() => (boot()?.kinds ?? []).filter((k) => k.kind !== 'news'))
   const place = () => city() ?? theatreInfo()?.cities[0]
   const history = createMemo(() => feeds.filter((f) => !f.every && (f.state === 'waiting' || f.state === 'running')).length)
   const failing = createMemo(() => feeds.filter((f) => f.state === 'failing' || f.state === 'resting').length)
+  const state = createMemo<[word: string, small: string, ink: 'amber' | 'green', why?: string]>(() => {
+    if (link() === 'lost') return ['Stopped', 'no program', 'amber', 'This window has lost the GIOS program behind it. It tries again by itself.']
+    if (link() === 'starting' || hushed() === 'waiting') return ['Starting', 'asking feeds', 'green']
+    if (hushed()) return ['No data', 'no feed answers', 'amber', 'No feed has answered lately. Check the internet connection. GIOS tries again every minute.']
+    return ['Live', history() ? 'adding history' : failing() ? `${plural(failing(), 'feed')} down` : `${feeds.length} feeds`, failing() > 2 ? 'amber' : 'green']
+  })
   return (
     <header class="bar" classList={{ test: p.test }}>
       <div class="mark">
@@ -21,12 +27,13 @@ export function Bar(p: { test: boolean; onSearch: () => void }) {
         <For each={lights()}>{(k) => {
           const t = () => tallies().get(k.kind)
           const only = () => kinds()?.size === 1 && kinds()!.has(k.kind)
+          const dead = () => blind().get(k.kind)
           return (
-            <button class="lamp" classList={{ off: !!kinds() && !kinds()!.has(k.kind) }} data-l={t() ? t()!.top : undefined} aria-pressed={only()}
-              title={`${k.name}: ${k.about}. ${t() ? `${t()!.n} active` : 'None active'}. Click to show only these.`}
-              aria-label={`${k.name}, ${t()?.n ?? 0} active`}
+            <button class="lamp" classList={{ off: !!kinds() && !kinds()!.has(k.kind), blind: !!dead() }} data-l={t() ? t()!.top : undefined} aria-pressed={only()}
+              title={`${k.name}: ${k.about}. ${dead() === 'waiting' ? 'Waiting for the first answer' : dead() ? 'A feed for this has not answered lately, so there may be more than is shown' : t() ? `${t()!.n} active` : 'None active'}. Click to show only these.`}
+              aria-label={`${k.name}, ${t()?.n ?? 0} active${dead() ? ', feed silent' : ''}`}
               onClick={() => { soloKind(k.kind); setPage('alerts') }}>
-              <b>{k.code}</b><span>{t()?.n ?? '·'}</span>
+              <b>{k.code}</b><span>{t()?.n ?? (dead() === 'waiting' ? '…' : dead() ? '?' : '·')}</span>
             </button>
           )
         }}</For>
@@ -38,9 +45,9 @@ export function Bar(p: { test: boolean; onSearch: () => void }) {
       <button class="search" onClick={p.onSearch} aria-label="Go to a place, event or page">
         <span>Go to</span><small>press /</small>
       </button>
-      <button class="search" style={{ width: '92px', color: link() === 'lost' || failing() > 2 ? 'var(--amber)' : 'var(--green)' }} onClick={() => setPage('system')} title="Data feeds">
-        <span>{link() === 'lost' ? 'Offline' : link() === 'starting' ? 'Starting' : 'Live'}</span>
-        <small>{history() ? 'adding history' : failing() ? `${plural(failing(), 'feed')} down` : `${feeds.length} feeds`}</small>
+      <button class="search" style={{ width: '92px', color: `var(--${state()[2]})` }} onClick={() => setPage('system')} title={state()[3] ?? 'Data feeds'}>
+        <span>{state()[0]}</span>
+        <small>{state()[1]}</small>
       </button>
     </header>
   )
@@ -52,9 +59,9 @@ function Master(p: { level: Level; name: string }) {
   const fresh = createMemo(() => all().filter((e) => !isAcked(e)))
   return (
     <button class={`master l${p.level}`} classList={{ lit: fresh().length > 0 }} style={{ color: fresh().length || !all().length ? undefined : `var(--l${p.level})` }}
-      title={fresh().length ? `Acknowledge ${plural(fresh().length, 'new ' + p.name.toLowerCase())}` : `All ${p.name.toLowerCase()}s acknowledged`}
+      title={fresh().length ? `Acknowledge ${plural(fresh().length, 'new ' + p.name.toLowerCase())}` : hushed() && !all().length ? 'Not known: no feed has answered yet or lately' : `All ${p.name.toLowerCase()}s acknowledged`}
       onClick={() => { setPage('alerts'); acknowledge(fresh()) }}>
-      <b>{all().length}</b>{p.name}
+      <b>{all().length || (hushed() === 'waiting' ? '…' : hushed() ? '?' : 0)}</b>{p.name}
     </button>
   )
 }

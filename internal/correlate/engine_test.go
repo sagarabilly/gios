@@ -1,6 +1,7 @@
 package correlate
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -513,6 +514,24 @@ func TestPlaceboIsCalibrated(t *testing.T) {
 	}
 	if a.Audit.Curve[20] != 1 || !slices.IsSorted(a.Audit.Curve[:]) {
 		t.Errorf("curve %v", a.Audit.Curve)
+	}
+}
+
+// TestLittleToTell: on a first launch the engine runs before most feeds have
+// answered. The page counts on lists, so none may be missing.
+func TestLittleToTell(t *testing.T) {
+	for name, ev := range map[string][]*model.Event{
+		"nothing":   nil,
+		"one event": {{ID: "usgs:a", Src: "usgs", Kind: model.Quake, Title: "M 6.1", T0: simNow - day, T1: simNow - day, Geo: true, Lat: 38, Lon: 142, Mag: 6.1}},
+		"a year":    nullWorld(3).events,
+	} {
+		b, err := json.Marshal(analyse(&sim{events: ev}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i := strings.Index(string(b), "null"); i >= 0 {
+			t.Errorf("%s: a missing list near %s", name, b[max(0, i-60):i+4])
+		}
 	}
 }
 

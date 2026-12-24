@@ -3,7 +3,7 @@ import type { Ev } from '../lib/types'
 import { ago, num, plural, stamp, utcDay } from '../lib/fmt'
 import { gutenberg, type Law } from '../lib/law'
 import { INK, LEVEL_INK, MAGENTA } from '../lib/theme'
-import { beat, chooseEvent, events, inScope, now, rev, selected, theatreInfo, city } from '../state'
+import { beat, chooseEvent, city, events, inScope, none, now, rev, selected, theatreInfo } from '../state'
 import { BarChart } from '../ui/chart'
 import { Badge, Choice, useWidth } from '../ui/bits'
 import { SOURCE } from './Alerts'
@@ -51,7 +51,7 @@ export function Seismic() {
     <>
       <div class="head"><h2>Earthquakes, tsunamis and volcanoes</h2><span class="fill" /><Choice<number> label="Time range" value={days()} onPick={setDays} options={RANGES} /></div>
       <div class="scroll"><div class="page">
-        <p class="note">{plural(big().length, 'earthquake')} of magnitude 4.5 or more {place() ? `in ${place()}` : 'worldwide'}, of {num(list().length)} recorded. Smaller ones are only complete near dense networks, so counts and averages use 4.5 and up.</p>
+        <p class="note">{none(`${plural(big().length, 'earthquake')} of magnitude 4.5 or more ${place() ? `in ${place()}` : 'worldwide'}, of ${num(list().length)} recorded.`, 'quake')} Smaller ones are only complete near dense networks, so counts and averages use 4.5 and up.</p>
         <BarChart title={days() === 1 ? 'By hour, M 4.5+' : days() === 365 ? 'By week, M 4.5+' : 'By day, M 4.5+'} bars={daily()} height={108} refs={usual() ? [{ v: usual()!, label: `usual ${usual()! < 10 ? usual()!.toFixed(1) : num(usual()!)}` }] : []} read={`${big().length} in all`} />
         <div class="two">
           <Depth list={big()} />
@@ -71,14 +71,14 @@ export function Seismic() {
         <div class="two">
           <section>
             <h3>Tsunami bulletins, 30 days</h3>
-            <For each={bulletins()} fallback={<p class="note" style={{ 'margin-top': '5px' }}>None issued by the two NOAA centres.</p>}>{(e) => (
+            <For each={bulletins()} fallback={<p class="note" style={{ 'margin-top': '5px' }}>{none('None issued by the two NOAA centres.', 'tsunami')}</p>}>{(e) => (
               <button style={{ display: 'block', width: '100%', 'margin-top': '6px' }} onClick={() => chooseEvent(e.id)}>{e.title} <span class="dim">{ago(e.t0, now())} ago</span></button>
             )}</For>
             <p class="note" style={{ 'margin-top': '8px' }}>In an emergency follow your local authority. After a strong or long quake at the coast, move uphill without waiting for a bulletin.</p>
           </section>
           <section>
-            <h3>Restless volcanoes, {volcanoes().length}</h3>
-            <ul style={{ 'margin-top': '4px' }}><For each={volcanoes().slice(0, 24)} fallback={<li class="note">None listed.</li>}>{(e) => (
+            <h3>Restless volcanoes{volcanoes().length ? `, ${volcanoes().length}` : ''}</h3>
+            <ul style={{ 'margin-top': '4px' }}><For each={volcanoes().slice(0, 24)} fallback={<li class="note">{none('None listed.', 'volcano')}</li>}>{(e) => (
               <li><button style={{ display: 'flex', gap: '8px', width: '100%', height: '22px', 'align-items': 'center' }} onClick={() => chooseEvent(e.id)}><span class={`cut l${Math.max(1, e.level)}`} style={{ flex: 1 }}>{e.title.replace(/ volcano/, '')}</span><span class="dim" style={{ 'font-size': '10.5px' }}>{SOURCE[e.src]?.split(' ')[0]}</span><Show when={e.level > 1}><Badge level={e.level} /></Show></button></li>
             )}</For></ul>
           </section>

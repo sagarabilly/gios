@@ -57,6 +57,7 @@ type Hub struct {
 	health  map[string]*Health
 	order   []string
 	wake    map[string]chan struct{}
+	deaf    int              // attempts in a row, over all feeds, that reached nobody
 	runs    map[string]int64 // last success per source
 	since   map[string]int64 // when each feed's record became complete
 	viewers int
@@ -362,13 +363,15 @@ func (h *Hub) fold() {
 		}
 		h.fused[k] = l
 	}
-	h.stale = h.stale || len(up)+len(gone) > 0
+	if len(up)+len(gone) == 0 { // the count moves only with what is sent, or every page would reload
+		h.mu.Unlock()
+		return
+	}
+	h.stale = true
 	h.seq++
 	seq := h.seq
 	h.mu.Unlock()
-	if len(up)+len(gone) > 0 {
-		h.push("delta", map[string]any{"seq": seq, "up": lights(up), "gone": gone})
-	}
+	h.push("delta", map[string]any{"seq": seq, "up": lights(up), "gone": gone})
 }
 
 // keepIDs gives a fused event the identifier it had before, even if a better
@@ -528,7 +531,7 @@ func (h *Hub) analyse() {
 func (h *Hub) Snapshot() (int64, []Light) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	var out []Light
+	out := []Light{} // a list even when empty, as on a first launch
 	for _, k := range model.Kinds {
 		out = append(out, lights(h.fused[k.Kind])...)
 	}

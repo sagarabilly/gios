@@ -62,6 +62,7 @@ export function TimeChart(p: {
     const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1
     return [p.min === undefined ? lo - pad : lo, p.max === undefined ? hi + pad : hi]
   })
+  const empty = createMemo(() => !p.tracks.some((t) => t.pts.some((q) => q[0] >= p.from && q[0] <= p.to)))
   const x = (t: number) => L + ((t - p.from) / (p.to - p.from)) * (w() - L - R)
   const y = (v: number) => {
     const [lo, hi] = range()
@@ -131,7 +132,8 @@ export function TimeChart(p: {
               <text x={x(t.t)} y={H() - 3} text-anchor={x(t.t) > w() - 24 ? 'end' : x(t.t) < L + 14 ? 'start' : 'middle'}>{t.label}</text>
             </g>
           )}</For>
-          <For each={p.refs}>{(r) => (
+          <Show when={empty()}><text x={(L + w() - R) / 2} y={(H() - B + TOP) / 2 + 3} text-anchor="middle">no data for this time</text></Show>
+          <For each={empty() ? [] : p.refs}>{(r) => (
             <Show when={y(r.v) >= TOP - 1 && y(r.v) <= H() - B + 1}>
               <line x1={L} x2={w() - R} y1={y(r.v)} y2={y(r.v)} stroke={r.ink ?? '#6f8494'} stroke-dasharray="3 3" opacity="0.7" />
               <text x={crowded(r.v) ? L + 3 : w() - R} y={y(r.v) - 3} text-anchor={crowded(r.v) ? 'start' : 'end'}>{r.label}</text>
@@ -188,7 +190,7 @@ export function BarChart(p: {
   const L = 34, B = 16, TOP = 6
   const H = () => p.height ?? 96
   const fmt = (v: number) => (p.fmt ?? ((x: number) => num(x)))(v)
-  const max = createMemo(() => p.max ?? (Math.max(1e-9, ...p.bars.map((b) => b.v), ...(p.refs ?? []).map((r) => r.v)) * 1.06))
+  const max = createMemo(() => p.max ?? (Math.max(0, ...p.bars.map((b) => b.v), ...(p.refs ?? []).map((r) => r.v)) || 1) * 1.06)
   const y = (v: number) => TOP + (1 - v / max()) * (H() - B - TOP)
   const slot = () => (w() - L) / Math.max(1, p.bars.length)
   const wide = () => Math.max(1, Math.min(34, slot() - 2))

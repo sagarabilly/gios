@@ -97,7 +97,7 @@ export function Timeline() {
       g.fillStyle = '#141e27'
       g.fillRect(x, -TOP, 1, h - FOOT)
       g.fillStyle = DIM
-      if (x > GUTTER + 14 && x < w - 16) g.fillText(t.label, x, h - TOP - FOOT / 2)
+      if (x > GUTTER + 14 && x < w - g.measureText(t.label).width / 2 - 3) g.fillText(t.label, x, h - TOP - FOOT / 2)
     }
     g.textAlign = 'left'
     // Minor events as density, serious ones as individual marks on top.

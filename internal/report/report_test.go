@@ -1,15 +1,24 @@
 package report
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"gios/internal/egress"
+	"gios/internal/geo"
+	"gios/internal/hub"
 	"gios/internal/model"
+	"gios/internal/sources"
+	"gios/internal/store"
 )
 
 var sample = map[string]Fact{
@@ -294,5 +303,126 @@ func TestEachPlaceIsNamedOnce(t *testing.T) {
 	}
 	if got, first := busiest(l, "Protest reports, "); len(got) != 1 || first != "d" {
 		t.Errorf("%q, first %q", got, first)
+	}
+}
+
+// TestTheDayIsClosed takes the desk past midnight UTC with a set clock. There
+// is nothing in the record, as on a first launch without internet.
+func TestTheDayIsClosed(t *testing.T) {
+	world, err := geo.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "gios.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	at := func(day, h, m int) time.Time { return time.Date(2026, 12, day, h, m, 0, 0, time.UTC) }
+	clock := at(24, 23, 59)
+	env := &sources.Env{HTTP: egress.New(), Geo: world, Store: st, Now: func() time.Time { return clock }}
+	d := NewDesk(hub.New(env, t.Logf), env, t.TempDir(), t.Logf)
+	read := func(day string) *Report {
+		b, _ := st.Report(day)
+		var r Report
+		if b == nil || json.Unmarshal(b, &r) != nil {
+			return nil
+		}
+		return &r
+	}
+
+	d.make(context.Background(), false)
+	if r := read("2026-12-24"); r == nil || r.Final || len(r.Summary) == 0 {
+		t.Fatalf("a report during the day: %+v", r)
+	}
+	for when, want := range map[time.Time]bool{at(24, 23, 59): false, at(25, 0, 2): false, at(25, 0, 3): true, at(25, 0, 59): true, at(25, 1, 0): false, at(25, 12, 3): false} {
+		if d.closes(when) != want {
+			t.Errorf("closing at %s: %v", when.Format("15:04"), !want)
+		}
+	}
+	clock = at(25, 0, 3)
+	d.make(context.Background(), true)
+	r := read("2026-12-24")
+	if r == nil || !r.Final || r.At != clock.Unix() || r.From != clock.Unix()-86400 {
+		t.Fatalf("the closing report: %+v", r)
+	}
+	if d.closes(at(25, 0, 10)) || read("2026-12-25") != nil {
+		t.Error("a day is closed once, under its own date")
+	}
+	// With no feed heard, nothing may be called quiet or absent.
+	if len(r.Sections) != 1 || r.Sections[0].ID != "gaps" || r.Level != model.Caution || !strings.HasPrefix(r.Summary[0].Text, "No feed has answered lately") {
+		t.Errorf("a report about nothing: %+v", r)
+	}
+}
+
+// TestSilenceProvesNothing: GIOS may say that something did not happen only if
+// the feed that would have told it has answered lately.
+func TestSilenceProvesNothing(t *testing.T) {
+	const now = 1798149600
+	world, err := geo.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "gios.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	env := &sources.Env{HTTP: egress.New(), Geo: world, Store: st, Now: func() time.Time { return time.Unix(now, 0) }}
+	h := hub.New(env, t.Logf)
+	told := func(age map[string]int64) string {
+		p := &pack{h: h, env: env, now: now, from: now - 86400, n: map[string]int{}}
+		for _, id := range []string{"usgs", "emsc", "tsu-pac", "tsu-us", "gdacs", "ioda", "wmo", "news"} {
+			f := hub.Health{ID: id, Name: id, Every: 600, State: "ok"}
+			if a, ok := age[id]; ok {
+				f.Last = now - a
+			}
+			p.feeds = append(p.feeds, f)
+		}
+		p.seismic()
+		p.storms()
+		p.society()
+		p.gaps()
+		var all []string
+		for _, f := range p.facts {
+			all = append(all, f.Text)
+		}
+		return strings.Join(all, " ")
+	}
+	claims := []string{"0 earthquakes", "issued no bulletins", "No active tropical cyclone", "No large country-level internet disruption", "No weather warnings were received", "Every feed has answered on schedule"}
+	fine := map[string]int64{"usgs": 60, "emsc": 60, "tsu-pac": 60, "tsu-us": 3000, "gdacs": 60, "ioda": 60, "wmo": 60, "news": 60}
+	for _, c := range claims {
+		if !strings.Contains(told(fine), c) {
+			t.Errorf("with every feed fresh, %q should be said", c)
+		}
+		if strings.Contains(told(nil), c) {
+			t.Errorf("with every feed silent, %q was said", c)
+		}
+	}
+	without := func(ids ...string) string {
+		age := maps.Clone(fine)
+		for _, id := range ids {
+			age[id] = 3 * 86400 // it worked, but days ago
+		}
+		return told(age)
+	}
+	for _, c := range []struct {
+		silent []string
+		claim  string
+		said   bool
+	}{
+		{[]string{"emsc"}, claims[0], true}, {[]string{"usgs", "emsc"}, claims[0], false}, {[]string{"tsu-us"}, claims[1], false},
+		{[]string{"gdacs"}, claims[2], false}, {[]string{"ioda"}, claims[3], false}, {[]string{"wmo"}, claims[4], false}, {[]string{"news"}, claims[5], false}, {[]string{"news"}, claims[0], true},
+	} {
+		if strings.Contains(without(c.silent...), c.claim) != c.said {
+			t.Errorf("%v silent: %q said: %v", c.silent, c.claim, !c.said)
+		}
+	}
+	feeds := []hub.Health{{ID: "a", Every: 60, Last: now - 30}, {ID: "b", Every: 60, Last: now - 7200}, {ID: "c", Every: 43200, Last: now - 7200}, {ID: "d", Every: 60, State: "idle"}, {ID: "e", Last: now}, {ID: "f", Every: 60}}
+	if asked, heard := answering(feeds, now); asked != 4 || heard != 2 {
+		t.Errorf("asked %d, heard %d", asked, heard)
+	}
+	if s := without("gdacs", "ioda"); !strings.Contains(s, "2 feeds have no fresh data: gdacs and ioda.") {
+		t.Errorf("silent feeds must be named: %s", s)
 	}
 }

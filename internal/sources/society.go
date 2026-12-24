@@ -861,12 +861,17 @@ func fetchWorldBank(ctx context.Context, env *Env) (*Result, error) {
 		}
 	}
 	type table struct {
-		path string
-		use  func([]wbRow)
+		path  string
+		tries int
+		use   func([]wbRow)
 	}
 	var tables []table
 	for _, in := range indicators {
-		tables = append(tables, table{"all/indicator/" + in.code + "?format=json&mrnev=1&per_page=400", func(rows []wbRow) {
+		tries := 3
+		if in.key == "pop" || in.key == "growth" { // today's population rests on these two
+			tries = 6
+		}
+		tables = append(tables, table{"all/indicator/" + in.code + "?format=json&mrnev=1&per_page=400", tries, func(rows []wbRow) {
 			for _, w := range rows {
 				if s := stats[w.ISO3]; s != nil && w.Value != nil {
 					y, _ := strconv.Atoi(w.Date)
@@ -876,7 +881,7 @@ func fetchWorldBank(ctx context.Context, env *Env) (*Result, error) {
 		}})
 	}
 	for _, iso := range geo.Theatres {
-		tables = append(tables, table{fmt.Sprintf("%s/indicator/SP.POP.TOTL?format=json&date=1960:%d&per_page=100", iso, env.Now().Year()), func(rows []wbRow) {
+		tables = append(tables, table{fmt.Sprintf("%s/indicator/SP.POP.TOTL?format=json&date=1960:%d&per_page=100", iso, env.Now().Year()), 3, func(rows []wbRow) {
 			var h [][2]float64
 			for _, w := range rows {
 				if w.Value != nil {
@@ -899,7 +904,7 @@ func fetchWorldBank(ctx context.Context, env *Env) (*Result, error) {
 			defer func() { <-lanes }()
 			var r *egress.Resp
 			var err error
-			for range 3 {
+			for range t.tries {
 				if r, err = env.HTTP.Get(ctx, egress.Req{Fresh: true, Timeout: 9 * time.Second, URL: "https://api.worldbank.org/v2/country/" + t.path}); err == nil || ctx.Err() != nil {
 					break
 				}

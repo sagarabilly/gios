@@ -201,6 +201,9 @@ func (h *Hub) loop(ctx context.Context, s *sources.Source, lane chan struct{}) {
 		wait := time.Duration(float64(s.Every) * (0.97 + 0.06*rand.Float64()))
 		if fails > 0 {
 			wait = min(max(s.Every, time.Hour), time.Minute<<min(fails, 10))
+			if h.offline() { // nobody is reached, so nobody is bothered
+				wait = time.Minute
+			}
 		} else if retry > 0 {
 			wait = retry
 		} else if s.Once {
@@ -208,6 +211,33 @@ func (h *Hub) loop(ctx context.Context, s *sources.Source, lane chan struct{}) {
 		}
 		next = time.Now().Add(wait)
 	}
+}
+
+// offline guesses whether this computer has lost its connection: no feed, of
+// whatever host, was reached in the last several attempts.
+func (h *Hub) offline() bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.deaf >= lost
+}
+
+const lost = 6
+
+// reached keeps count for offline, and logs the change rather than every try.
+func (h *Hub) reached(ok bool) (quiet bool) {
+	h.mu.Lock()
+	was := h.deaf
+	if h.deaf++; ok {
+		h.deaf = 0
+	}
+	is := h.deaf
+	h.mu.Unlock()
+	if was < lost && is >= lost {
+		h.log("nothing can be reached; every feed tries again each minute")
+	} else if was >= lost && is == 0 {
+		h.log("the connection is back")
+	}
+	return is >= lost
 }
 
 func clip(s string) string {
@@ -242,9 +272,12 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int, retry ti
 			x.Fails++
 			x.State, x.Err, x.Took, fails = "failing", clip(err.Error()), took, x.Fails
 		})
-		h.log("%s: %v", s.ID, err)
+		if !h.reached(!egress.Unreached(err)) {
+			h.log("%s: %v", s.ID, err)
+		}
 		return fails, 0
 	}
+	h.reached(true)
 	h.ingest(s, r)
 	if r.Retry == 0 {
 		h.succeeded(s)

@@ -3,6 +3,8 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"path/filepath"
 	"testing"
 	"time"
@@ -251,6 +253,45 @@ func TestAdvisoriesBecomeATrack(t *testing.T) {
 
 // TestHealthSurvivesARestart makes sure a restart neither forgets what a feed
 // last reported nor calls a feed healthy that has been silent too long.
+// TestLostConnection: without internet every feed asks again each minute, so
+// GIOS is back a minute after the connection. One dead host changes nothing.
+func TestLostConnection(t *testing.T) {
+	r := newRig(t)
+	dial := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("no route")}
+	fail := map[string]error{}
+	var list []sources.Source
+	for _, id := range []string{"a", "b", "c", "d"} {
+		list = append(list, sources.Source{ID: id, Name: id, Every: time.Minute, Fetch: func(context.Context, *sources.Env) (*sources.Result, error) {
+			return &sources.Result{}, fail[id]
+		}})
+	}
+	r.enrol(list)
+	round := func() {
+		for i := range list {
+			r.fetch(context.Background(), &list[i])
+		}
+	}
+	fail["a"] = dial // one host is down for a long time
+	for range 20 {
+		round()
+	}
+	if r.offline() {
+		t.Error("one dead host is not a lost connection")
+	}
+	for _, s := range list {
+		fail[s.ID] = dial
+	}
+	round()
+	if round(); !r.offline() {
+		t.Error("nothing was reached twice over, which is a lost connection")
+	}
+	fail["b"] = errors.New("b answered HTTP 500") // even a bad answer proves the line works
+	r.fetch(context.Background(), &list[1])
+	if r.offline() {
+		t.Error("a host answered, so the connection is back")
+	}
+}
+
 func TestHealthSurvivesARestart(t *testing.T) {
 	r := newRig(t)
 	list := []sources.Source{{ID: "usgs", Name: "USGS", Every: time.Minute}, {ID: "firms", Name: "FIRMS", Every: time.Hour}, {ID: "who", Name: "WHO", Every: time.Hour}}

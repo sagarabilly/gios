@@ -2,7 +2,7 @@ import { createMemo, createResource, createSignal, For, Match, Show, Switch } fr
 import type { Ev, FullEvent, Grade, Relation } from '../lib/types'
 import { compass, coords, describeAge, figure, km, LEVELS, measure, num, plural, signed, span, stamp } from '../lib/fmt'
 import {
-  acknowledge, activeAll, alerts, chooseEvent, chooseRelation, chooseTheatre, city, countryName, event, get, inScope, isAcked, kinds, notices, now, relation, selected, setKinds, theatreInfo, time,
+  none, hushed, silent, live, acknowledge, activeAll, alerts, chooseEvent, chooseRelation, chooseTheatre, city, countryName, event, get, inScope, isAcked, kinds, notices, now, relation, selected, setKinds, theatreInfo, time,
 } from '../state'
 import { isOver } from '../lib/spell'
 import { Badge, Choice, Glyph, Key, kindName, Out } from '../ui/bits'
@@ -17,6 +17,13 @@ export function Alerts() {
   const urgent = createMemo(() => alerts().filter((e) => e.level >= 2))
   const advisory = createMemo(() => alerts().filter((e) => e.level === 1))
   const news = createMemo(() => activeAll().filter((e) => e.kind === 'news' && inScope(e)).sort((a, b) => b.t0 - a.t0))
+  /** An empty list is good news only from feeds that are awake. */
+  const calm = () => {
+    const off = live() ? silent().length : 0
+    if (hushed() === 'waiting') return 'Waiting for the first feeds to answer. This takes a few seconds.'
+    if (hushed() && live()) return 'No feed has answered lately, so GIOS cannot tell what is happening. Check the internet connection. GIOS tries again every minute.'
+    return `No cautions or warnings ${place() ? `for ${place()} ` : ''}${live() ? 'right now' : 'at that moment'}.${off > 2 ? ` But ${off} feeds are silent, so there may be some that GIOS cannot see.` : ''}`
+  }
   const minor = () => asked() ?? !urgent().length // with nothing urgent, show the rest at once
   const fresh = createMemo(() => urgent().filter((e) => !isAcked(e)))
   // Everything that began or arrived lately, newest first.
@@ -43,7 +50,7 @@ export function Alerts() {
       <div class="scroll">
         <Switch>
           <Match when={tab() === 'alerts'}>
-            <For each={urgent()} fallback={<p class="empty">No cautions or warnings {place() ? `for ${place()}` : ''} right now.</p>}>{(e) => <Row e={e} />}</For>
+            <For each={urgent()} fallback={<p class="empty">{calm()}</p>}>{(e) => <Row e={e} />}</For>
             <Show when={advisory().length}>
               <button class="sub" style={{ width: '100%', height: '30px', 'align-items': 'center', color: 'var(--cyan)' }} aria-expanded={minor()} onClick={() => setMinor(!minor())}>
                 <span>{minor() ? 'Hide' : 'Show'} {plural(advisory().length, 'advisory', 'advisories')}</span>
@@ -52,12 +59,12 @@ export function Alerts() {
             </Show>
           </Match>
           <Match when={tab() === 'new'}>
-            <For each={latest()} fallback={<p class="empty">Nothing has begun {place() ? `in ${place()} ` : ''}in the past two days.</p>}>
+            <For each={latest()} fallback={<p class="empty">{hushed() ? calm() : `Nothing has begun ${place() ? `in ${place()} ` : ''}in the past two days.`}</p>}>
               {(n) => <Row e={n.ev} note={n.heard && `${n.heard.raised ? 'Raised' : 'Received'} ${span(Math.max(0, now() - n.heard.at))} ago`} />}
             </For>
           </Match>
           <Match when={tab() === 'news'}>
-            <For each={news().slice(0, 150)} fallback={<p class="empty">None of the monitored newsrooms has named {place() ?? 'a place'} in the time window.</p>}>{(e) => <Row e={e} />}</For>
+            <For each={news().slice(0, 150)} fallback={<p class="empty">{none(`None of the monitored newsrooms has named ${place() ?? 'a place'} in the time window.`, 'news')}</p>}>{(e) => <Row e={e} />}</For>
           </Match>
         </Switch>
       </div>

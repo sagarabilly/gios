@@ -104,6 +104,7 @@ th { font-weight: 400; color: var(--dim); text-align: left; }
 .lamp b { font: 700 12px/1.1 var(--code); letter-spacing: 0.03em; }
 .lamp span { font: 11px/1.1 var(--num); }
 .lamp[data-l='0'] { color: var(--dim); }
+.lamp.blind { background: repeating-linear-gradient(135deg, #1b2831 0 3px, var(--glass) 3px 7px); color: var(--dim); }
 .lamp[data-l='1'] { color: var(--ink); }
 .lamp[data-l='2'] { color: var(--amber); }
 .lamp[data-l='3'] { color: #fff; background: #b3261c; }

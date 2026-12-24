@@ -2,7 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Series } from '../lib/types'
 import { ago, num, plural, stamp, utc, utcDay, xrayClass } from '../lib/fmt'
 import { AMBER, INK, MAGENTA, RED } from '../lib/theme'
-import { beat, binary, chooseEvent, data, dataAt, events, fed, get, now, rev } from '../state'
+import { beat, binary, chooseEvent, data, dataAt, events, fed, get, none, now, rev } from '../state'
 import { BarChart, TimeChart, type Pt } from '../ui/chart'
 import { Choice, Out, useWidth } from '../ui/bits'
 
@@ -86,7 +86,7 @@ export function Space() {
         <div class="two">
           <section>
             <h3>Flares and storms, 30 days</h3>
-            <ul style={{ 'margin-top': '3px' }}><For each={flares()} fallback={<li class="note">None recorded.</li>}>{(e) => <li><button style={{ display: 'flex', width: '100%', gap: '8px', height: '22px', 'align-items': 'center' }} onClick={() => chooseEvent(e.id)}><span class={`cut l${Math.max(1, e.level)}`} style={{ flex: 1 }}>{e.title}</span><span class="dim mono">{ago(e.t0, now())}</span></button></li>}</For></ul>
+            <ul style={{ 'margin-top': '3px' }}><For each={flares()} fallback={<li class="note">{none('None recorded.', 'space')}</li>}>{(e) => <li><button style={{ display: 'flex', width: '100%', gap: '8px', height: '22px', 'align-items': 'center' }} onClick={() => chooseEvent(e.id)}><span class={`cut l${Math.max(1, e.level)}`} style={{ flex: 1 }}>{e.title}</span><span class="dim mono">{ago(e.t0, now())}</span></button></li>}</For></ul>
             <h3 style={{ 'margin-top': '12px' }}>Ejections from the sun</h3>
             <Show when={cme()?.length} fallback={<p class="note" style={{ 'margin-top': '3px' }}>{cme() ? 'NASA lists none in the past days.' : 'NASA has not answered yet. Its free key allows few requests a day, so this can take a while.'}</p>}>
               <table class="rows" style={{ 'margin-top': '3px' }}><thead><tr><th>Left the sun</th><th class="n fit">km/s</th><th class="n fit">Reaches Earth</th></tr></thead><tbody>
@@ -96,7 +96,7 @@ export function Space() {
           </section>
           <section>
             <h3>Notices from NOAA</h3>
-            <ul style={{ 'margin-top': '3px' }}><For each={solar()?.alerts?.slice(0, 9)} fallback={<li class="note">None.</li>}>{(a) => (
+            <ul style={{ 'margin-top': '3px' }}><For each={solar()?.alerts?.slice(0, 9)} fallback={<li class="note">{none('None.', 'space')}</li>}>{(a) => (
               <li><details><summary style={{ display: 'flex', gap: '8px', height: '22px', 'align-items': 'center', cursor: 'pointer' }}><span class="cut" style={{ flex: 1 }}>{sentence(a.head)}</span><span class="dim mono">{ago(a.t, now())}</span></summary><p class="note" style={{ padding: '2px 0 8px' }}>{a.body}</p></details></li>
             )}</For></ul>
             <p class="note" style={{ 'margin-top': '6px' }}>Storms can disturb power grids, satellites and radio, and push the aurora toward the equator. <Out url="https://www.swpc.noaa.gov/phenomena/geomagnetic-storms">How NOAA explains them</Out></p>

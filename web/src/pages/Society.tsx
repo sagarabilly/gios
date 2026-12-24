@@ -2,7 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Ev, Series } from '../lib/types'
 import { ago, measure, num, plural, signed, span, utcDay } from '../lib/fmt'
 import { MAGENTA } from '../lib/theme'
-import { beat, boot, chooseEvent, chooseTheatre, countryName, events, fed, feeds, get, inScope, now, rev, selected, theatre, theatreInfo, city } from '../state'
+import { beat, boot, chooseEvent, chooseTheatre, city, countryName, events, fed, feeds, get, inScope, none, now, rev, selected, theatre, theatreInfo } from '../state'
 import { Spark, TimeChart, type Pt } from '../ui/chart'
 import { Badge, Choice } from '../ui/bits'
 
@@ -54,7 +54,7 @@ export function Society() {
           <h3>Internet disruptions, 7 days</h3>
           <table class="rows" style={{ 'margin-top': '3px' }}>
             <thead><tr><th>Country</th><th class="n fit">Drop</th><th>Measured by IODA</th><th class="n fit">Lasted</th><th class="n fit">Began</th></tr></thead>
-            <tbody><For each={outages().slice(0, 14)} fallback={<tr><td colspan="5" class="dim">None {place() ? `in ${place()}` : 'on record'}.</td></tr>}>{(e) => (
+            <tbody><For each={outages().slice(0, 14)} fallback={<tr><td colspan="5" class="dim">{none(`None ${place() ? `in ${place()}` : 'on record'}.`, 'outage')}</td></tr>}>{(e) => (
               <tr class="go" aria-selected={selected() === e.id} onClick={() => chooseEvent(e.id)}>
                 <td class="cut"><button class={`l${Math.max(1, e.level)}`}>{countryName(e.iso3)}</button></td><td class="n fit">{measure(e)}</td><td class="cut dim">{e.why?.replace(/^.*, s/, 'S')}</td><td class="n fit">{e.open ? 'ongoing' : span(e.t1 - e.t0)}</td><td class="n fit dim">{ago(e.t0, now())}</td>
               </tr>
@@ -63,19 +63,19 @@ export function Society() {
           <p class="note" style={{ 'margin-top': '6px' }}>{set()} A drop that lasts for weeks is often a change in how the networks are run, so it stays an advisory.</p>
         </section>
         <section>
-          <h3>Unrest and violence in the news, {num(unrest().length)}</h3>
+          <h3>Unrest and violence in the news{unrest().length ? `, ${num(unrest().length)}` : ''}</h3>
           <p class="note" style={{ margin: '3px 0 6px' }}>Read, labelled and placed by GDELT’s software from world news. Labels and places are sometimes wrong, so GIOS never rates these above an advisory.</p>
           <div class="dim" style={{ display: 'flex', gap: '14px', 'flex-wrap': 'wrap' }}><For each={labels()}>{([k, n]) => <span>{k} <b class="mono" style={{ color: 'var(--ink)', 'font-weight': 400 }}>{n}</b></span>}</For></div>
           <table class="rows" style={{ 'margin-top': '4px' }}>
             <thead><tr><th>Report</th><th class="n fit">Days</th><th class="n fit" title="The most outlets on one day">Outlets</th><th class="n fit">Latest</th></tr></thead>
-            <tbody><For each={places().slice(0, 16)} fallback={<tr><td colspan="4" class="dim">None.</td></tr>}>{([k, x]) => (
+            <tbody><For each={places().slice(0, 16)} fallback={<tr><td colspan="4" class="dim">{none('None.', 'unrest')}</td></tr>}>{([k, x]) => (
               <tr class="go" aria-selected={selected() === x.e.id} onClick={() => chooseEvent(x.e.id)}><td class="cut"><button class={`l${Math.max(1, x.e.level)}`}>{k}</button></td><td class="n fit">{x.days.size}</td><td class="n fit">{num(x.most)}</td><td class="n fit dim">{ago(x.e.t0, now())}</td></tr>
             )}</For></tbody>
           </table>
         </section>
         <section>
           <h3>Outbreak notices from WHO, 90 days</h3>
-          <ul style={{ 'margin-top': '3px' }}><For each={health().slice(0, 12)} fallback={<li class="note">None {place() ? `for ${place()}` : ''}.</li>}>{(e) => (
+          <ul style={{ 'margin-top': '3px' }}><For each={health().slice(0, 12)} fallback={<li class="note">{none(place() ? `None for ${place()}.` : 'None.', 'health')}</li>}>{(e) => (
             <li><button style={{ display: 'flex', gap: '8px', width: '100%', height: '22px', 'align-items': 'center' }} onClick={() => chooseEvent(e.id)}><span class={`cut l${Math.max(1, e.level)}`} style={{ flex: 1 }}>{e.title}</span><Show when={e.level >= 3}><Badge level={e.level} /></Show><span class="dim mono">{utcDay(e.t0)}</span></button></li>
           )}</For></ul>
         </section>
@@ -87,7 +87,7 @@ export function Society() {
               <tbody><For each={rows()}>{(r) => (
                 <tr class="go" onClick={() => chooseTheatre(r.t.iso3)}>
                   <td class="cut"><button style={{ color: 'var(--cyan)' }}>{r.t.short}</button></td><td class="n fit calc">{mean(r.tone) === null ? '–' : signed(mean(r.tone)!, 1)}</td><td class="fit"><Spark pts={r.tone} width={90} height={14} ink={MAGENTA} /></td>
-                  <td class="n fit calc">{total(r.news) ? `${((total(r.conflict) / total(r.news)) * 100).toFixed(0)}%` : '–'}</td><td class="n fit">{num(total(r.news))}</td>
+                  <td class="n fit calc">{total(r.news) ? `${((total(r.conflict) / total(r.news)) * 100).toFixed(0)}%` : '–'}</td><td class="n fit">{r.news.length ? num(total(r.news)) : '–'}</td>
                 </tr>
               )}</For></tbody>
             </table>
