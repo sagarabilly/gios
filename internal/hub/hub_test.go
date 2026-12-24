@@ -201,3 +201,31 @@ func TestCoverageBooks(t *testing.T) {
 		t.Errorf("after healing: %d h, needed %v", since(), r.hole(past))
 	}
 }
+
+// TestHealthSurvivesARestart makes sure a restart neither forgets what a feed
+// last reported nor calls a feed healthy that has been silent too long.
+func TestHealthSurvivesARestart(t *testing.T) {
+	r := newRig(t)
+	list := []sources.Source{{ID: "usgs", Name: "USGS", Every: time.Minute}, {ID: "firms", Name: "FIRMS", Every: time.Hour}, {ID: "who", Name: "WHO", Every: time.Hour}}
+	r.enrol(list)
+	r.succeeded(&list[0])
+	r.succeeded(&list[1])
+	r.note("usgs", func(x *Health) { x.Count, x.Took, x.Note = 42, 300, "a note" })
+	r.persist()
+	r.clock += 20 * 60
+	r.open()
+	r.enrol(list)
+	by := map[string]Health{}
+	for _, x := range r.Health() {
+		by[x.ID] = x
+	}
+	if x := by["usgs"]; x.State != "waiting" || x.Last != t0 || x.Count != 42 || x.Note != "a note" {
+		t.Errorf("a minute-by-minute feed after 20 minutes: %+v", x)
+	}
+	if x := by["firms"]; x.State != "ok" || x.Last != t0 {
+		t.Errorf("an hourly feed after 20 minutes: %+v", x)
+	}
+	if x := by["who"]; x.State != "waiting" || x.Last != 0 {
+		t.Errorf("a feed never read: %+v", x)
+	}
+}

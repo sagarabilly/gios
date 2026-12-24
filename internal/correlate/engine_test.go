@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -575,6 +576,48 @@ func TestAftershocksShareOneSequence(t *testing.T) {
 	}
 	if len(a.Situations) != 1 || a.Situations[0].Title != m.Title || len(a.Situations[0].Events) != 3 {
 		t.Errorf("situations %+v", a.Situations)
+	}
+}
+
+// TestLateAftershockIsNoSituation: a small quake months after a big one is
+// grouped with it for the statistics, but nothing is "under way" there.
+func TestLateAftershockIsNoSituation(t *testing.T) {
+	s := &sim{rng: rand.New(rand.NewPCG(1, 1))}
+	s.add(model.Quake, "usgs", simNow-200*day, 38, 142, "JPN", 7, nil)
+	s.add(model.Quake, "usgs", simNow-day, 38.1, 142.1, "JPN", 5, nil)
+	a := analyse(s)
+	if len(a.Situations) != 0 {
+		t.Errorf("situations %+v", a.Situations)
+	}
+	for _, r := range a.Relations {
+		if r.Grade == Sequence {
+			if len(r.Against) != 2 || !strings.Contains(r.Against[0], "199 days") {
+				t.Errorf("no doubt about a late aftershock: %q", r.Against)
+			}
+			return
+		}
+	}
+	t.Error("the aftershock was not grouped at all")
+}
+
+// TestShortageIsExplained: a question that cannot be answered yet has to name
+// what is really missing.
+func TestShortageIsExplained(t *testing.T) {
+	const d = 86400
+	for want, v := range map[string]Verdict{
+		"for 6.0 days. The test needs 9":                      {Anchors: 22, Days: 6, window: 3 * d},
+		"No event of the second kind in the 34 days":          {Anchors: 22, Days: 34, window: 3 * d, absent: true},
+		"No finished case in the 34 days":                     {Days: 34, window: 3 * d},
+		"Only 1 finished case in the 34 days":                 {Anchors: 1, Days: 34, window: 3 * d},
+		"Only 3 finished cases in the 34 days":                {Anchors: 3, Days: 34, window: 3 * d},
+		"11 finished cases, but the window is 57 days long, ": {Anchors: 11, Days: 364, window: 57 * d},
+	} {
+		v.Status = "too-little-data"
+		if got := (&engine{}).verdictText(&v); !strings.Contains(got, want) {
+			t.Errorf("%q does not say %q", got, want)
+		} else if err := CheckLanguage(got); err != nil {
+			t.Error(err)
+		}
 	}
 }
 

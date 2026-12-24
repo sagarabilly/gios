@@ -192,7 +192,7 @@ func Compose(facts []Fact) *Report {
 	for _, t := range Topics {
 		s := Section{ID: t.ID, Title: t.Title, Writer: "rules", Lines: []Line{}}
 		for _, f := range by[t.ID] {
-			s.Lines = append(s.Lines, Line{f.Text, []string{f.ID}})
+			s.Lines = append(s.Lines, Line{Text: f.Text, Cites: []string{f.ID}})
 		}
 		if len(s.Lines) > 0 {
 			r.Sections = append(r.Sections, s)
@@ -200,7 +200,7 @@ func Compose(facts []Fact) *Report {
 	}
 	for _, f := range lead(facts, 6) {
 		r.Level = max(r.Level, f.Level)
-		r.Summary = append(r.Summary, Line{f.Text, []string{f.ID}})
+		r.Summary = append(r.Summary, Line{Text: f.Text, Cites: []string{f.ID}})
 	}
 	return r
 }

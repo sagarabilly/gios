@@ -278,6 +278,25 @@ func (db *DB) NearestCity(lat, lon float64) (*City, float64) {
 	return best, d
 }
 
+// NearestPlace finds the closest city in the headline gazetteer, which covers
+// far more of the world than the monitored cities do.
+func (db *DB) NearestPlace(lat, lon float64) (name, iso3 string, at [2]float64, km float64) {
+	km = math.Inf(1)
+	for _, p := range db.places {
+		if p.Type != 'c' {
+			continue
+		}
+		if d := Km(lat, lon, p.Lat, p.Lon); d < km || d == km && p.Name < name {
+			name, iso3, at, km = p.Name, p.ISO3, [2]float64{p.Lat, p.Lon}, d
+		}
+	}
+	words := strings.Fields(name)
+	for i, w := range words {
+		words[i] = strings.ToUpper(w[:1]) + w[1:]
+	}
+	return strings.Join(words, " "), iso3, at, km
+}
+
 var foldMap = map[rune]string{
 	'á': "a", 'à': "a", 'â': "a", 'ä': "a", 'ã': "a", 'å': "a", 'ā': "a", 'ă': "a", 'ą': "a", 'é': "e", 'è': "e", 'ê': "e", 'ë': "e", 'ē': "e", 'ę': "e", 'ě': "e",
 	'í': "i", 'ì': "i", 'î': "i", 'ï': "i", 'ī': "i", 'ı': "i", 'ó': "o", 'ò': "o", 'ô': "o", 'ö': "o", 'õ': "o", 'ø': "o", 'ō': "o", 'ú': "u", 'ù': "u", 'û': "u",

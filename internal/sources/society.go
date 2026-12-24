@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -478,17 +479,34 @@ type iodaRow struct {
 	Duration int64    `json:"duration"`
 	Source   string   `json:"datasource"`
 	Score    *float64 `json:"score"`
-	Name     string   `json:"location_name"`
+	unclosed bool     // still in alarm when the queried window ended
 }
 
-// Outages merges overlapping alarms from IODA's independent signals: routing
-// tables (BGP), active probing and background traffic. One signal alone needs
-// a strong score; two that agree need much less.
+// depth is the average drop in percent. IODA's score is that drop multiplied
+// by the minutes it lasted, so by itself it mostly says how old an alarm is.
+func (r iodaRow) depth() float64 {
+	return math.Min(100, *r.Score/math.Max(1, float64(r.Duration)/60))
+}
+
+// iodaSignals are IODA's independent views of a country's connectivity. A
+// signal counts once it falls this many percent below its own normal. Traffic
+// counts swing so much that they can only confirm what the other two show.
+var iodaSignals = map[string]struct {
+	name  string
+	need  float64
+	alone bool
+}{
+	"bgp": {"routing", 10, true}, "ping-slash24": {"probing", 15, true}, "gtr": {"Google traffic", 25, false}, "merit-nt": {"background traffic", 75, false},
+}
+
+// Outages merges alarms into one event per spell. A spell is confirmed when
+// two signals were down together for at least a quarter of it.
 func Outages(rows []iodaRow, now int64, g *geo.DB) (out []*model.Event, faults int) {
 	by := map[string][]iodaRow{}
 	for _, r := range rows {
-		if strings.HasPrefix(r.Location, "country/") && r.Score != nil {
-			by[r.Location[8:]] = append(by[r.Location[8:]], r)
+		cc, ok := strings.CutPrefix(r.Location, "country/")
+		if k := iodaSignals[r.Source]; ok && r.Score != nil && k.need > 0 && r.depth() >= k.need {
+			by[cc] = append(by[cc], r)
 		}
 	}
 	for cc, list := range by {
@@ -496,38 +514,156 @@ func Outages(rows []iodaRow, now int64, g *geo.DB) (out []*model.Event, faults i
 		if c == nil {
 			continue
 		}
-		sort.Slice(list, func(i, j int) bool { return list[i].Start < list[j].Start })
-		for i := 0; i < len(list); {
-			t0, t1 := list[i].Start, list[i].Start+list[i].Duration
-			signals := map[string]float64{}
-			j := i
-			for ; j < len(list) && list[j].Start <= t1+1800; j++ {
-				t1 = max(t1, list[j].Start+list[j].Duration)
-				signals[list[j].Source] = math.Max(signals[list[j].Source], *list[j].Score)
+		var main []iodaRow
+		for _, r := range list {
+			if iodaSignals[r.Source].alone {
+				main = append(main, r)
 			}
-			i = j
-			var top float64
-			var names []string
-			strong := 0
-			for s, v := range signals {
-				top = math.Max(top, v)
-				names = append(names, map[string]string{"bgp": "routing", "ping-slash24": "probing", "merit-nt": "background traffic"}[s])
-				if v >= 1000 {
-					strong++
-				}
+		}
+		sort.Slice(main, func(i, j int) bool { return main[i].Start < main[j].Start })
+		for i := 0; i < len(main); {
+			t0, t1, deep, unclosed := main[i].Start, main[i].Start, 0.0, false
+			for ; i < len(main) && main[i].Start <= t1+1800; i++ {
+				t1 = max(t1, main[i].Start+main[i].Duration)
+				deep = math.Max(deep, main[i].depth())
+				unclosed = unclosed || main[i].unclosed
 			}
-			if top < 6000 && !(strong >= 2 && top >= 2500) {
-				continue
+			down, share := together(list, t0, t1)
+			names := make([]string, len(down))
+			for k, s := range down {
+				names[k] = iodaSignals[s].name
 			}
-			sort.Strings(names)
 			out = append(out, &model.Event{
 				ID: fmt.Sprintf("ioda:%s:%d", cc, t0), Src: "ioda", Kind: model.Outage, Title: "Internet disruption, " + c.Name, Place: c.Name, T0: t0, T1: min(t1, now), Upd: min(t1, now),
-				Open: t1 >= now-1800, Geo: true, Lat: c.Lat, Lon: c.Lon, ISO3: c.ISO3, Mag: math.Round(top), Unit: "IODA score", URL: "https://ioda.inetintel.cc.gatech.edu/country/" + cc,
-				Props: map[string]any{"signals": names, "corroborated": strong >= 2},
+				Open: t1 >= now-1800, Geo: true, Lat: c.Lat, Lon: c.Lon, ISO3: c.ISO3, Mag: math.Round(deep), Unit: "%", URL: "https://ioda.inetintel.cc.gatech.edu/country/" + cc,
+				Props: map[string]any{"signals": names, "corroborated": share >= 0.25, "raw": down, "unclosed": unclosed},
 			})
 		}
 	}
 	return setAsideFaults(out)
+}
+
+// together finds the signals that were down during a spell and the share of it
+// for which at least two were down at once.
+func together(rows []iodaRow, t0, t1 int64) (down []string, share float64) {
+	cuts := []int64{t0, t1}
+	seen := map[string]bool{}
+	for _, r := range rows {
+		if a, b := max(r.Start, t0), min(r.Start+r.Duration, t1); a < b {
+			cuts = append(cuts, a, b)
+			if !seen[r.Source] {
+				seen[r.Source] = true
+				down = append(down, r.Source)
+			}
+		}
+	}
+	slices.Sort(cuts)
+	slices.Sort(down)
+	var both int64
+	for i := 1; i < len(cuts); i++ {
+		at := map[string]bool{}
+		for _, r := range rows {
+			if r.Start <= cuts[i-1] && r.Start+r.Duration >= cuts[i] {
+				at[r.Source] = true
+			}
+		}
+		if len(at) >= 2 {
+			both += cuts[i] - cuts[i-1]
+		}
+	}
+	return down, float64(both) / float64(max(1, t1-t0))
+}
+
+// stillLow compares a raw signal with its level in the day before the drop:
+// when it was last low, by how much on average, and whether it still is.
+func stillLow(v []*float64, from, step, t0 int64, need float64) (last int64, depth float64, low, known bool) {
+	var before, after []float64
+	for i, x := range v {
+		if t := from + int64(i)*step; x == nil {
+			continue
+		} else if t < t0-900 {
+			before = append(before, *x)
+		} else if t >= t0 {
+			after = append(after, *x)
+		}
+	}
+	normal := middle(before)
+	if len(before) < 6 || len(after) < 3 || normal <= 0 {
+		return 0, 0, false, false
+	}
+	line := normal * (1 - need/200)
+	n, run := 0, 0
+	for i, x := range v {
+		t := from + int64(i)*step
+		if t < t0-900 || x == nil {
+			continue
+		}
+		if *x >= line {
+			run = 0
+			continue
+		}
+		if run++; run >= 2 { // one stray sample is noise
+			last = t + step
+			depth += 100 * (1 - *x/normal)
+			n++
+		}
+	}
+	if n > 0 {
+		depth /= float64(n)
+	}
+	return last, depth, middle(after[max(0, len(after)-6):]) < line, true
+}
+
+func middle(v []float64) float64 {
+	if len(v) == 0 {
+		return 0
+	}
+	s := slices.Clone(v)
+	slices.Sort(s)
+	return s[len(s)/2]
+}
+
+// settle checks a drop that IODA has not closed against the raw signals. Some
+// alarms are never closed and would otherwise look worse every day. It
+// reports whether anything is left of the event.
+func settle(ctx context.Context, env *Env, e *model.Event, now int64) bool {
+	cc := strings.Split(e.ID, ":")[1]
+	var end int64
+	deep, low, answered, known := 0.0, false, false, false
+	for _, src := range e.Props["raw"].([]string) {
+		if !iodaSignals[src].alone {
+			continue
+		}
+		r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, Timeout: 30 * time.Second, URL: fmt.Sprintf(
+			"https://api.ioda.inetintel.cc.gatech.edu/v2/signals/raw/country/%s?from=%d&until=%d&datasource=%s", cc, e.T0-86400, now, src)})
+		var d struct {
+			Data [][]struct {
+				From, Step int64
+				Values     []*float64
+			}
+		}
+		if err != nil || json.Unmarshal(r.Body, &d) != nil || len(d.Data) == 0 || len(d.Data[0]) == 0 {
+			continue
+		}
+		answered = true
+		x := d.Data[0][0]
+		if last, depth, still, ok := stillLow(x.Values, x.From, x.Step, e.T0, iodaSignals[src].need); ok {
+			known, low = true, low || still
+			end, deep = max(end, last), math.Max(deep, depth)
+		}
+	}
+	if !known {
+		// Without samples from the day before, the alarm began when the
+		// monitoring itself came back. If IODA did not answer, it stands.
+		return !answered
+	}
+	e.Open = low
+	if e.T1 = min(end, now); low {
+		e.T1 = now
+	}
+	e.Upd = e.T1
+	e.Mag = math.Round(deep)
+	return end > e.T0+600
 }
 
 // setAsideFaults removes drops that a broken instrument explains better than
@@ -555,11 +691,13 @@ func setAsideFaults(all []*model.Event) (kept []*model.Event, faults int) {
 func fetchIODA(days int) func(context.Context, *Env) (*Result, error) {
 	return func(ctx context.Context, env *Env) (*Result, error) {
 		now := env.Now().Unix()
-		var rows []iodaRow
+		longest := map[string]iodaRow{} // an alarm can appear in several windows
+		count := 0
 		step := int64(7 * 86400)
 		for from := now - int64(days)*86400; from < now; from += step {
+			until := min(now, from+step)
 			r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, Timeout: 40 * time.Second, URL: fmt.Sprintf(
-				"https://api.ioda.inetintel.cc.gatech.edu/v2/outages/events?entityType=country&from=%d&until=%d&limit=2000&format=codf", from, min(now, from+step))})
+				"https://api.ioda.inetintel.cc.gatech.edu/v2/outages/events?entityType=country&from=%d&until=%d&limit=2000&format=codf", from, until)})
 			if err != nil {
 				return nil, err
 			}
@@ -567,13 +705,45 @@ func fetchIODA(days int) func(context.Context, *Env) (*Result, error) {
 			if err := json.Unmarshal(r.Body, &d); err != nil {
 				return nil, fmt.Errorf("unexpected format: %w", err)
 			}
-			rows = append(rows, d.Data...)
+			count += len(d.Data)
+			for _, x := range d.Data {
+				x.unclosed = x.Start+x.Duration >= until-900
+				k := fmt.Sprint(x.Location, x.Source, x.Start)
+				if old, ok := longest[k]; !ok || x.Duration > old.Duration {
+					longest[k] = x
+				}
+			}
+		}
+		rows := make([]iodaRow, 0, len(longest))
+		for _, x := range longest {
+			rows = append(rows, x)
 		}
 		events, faults := Outages(rows, now, env.Geo)
-		res := &Result{Events: events, Count: len(rows)}
-		if faults > 0 {
-			res.Note = fmt.Sprintf("%d drops began at the same moment in many countries on one signal. That points to a fault in the monitoring, so they are not shown.", faults)
+		res := &Result{Count: count}
+		stale := 0
+		for _, e := range events {
+			if e.Props["unclosed"] == true && ctx.Err() == nil {
+				open := e.Open
+				if !settle(ctx, env, e, now) {
+					stale++
+					continue
+				}
+				if open && !e.Open {
+					stale++
+				}
+			}
+			delete(e.Props, "raw")
+			delete(e.Props, "unclosed")
+			res.Events = append(res.Events, e)
 		}
+		var notes []string
+		if faults > 0 {
+			notes = append(notes, fmt.Sprintf("%d drops began at the same moment in many countries on one signal. That points to a fault in the monitoring, so they are not shown.", faults))
+		}
+		if stale > 0 {
+			notes = append(notes, fmt.Sprintf("GIOS ended %d that IODA had left open although the signal had recovered.", stale))
+		}
+		res.Note = strings.Join(notes, " ")
 		return res, nil
 	}
 }

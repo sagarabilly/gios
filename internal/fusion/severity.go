@@ -173,15 +173,20 @@ func Grade(e *event, g *geo.DB) {
 		}
 
 	case model.Outage:
-		switch sure := e.Props["corroborated"] == true; {
-		case e.Mag >= 300000 && sure:
-			raise(model.Warning, "Severe loss on two or more independent signals")
-		case e.Mag >= 30000 && sure:
-			raise(model.Caution, "Large loss on two or more independent signals")
-		case sure:
-			raise(model.Advisory, "Drop seen on two or more independent signals")
+		sure := e.Props["corroborated"] == true
+		seen := "seen on one signal only"
+		if sure {
+			seen = "seen on independent signals at the same time"
+		}
+		switch days := float64(e.T1-e.T0) / 86400; {
+		case days > 7:
+			raise(model.Advisory, "Down %.0f%% for %.0f days, %s", e.Mag, days, seen)
+		case e.Mag >= 50 && sure:
+			raise(model.Warning, "Average drop of %.0f%%, %s", e.Mag, seen)
+		case e.Mag >= 50 || e.Mag >= 20 && sure:
+			raise(model.Caution, "Average drop of %.0f%%, %s", e.Mag, seen)
 		default:
-			raise(model.Advisory, "Drop seen on one signal only")
+			raise(model.Advisory, "Average drop of %.0f%%, %s", e.Mag, seen)
 		}
 
 	case model.Unrest:

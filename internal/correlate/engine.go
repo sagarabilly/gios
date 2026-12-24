@@ -69,6 +69,9 @@ type Verdict struct {
 	Placebo   float64 `json:"placebo"`
 	Placebos  int     `json:"placebos"`
 	Statement string  `json:"statement"`
+
+	window int64 // how long B may take to follow A, in seconds
+	absent bool  // the record holds no event of the second kind at all
 }
 
 // Cell is one square of the exploratory matrix.
@@ -99,7 +102,8 @@ type Audit struct {
 	Millis        int64       `json:"millis"`
 }
 
-// Situation is a group of events tied together by assessed links.
+// Situation is a group of events tied together by assessed links, at least two
+// of them recent. One small quake near last year's big one is not a situation.
 type Situation struct {
 	ID     string       `json:"id"`
 	Title  string       `json:"title"`
@@ -271,7 +275,7 @@ type pairTest struct {
 func (en *engine) hypotheses(out *Analysis) (tests []pairTest, placebo []float64) {
 	for i := range Hypotheses {
 		h := &Hypotheses[i]
-		v := Verdict{Hypothesis: *h, Status: "too-little-data", P: 1, Q: 1, BackP: 1}
+		v := Verdict{Hypothesis: *h, Status: "too-little-data", P: 1, Q: 1, BackP: 1, window: int64((h.Hours[1] - h.Hours[0]) * 3600)}
 		feedsA, feedsB := h.feeds()
 		// Judging one anchor needs only B's record; judging the pattern needs both.
 		startB := en.since(feedsB)
@@ -300,9 +304,9 @@ func (en *engine) hypotheses(out *Analysis) (tests []pairTest, placebo []float64
 			}
 		}
 		counted, fresh = strongest(counted, 600), strongest(fresh, 300)
-		v.Anchors = len(counted)
+		v.Anchors, v.absent = len(counted), len(bs) == 0
 		span := en.Now - startB
-		if span < int64((h.Hours[1]-h.Hours[0])*3600)*3 || len(counted)+len(fresh) == 0 || len(bs) == 0 {
+		if span < 3*v.window || len(counted)+len(fresh) == 0 || len(bs) == 0 {
 			v.Statement = en.verdictText(&v)
 			out.Verdicts = append(out.Verdicts, v)
 			continue
@@ -330,7 +334,7 @@ func (en *engine) hypotheses(out *Analysis) (tests []pairTest, placebo []float64
 				rev, revNear = append(rev, w), append(revNear, times[from:])
 			}
 		}
-		if v.Anchors = len(fwd); len(fwd) >= 8 {
+		if v.Anchors = len(fwd); len(fwd) >= 8 && en.Now-start >= 3*v.window {
 			f := shiftTest(fwdNear, fwd, start, en.Now)
 			r := shiftTest(revNear, rev, start, en.Now)
 			v.Hits, v.Expected, v.Low, v.High, v.P = f.Hits, f.Expected, f.Low, f.High, f.P
@@ -338,6 +342,9 @@ func (en *engine) hypotheses(out *Analysis) (tests []pairTest, placebo []float64
 			if f.Tested && r.Tested {
 				v.Status = "tested"
 			}
+		}
+		if v.Status != "tested" {
+			v.Statement = en.verdictText(&v)
 		}
 
 		// One anchor at a time. The prior is the average worldwide rate for an
@@ -768,10 +775,14 @@ func (en *engine) sequences() []Relation {
 			if q.T0 < en.Now-recent {
 				continue
 			}
+			doubt := []string{"Independent earthquakes also fall inside such windows, more so in very active regions."}
+			if q.T0-m.T0 > 60*86400 {
+				doubt = append([]string{fmt.Sprintf("Aftershocks thin out quickly. After %s, ordinary activity of the region fits just as well.", ago(q.T0-m.T0))}, doubt...)
+			}
 			out = append(out, Relation{ID: "seq|" + m.ID + "|" + q.ID, A: m.ID, B: q.ID, Grade: Sequence, Lag: q.T0 - m.T0, Km: math.Round(d), T: q.T0,
 				Statement: fmt.Sprintf("Falls inside the standard aftershock window of the M %.1f earthquake %s earlier, %.0f km away. This is a convention for grouping; no single quake can be proven to be an aftershock.", m.Mag, ago(q.T0-m.T0), d),
 				For:       []string{fmt.Sprintf("Within %.0f km and %.0f days of a larger earthquake (Gardner and Knopoff, 1974).", km, days)},
-				Against:   []string{"Independent earthquakes also fall inside such windows, more so in very active regions."}})
+				Against:   doubt})
 		}
 	}
 	return out
@@ -950,7 +961,13 @@ func (en *engine) situations(rels []Relation) []Situation {
 				lead = e
 			}
 		}
-		if lead == nil || len(g) < 2 {
+		current := 0
+		for _, e := range g {
+			if max(e.T0, e.T1) >= en.Now-14*86400 {
+				current++
+			}
+		}
+		if lead == nil || current < 2 {
 			continue
 		}
 		sort.Slice(g, func(i, j int) bool { return g[i].T0 < g[j].T0 || (g[i].T0 == g[j].T0 && g[i].ID < g[j].ID) })
@@ -999,7 +1016,18 @@ func (en *engine) verdictText(v *Verdict) string {
 	case "false-alarm":
 		return fmt.Sprintf("Followed %d of %d times, against %.1f expected. No accepted mechanism exists, so this is the engine fooling itself, and the count feeds its self-check.", v.Hits, v.Anchors, v.Expected)
 	}
-	return fmt.Sprintf("Only %d usable events in %.0f days of shared history. Not testable yet.", v.Anchors, v.Days)
+	// Not testable yet, and why.
+	switch need := float64(3*v.window) / 86400; {
+	case v.Days < need:
+		return fmt.Sprintf("Both feeds have been recorded together for %.1f days. The test needs %.0f, three times the length of its window.", v.Days, math.Ceil(need))
+	case v.absent:
+		return fmt.Sprintf("No event of the second kind in the %.0f days both feeds cover.", v.Days)
+	case v.Anchors == 0:
+		return fmt.Sprintf("No finished case in the %.0f days both feeds cover. The test needs at least 8.", v.Days)
+	case v.Anchors < 8:
+		return fmt.Sprintf("Only %d finished %s in the %.0f days both feeds cover. The test needs at least 8.", v.Anchors, map[bool]string{true: "case", false: "cases"}[v.Anchors == 1], v.Days)
+	}
+	return fmt.Sprintf("%d finished cases, but the window is %.0f days long, and %.0f days of history hold too few separate periods of that length to compare with.", v.Anchors, float64(v.window)/86400, v.Days)
 }
 
 // ago words a duration at a sensible precision.

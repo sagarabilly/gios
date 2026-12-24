@@ -220,7 +220,7 @@ export function Timeline() {
         <h2>Timeline</h2>
         <span class="dim cut fill">
           <Show when={under()} fallback={
-            <Show when={hover() && hover()!.x > GUTTER} fallback={`${plural(inRange().length, 'event')}${theatreInfo() ? ` in ${theatreInfo()!.name}` : ' worldwide'}. Drag to go back in time.`}>
+            <Show when={hover() && hover()!.x > GUTTER} fallback={`${plural(inRange().length, 'event')}${city() ? ` near ${city()!.name}` : theatreInfo() ? ` in ${theatreInfo()!.name}` : ' worldwide'}. Drag to go back in time.`}>
               <span class="mono">{stamp(T(hover()!.x), range() > 30 * 86400)}, {span(now() - T(hover()!.x))} ago</span>
             </Show>
           }>

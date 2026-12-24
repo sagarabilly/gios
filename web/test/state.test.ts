@@ -1,0 +1,129 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { City, Ev } from '../src/lib/types'
+import { gutenberg } from '../src/lib/law'
+
+const kept = new Map<string, string>()
+vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) })
+// No server here: only the two made-up countries the population test needs.
+const fact = (v: number, y: number) => ({ v, y })
+const COUNTRIES = { AAA: { facts: { pop: fact(1_000_000, 2025), growth: fact(2, 2025) } }, BBB: { facts: { pop: fact(2_000_000, 2025) } } }
+vi.stubGlobal('fetch', async (url: string) => (url === '/api/blob/stats' ? Response.json(COUNTRIES) : new Response(null, { status: 204 })))
+vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {} }))
+vi.useFakeTimers({ now: Date.UTC(2026, 11, 24, 18, 0, 0) })
+
+let s: typeof import('../src/state')
+let people: typeof import('../src/lib/people')
+beforeAll(async () => {
+  s = await import('../src/state')
+  people = await import('../src/lib/people')
+})
+
+const T = Date.UTC(2026, 11, 24, 18, 0, 0) / 1000
+let n = 0
+const ev = (o: Partial<Ev>): Ev => ({ id: `e${++n}`, src: 'usgs', kind: 'quake', title: '', t0: T - 600, t1: T - 600, level: 0, lat: 0, lon: 0, geo: true, ...o }) as Ev
+const load = (...l: Ev[]) => {
+  s.events.clear()
+  for (const e of l) s.events.set(e.id, e)
+  s.setRev(s.rev() + 1)
+}
+const jakarta = { id: 1, name: 'Jakarta', iso3: 'IDN', lat: -6.2, lon: 106.85 } as City
+
+beforeEach(() => {
+  s.chooseEvent(null)
+  s.chooseTheatre(null)
+  s.setPlayhead(null)
+  s.setKinds(null)
+  s.setMinLevel(0)
+  s.setHours(24)
+})
+
+describe('what is shown', () => {
+  it('keeps a country view to that country and a city view to its surroundings', () => {
+    load(
+      ev({ id: 'bandung', iso3: 'IDN', lat: -6.9, lon: 107.6, level: 1 }),
+      ev({ id: 'papua', iso3: 'IDN', lat: -2.5, lon: 140.7, level: 1 }),
+      ev({ id: 'tokyo', iso3: 'JPN', lat: 35.7, lon: 139.7, level: 2 }),
+    )
+    expect(s.alerts().map((e) => e.id)).toEqual(['tokyo', 'bandung', 'papua'])
+    s.chooseTheatre('IDN')
+    expect(s.alerts().map((e) => e.id)).toEqual(['bandung', 'papua'])
+    s.chooseCity(jakarta)
+    expect(s.theatre()).toBe('IDN')
+    expect(s.alerts().map((e) => e.id)).toEqual(['bandung'])
+  })
+  it('ranks by seriousness first, then by how recent', () => {
+    load(ev({ id: 'old', level: 3, t0: T - 9000, t1: T - 9000 }), ev({ id: 'new', level: 2, t0: T - 60, t1: T - 60 }), ev({ id: 'newer', level: 3, t0: T - 30, t1: T - 30 }), ev({ id: 'quiet', level: 0 }))
+    expect(s.alerts().map((e) => e.id)).toEqual(['newer', 'old', 'new'])
+  })
+  it('never lists headlines as alerts', () => {
+    load(ev({ kind: 'news', level: 3 }))
+    expect(s.alerts()).toHaveLength(0)
+  })
+  it('replays any moment: later events vanish and older ones return', () => {
+    load(ev({ id: 'now', level: 1 }), ev({ id: 'week', level: 1, t0: T - 7 * 86400, t1: T - 7 * 86400 }), ev({ id: 'long', kind: 'volcano', level: 1, t0: T - 20 * 86400, t1: T, open: true }))
+    expect(s.alerts().map((e) => e.id).sort()).toEqual(['long', 'now'])
+    s.setPlayhead(T - 7 * 86400 + 3600)
+    expect(s.alerts().map((e) => e.id).sort()).toEqual(['long', 'week'])
+  })
+  it('filters by kind and level, and clears itself when everything is on', () => {
+    load(ev({ id: 'q', level: 1 }), ev({ id: 'f', kind: 'fire', level: 2 }))
+    s.toggleKind('quake', ['quake', 'fire'])
+    expect(s.alerts().map((e) => e.id)).toEqual(['f'])
+    s.toggleKind('quake', ['quake', 'fire'])
+    expect(s.kinds()).toBeNull()
+    s.setMinLevel(2)
+    expect(s.alerts().map((e) => e.id)).toEqual(['f'])
+  })
+  it('counts per country and per kind', () => {
+    load(ev({ iso3: 'IDN', level: 1 }), ev({ iso3: 'IDN', level: 3, kind: 'air' }), ev({ iso3: 'JPN', level: 0 }))
+    expect(s.byCountry().get('IDN')).toEqual([0, 1, 0, 1])
+    expect(s.tallies().get('air')).toEqual({ n: 1, top: 3, by: [0, 0, 0, 1] })
+  })
+  it('leaves a city when an event far away is opened', () => {
+    load(ev({ id: 'far', iso3: 'JPN', lat: 35.7, lon: 139.7 }), ev({ id: 'close', iso3: 'IDN', lat: -6.9, lon: 107.6 }))
+    s.chooseCity(jakarta)
+    s.chooseEvent('close')
+    expect(s.city()?.name).toBe('Jakarta')
+    s.chooseEvent('far')
+    expect(s.city()).toBeNull()
+  })
+})
+
+describe('acknowledging', () => {
+  it('holds until the event becomes more serious, and across restarts', () => {
+    const e = ev({ id: 'storm', kind: 'storm', level: 2 })
+    expect(s.isAcked(e)).toBe(false)
+    s.acknowledge([e])
+    expect(s.isAcked(e)).toBe(true)
+    expect(s.isAcked({ ...e, level: 3 })).toBe(false)
+    expect(JSON.parse(kept.get('gios.acked')!)).toContain('storm|2')
+  })
+})
+
+describe('people', () => {
+  it('carries official counts forward at the latest growth rate', async () => {
+    await vi.waitFor(() => expect(s.stats()).toBeTruthy())
+    const mid = (y: number) => Date.UTC(y, 6, 1) / 1000 // official counts are mid-year
+    expect(people.population('AAA', mid(2025))).toBeCloseTo(1_000_000, 0)
+    expect(people.population('AAA', mid(2026))! / 1000).toBeCloseTo(1020, 1)
+    expect(people.population('BBB', mid(2030))).toBe(2_000_000) // no growth rate, no change
+    expect(people.worldPopulation(mid(2026))! / 1000).toBeCloseTo(3020, 1)
+    expect(people.daily('AAA', mid(2026))).toBeCloseTo(55.3, 0)
+    expect([people.rank('AAA', mid(2026)), people.rank('BBB', mid(2026))]).toEqual([2, 1])
+    expect(people.population('CCC', mid(2026))).toBeNull() // no figures means no guess
+  })
+})
+
+describe('earthquake statistics', () => {
+  it('recovers the slope a catalogue was made with', () => {
+    // Magnitudes from a perfect Gutenberg-Richter law, rounded to one decimal.
+    for (const b of [0.8, 1, 1.2]) {
+      const list = Array.from({ length: 4000 }, (_, i) => ev({ mag: Math.round((4.45 - Math.log10((i + 0.5) / 4000) / b) * 10) / 10 }))
+      const law = gutenberg(list)!
+      expect(law.b).toBeGreaterThan(b * 0.95)
+      expect(law.b).toBeLessThan(b * 1.05)
+      expect(law.steps[0]).toEqual({ m: 4.5, n: 4000 })
+    }
+    expect(gutenberg([ev({ mag: 5 })])).toBeNull()
+  })
+})

@@ -123,6 +123,11 @@ func count(n int, one, many string) string {
 	return fmt.Sprintf("%s %s", group(float64(n)), many)
 }
 
+// count2 is count with a verb in front: "was 1 earthquake".
+func count2(n int, is, are, one, many string) string {
+	return pick(n == 1, is, are) + " " + count(n, one, many)
+}
+
 // group writes a whole number with thousands separators.
 func group(v float64) string {
 	s := fmt.Sprintf("%.0f", math.Abs(v))
@@ -143,6 +148,36 @@ func join(l []string) string {
 		return l[0]
 	}
 	return strings.Join(l[:len(l)-1], ", ") + " and " + l[len(l)-1]
+}
+
+// the adds an article to the country names that take one.
+func the(name string) string {
+	for _, p := range []string{"United ", "Netherlands", "Philippines", "Bahamas", "Maldives", "Central African", "Dominican Rep", "Dem. Rep", "Democratic Rep", "Czech Rep", "Solomon", "Marshall", "Comoros", "Seychelles", "Gambia"} {
+		if strings.HasPrefix(name, p) {
+			return "the " + name
+		}
+	}
+	return name
+}
+
+func lower(s string) string { return strings.ToLower(s[:min(1, len(s))]) + s[min(1, len(s)):] }
+
+// a puts the right article before a noun.
+func a(noun string) string {
+	if noun != "" && strings.ContainsRune("AEIOUaeiou", rune(noun[0])) {
+		return "An " + noun
+	}
+	return "A " + noun
+}
+
+// near describes a point by the closest town, or by its coordinates far out.
+func (p *pack) near(lat, lon float64) string {
+	if name, iso, at, km := p.env.Geo.NearestPlace(lat, lon); km <= 1500 {
+		if c := p.env.Geo.ByISO3(iso); c != nil {
+			return fmt.Sprintf("%s km %s of %s, %s", group(math.Round(km/10)*10), geo.Compass(geo.Bearing(at[0], at[1], lat, lon)), name, c.Name)
+		}
+	}
+	return fmt.Sprintf("%.1f°%s %.1f°%s", math.Abs(lat), pick(lat >= 0, "N", "S"), math.Abs(lon), pick(lon >= 0, "E", "W"))
 }
 
 func gather(ctx context.Context, h *hub.Hub, env *sources.Env, now int64) []Fact {
@@ -167,10 +202,15 @@ func (p *pack) seismic() {
 		oldest = min(oldest, e.T0)
 	}
 	if days := float64(p.now-oldest) / 86400; days > 60 {
-		p.add("seismic", model.Info, true, "", []string{"USGS", "EMSC"}, "%s of magnitude 4.5 or more in the past 24 hours. The daily average over the past year is %.0f.",
-			count(len(today), "earthquake", "earthquakes"), float64(len(year))/days)
+		usual := float64(len(year)) / days
+		how := "close to"
+		if d := float64(len(today)) - usual; math.Abs(d) > 1.5*math.Sqrt(usual) { // more than chance alone would give
+			how = pick(d > 0, "above", "below")
+		}
+		p.add("seismic", model.Info, true, "", []string{"USGS", "EMSC"}, "There %s of magnitude 4.5 or more in the past 24 hours, %s the daily average of %.0f over the past year.",
+			count2(len(today), "was", "were", "earthquake", "earthquakes"), how, usual)
 	} else {
-		p.add("seismic", model.Info, true, "", []string{"USGS", "EMSC"}, "%s of magnitude 4.5 or more in the past 24 hours.", count(len(today), "earthquake", "earthquakes"))
+		p.add("seismic", model.Info, true, "", []string{"USGS", "EMSC"}, "There %s of magnitude 4.5 or more in the past 24 hours.", count2(len(today), "was", "were", "earthquake", "earthquakes"))
 	}
 	sort.SliceStable(today, func(i, j int) bool { return today[i].Level > today[j].Level })
 	for _, e := range today[:min(5, len(today))] {
@@ -181,7 +221,11 @@ func (p *pack) seismic() {
 		if e.Level >= model.Caution {
 			note = " " + e.Why + "."
 		}
-		p.add("seismic", e.Level, true, e.ID, srcsOf(e), "Magnitude %.1f earthquake at %s, %s, depth %.0f km.%s", e.Mag, p.at(e.T0), e.Place, e.Depth, note)
+		where := "at a depth of %.0f km. Location: " + strings.ReplaceAll(e.Place, "%", "")
+		if e.Place != "" && e.Place[0] >= '0' && e.Place[0] <= '9' { // "78 km WSW of Tuapejat, Indonesia"
+			where = strings.ReplaceAll(e.Place, "%", "") + ", at a depth of %.0f km"
+		}
+		p.add("seismic", e.Level, true, e.ID, srcsOf(e), "A magnitude %.1f earthquake struck at %s, "+where+".%s", e.Mag, p.at(e.T0), e.Depth, note)
 	}
 	tsu := p.events(model.Tsunami, p.from, nil)
 	for _, e := range tsu[:min(3, len(tsu))] {
@@ -206,7 +250,7 @@ func (p *pack) seismic() {
 	if len(vol) > 0 {
 		s := fmt.Sprintf("%s listed as active or restless.", count(len(vol), "volcano is", "volcanoes are"))
 		if len(hot) > 0 {
-			s += " Elevated aviation colour codes: " + join(hot) + "."
+			s += " The highest aviation colour codes are at " + join(hot) + "."
 		}
 		p.add("seismic", level, len(hot) > 0, first, []string{"Smithsonian", "USGS"}, "%s", s)
 	}
@@ -215,11 +259,7 @@ func (p *pack) seismic() {
 func (p *pack) storms() {
 	cyc := p.events(model.Storm, p.from, func(e *event) bool { return e.Open || e.T1 > p.from })
 	for _, e := range cyc[:min(5, len(cyc))] {
-		where := fmt.Sprintf("%.1f°%s %.1f°%s", math.Abs(e.Lat), pick(e.Lat >= 0, "N", "S"), math.Abs(e.Lon), pick(e.Lon >= 0, "E", "W"))
-		if c := p.env.Geo.ByISO3(e.ISO3); c != nil {
-			where += ", nearest land " + c.Name
-		}
-		p.add("storms", e.Level, true, e.ID, srcsOf(e), "%s, winds of %.0f knots, reported at %s at %s.", e.Title, e.Mag, p.at(min(p.now, max(e.T1, e.T0))), where)
+		p.add("storms", e.Level, true, e.ID, srcsOf(e), "%s %s winds of %.0f knots. It was last reported at %s, %s.", e.Title, pick(e.Open, "has", "had"), e.Mag, p.at(min(p.now, max(e.T1, e.T0))), p.near(e.Lat, e.Lon))
 	}
 	if len(cyc) == 0 {
 		p.add("storms", model.Info, false, "", []string{"GDACS", "NOAA NHC"}, "No active tropical cyclone is listed.")
@@ -228,27 +268,96 @@ func (p *pack) storms() {
 	for _, e := range fl[:min(4, len(fl))] {
 		p.add("storms", e.Level, true, e.ID, []string{"GDACS"}, "%s since %s. %s.", e.Title, time.Unix(e.T0, 0).UTC().Format("2 Jan"), e.Why)
 	}
-	w := p.events(model.Weather, p.now, func(e *event) bool { return e.Level >= model.Caution })
-	for _, e := range w[:min(5, len(w))] {
-		p.add("storms", e.Level, e.Level == model.Warning, e.ID, srcsOf(e), "%s. %s.", e.Title, e.Why)
+	p.warnings()
+}
+
+// warnings tells which official warnings are in force, grouped by subject.
+func (p *pack) warnings() {
+	official := func(e *event) bool {
+		return e.Level >= model.Advisory && (e.Src == "nws" || e.Src == "wmo" || e.Src == "bmkgw")
 	}
-	by := map[string]int{}
-	for _, e := range p.events(model.Weather, p.now, func(e *event) bool { return e.Level >= model.Advisory }) {
-		by[e.ISO3]++
+	all := append(p.events(model.Weather, p.now, official), p.events(model.Flood, p.now, official)...)
+	type group struct {
+		first  *event
+		places []string
+		areas  float64 // counted only while every rating names a number of areas
+		why    string
+	}
+	by := map[string]*group{}
+	var order []*group
+	countries := map[string]int{}
+	for _, e := range all {
+		if p.env.Geo.ByISO3(e.ISO3) != nil {
+			countries[e.ISO3]++
+		}
+		what, where, ok := strings.Cut(e.Title, ", ")
+		if e.Level < model.Caution || !ok {
+			continue
+		}
+		g := by[what]
+		if g == nil {
+			g = &group{first: e, why: e.Why}
+			by[what] = g
+			order = append(order, g)
+		}
+		if e.Level > g.first.Level {
+			g.first = e
+		}
+		var n float64
+		if _, err := fmt.Sscanf(e.Why, "Rated severe across %f areas", &n); err != nil {
+			n = math.Inf(-1)
+		}
+		g.areas += n
+		if g.why != e.Why {
+			g.why = "Rated severe or extreme"
+		}
+		g.places = append(g.places, the(where))
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		a, b := order[i], order[j]
+		if a.first.Level != b.first.Level {
+			return a.first.Level > b.first.Level
+		}
+		return len(a.places) > len(b.places)
+	})
+	for _, g := range order[:min(7, len(order))] {
+		what, _, _ := strings.Cut(g.first.Title, ", ")
+		named := false
+		for _, w := range []string{"Warning", "Watch", "Advisory", "Alert"} {
+			named = named || strings.HasSuffix(what, " "+w)
+		}
+		why := lower(g.why)
+		if g.areas > 0 && !math.IsInf(g.areas, 0) {
+			why = fmt.Sprintf("rated severe across %.0f areas", g.areas)
+		}
+		places := g.places
+		if n := len(places) - 6; n > 0 {
+			places = append(places[:6:6], fmt.Sprintf("%d more places", n))
+		}
+		subject := ""
+		switch many := len(g.places) > 1; {
+		case named && many:
+			subject = strings.TrimSuffix(strings.TrimSuffix(what, "y"), "Watch") + pick(strings.HasSuffix(what, "y"), "ies", pick(strings.HasSuffix(what, "Watch"), "Watches", "s")) + " are"
+		case named:
+			subject = a(what) + " is"
+		case many:
+			subject = "Warnings for " + lower(what) + " are"
+		default:
+			subject = "A warning for " + lower(what) + " is"
+		}
+		p.add("storms", g.first.Level, g.first.Level == model.Warning, g.first.ID, srcsOf(g.first), "%s in force in %s, %s.", subject, join(places), why)
 	}
 	var isos []string
-	for iso := range by {
-		if p.env.Geo.ByISO3(iso) != nil {
-			isos = append(isos, iso)
-		}
+	for iso := range countries {
+		isos = append(isos, iso)
 	}
 	sort.Slice(isos, func(i, j int) bool {
-		return by[isos[i]] > by[isos[j]] || (by[isos[i]] == by[isos[j]] && isos[i] < isos[j])
+		return countries[isos[i]] > countries[isos[j]] || (countries[isos[i]] == countries[isos[j]] && isos[i] < isos[j])
 	})
 	if len(isos) > 0 {
 		var top []string
 		for _, iso := range isos[:min(4, len(isos))] {
-			top = append(top, fmt.Sprintf("%s (%d)", p.env.Geo.ByISO3(iso).Name, by[iso]))
+			top = append(top, fmt.Sprintf("%s (%d)", the(p.env.Geo.ByISO3(iso).Name), countries[iso]))
 		}
 		p.add("storms", model.Advisory, false, "", []string{"WMO", "US NWS", "BMKG"}, "Severe weather warnings are in force in %s, most of them in %s.", count(len(isos), "country", "countries"), join(top))
 	}
@@ -272,14 +381,32 @@ func (p *pack) fires(ctx context.Context) {
 	if len(f) > 0 {
 		p.add("fire", model.Info, false, "", []string{"NASA FIRMS", "GDACS"}, "%s more than 1,000 MW in a single satellite pass within the past 24 hours.", count(big, "fire cluster radiated", "fire clusters radiated"))
 	}
-	for _, e := range f[:min(3, len(f))] {
-		size := ""
+	size := func(e *event) string {
 		if v, _ := e.Props["MW"].(float64); v > 0 {
-			size = fmt.Sprintf(", %.0f MW", v)
+			return group(v) + " MW"
 		} else if v, _ := e.Props["ha"].(float64); v > 0 {
-			size = fmt.Sprintf(", %.0f hectares", v)
+			return group(v) + " hectares"
 		}
-		p.add("fire", e.Level, e.Level >= model.Caution, e.ID, srcsOf(e), "%s%s. %s.", e.Title, size, e.Why)
+		return ""
+	}
+	place := func(e *event) string { // "Fire cluster, Ghana", "Wildfire in Togo" or a fire's own name
+		return the(strings.TrimPrefix(strings.TrimPrefix(e.Title, "Fire cluster, "), "Wildfire in "))
+	}
+	var rest []string
+	seen := map[string]bool{}
+	for _, e := range f {
+		switch {
+		case e.Level >= model.Caution && p.n["fire"] < 5:
+			seen[place(e)] = true
+			who := pick(strings.HasPrefix(e.Title, "Fire cluster, "), "A fire cluster in "+place(e), pick(strings.HasPrefix(e.Title, "Wildfire in "), "A wildfire in "+place(e), "The "+strings.TrimPrefix(e.Title, "The ")))
+			p.add("fire", e.Level, true, e.ID, srcsOf(e), "%s%s, %s.", who, pick(size(e) == "", " is burning", pick(strings.HasSuffix(size(e), "MW"), " radiated ", " covers ")+size(e)), lower(e.Why))
+		case size(e) != "" && !seen[place(e)] && len(rest) < 4:
+			seen[place(e)] = true
+			rest = append(rest, fmt.Sprintf("%s (%s)", place(e), size(e)))
+		}
+	}
+	if len(rest) > 0 {
+		p.add("fire", model.Advisory, false, "", []string{"NASA FIRMS", "NASA EONET"}, "Other intense fires were seen in %s.", join(rest))
 	}
 	b, ok := p.h.Blob("cities")
 	if !ok {
@@ -297,16 +424,14 @@ func (p *pack) fires(ctx context.Context) {
 		}
 	}
 	p.add("fire", pick(bad > 0, model.Advisory, model.Info), bad > 0, "", []string{"Copernicus CAMS"}, "%d of the %d monitored cities %s above the unhealthy air threshold (US AQI 150).", bad, len(cities), pick(bad == 1, "is", "are"))
-	for _, c := range cities[:min(3, len(cities))] {
-		g := p.env.Geo.City(c.ID)
-		if g == nil || val(c.AQI) <= 150 {
-			continue
+	var worst []string
+	for _, c := range cities[:min(4, len(cities))] {
+		if g := p.env.Geo.City(c.ID); g != nil && val(c.AQI) > 200 {
+			worst = append(worst, fmt.Sprintf("%s, %s (%.0f)", g.Name, p.env.Geo.ByISO3(g.ISO3).Name, *c.AQI))
 		}
-		usual := ""
-		if c.AQNorm != nil {
-			usual = fmt.Sprintf(" The 30-day median there is %.0f.", *c.AQNorm)
-		}
-		p.add("fire", pick(val(c.AQI) > 200, model.Caution, model.Advisory), val(c.AQI) > 300, "", []string{"Copernicus CAMS"}, "%s, %s: modelled US AQI of %.0f.%s", g.Name, p.env.Geo.ByISO3(g.ISO3).Name, *c.AQI, usual)
+	}
+	if len(worst) > 0 {
+		p.add("fire", model.Caution, val(cities[0].AQI) > 300, "", []string{"Copernicus CAMS"}, "The highest modelled US AQI %s in %s.", pick(len(worst) == 1, "value is", "values are"), join(worst))
 	}
 	hot := append([]*sources.CityNow(nil), cities...)
 	sort.Slice(hot, func(i, j int) bool { return math.Abs(anomaly(hot[i])) > math.Abs(anomaly(hot[j])) })
@@ -356,7 +481,7 @@ func (p *pack) space(ctx context.Context) {
 		p.add("space", pick(g >= 3, model.Caution, pick(g > 0, model.Advisory, model.Info)), g > 0, "", []string{"NOAA SWPC"}, "The planetary Kp index peaked at %.1f, %s.", v, s)
 	}
 	if v, last, n := peak("sw.speed", up); n > 0 {
-		p.add("space", model.Info, false, "", []string{"NOAA SWPC"}, "Solar wind reached %.0f km/s and is now %.0f km/s.", v, last)
+		p.add("space", model.Info, false, "", []string{"NOAA SWPC"}, "Solar wind speed peaked at %.0f km/s and is now %.0f km/s.", v, last)
 	}
 	fl := p.events(model.Space, p.from, func(e *event) bool { return e.Props["sub"] == "flare" })
 	if len(fl) > 0 {
@@ -365,22 +490,41 @@ func (p *pack) space(ctx context.Context) {
 }
 
 func (p *pack) society() {
-	o := p.events(model.Outage, p.from, func(e *event) bool { return e.Props["corroborated"] == true })
+	o := p.events(model.Outage, p.from, func(e *event) bool { return e.Props["corroborated"] == true || e.Level >= model.Caution })
 	for _, e := range o[:min(4, len(o))] {
-		p.add("society", e.Level, e.Level >= model.Caution, e.ID, []string{"IODA"}, "%s from %s%s. %s.", e.Title, p.at(e.T0), pick(e.Open, ", still under way", " to "+p.at(e.T1)), e.Why)
+		seen := pick(e.Props["corroborated"] == true, "seen on independent signals at the same time", "seen on one signal only")
+		when := pick(e.Open, "has been down %.0f%% on average since "+p.at(e.T0), "was down %.0f%% on average from "+p.at(e.T0)+" to "+p.at(e.T1))
+		p.add("society", e.Level, e.Level >= model.Caution, e.ID, []string{"IODA"}, "Internet connectivity in %s "+when+", %s.", the(e.Place), e.Mag, seen)
 	}
 	if len(o) == 0 {
-		p.add("society", model.Info, false, "", []string{"IODA"}, "No country-level internet disruption was confirmed by two independent signals.")
+		p.add("society", model.Info, false, "", []string{"IODA"}, "No large country-level internet disruption was seen in the past 24 hours.")
 	}
-	u := p.events(model.Unrest, p.from, nil)
+	u := p.events(model.Unrest, p.from, func(e *event) bool { return e.Mag >= 5 })
 	sort.SliceStable(u, func(i, j int) bool { return u[i].Mag > u[j].Mag })
-	for _, e := range u[:min(4, len(u))] {
-		if e.Mag >= 5 {
-			p.add("society", e.Level, false, e.ID, []string{"GDELT"}, "%s, in %.0f outlets. Software placed these reports, so the location may be wrong.", e.Title, e.Mag)
+	for _, t := range [][2]string{{"Armed violence reports, ", "armed violence"}, {"Protest reports, ", "protests"}} {
+		var l []string
+		first := ""
+		for _, e := range u {
+			if where, ok := strings.CutPrefix(e.Title, t[0]); ok && len(l) < 4 {
+				l = append(l, fmt.Sprintf("%s (%.0f outlets)", where, e.Mag))
+				first = pick(first == "", e.ID, first)
+			}
+		}
+		if len(l) > 0 {
+			p.add("society", model.Advisory, false, first, []string{"GDELT"}, "Software reading the news placed the most widely covered reports of %s in %s.", t[1], join(l))
 		}
 	}
+	var others []string
 	for _, e := range p.events(model.Health, p.now-7*86400, nil) {
-		p.add("society", e.Level, e.T0 > p.from-86400, e.ID, []string{"WHO"}, "WHO outbreak notice of %s: \"%s\".", time.Unix(e.T0, 0).UTC().Format("2 Jan"), e.Title)
+		date := time.Unix(e.T0, 0).UTC().Format("2 Jan")
+		if e.Level >= model.Caution {
+			p.add("society", e.Level, e.T0 > p.from-86400, e.ID, []string{"WHO"}, "WHO published an outbreak notice on %s: \"%s\".", date, e.Title)
+		} else if len(others) < 6 {
+			others = append(others, fmt.Sprintf("\"%s\" (%s)", e.Title, date))
+		}
+	}
+	if len(others) > 0 {
+		p.add("society", model.Advisory, false, "", []string{"WHO"}, "Other WHO outbreak notices of the past week: %s.", join(others))
 	}
 	// What the newsrooms are covering, by country.
 	by := map[string]map[string]bool{}
@@ -404,9 +548,9 @@ func (p *pack) society() {
 	if len(isos) >= 3 {
 		var top []string
 		for _, iso := range isos[:min(5, len(isos))] {
-			top = append(top, fmt.Sprintf("%s (%d)", p.env.Geo.ByISO3(iso).Name, len(by[iso])))
+			top = append(top, fmt.Sprintf("%s (%d)", the(p.env.Geo.ByISO3(iso).Name), len(by[iso])))
 		}
-		p.add("society", model.Info, false, "", []string{"news outlets"}, "Places named by the most of the %d monitored newsrooms: %s.", len(sources.Outlets()), join(top))
+		p.add("society", model.Info, false, "", []string{"news outlets"}, "The countries named by the most newsrooms, out of %d monitored, are %s.", len(sources.Outlets()), join(top))
 	}
 }
 
@@ -460,7 +604,7 @@ func (p *pack) ahead() {
 			sort.Slice(l, func(i, j int) bool { return l[i].LD < l[j].LD })
 			for _, x := range l {
 				if x.T > p.now && x.T < p.now+3*86400 {
-					p.add("ahead", model.Info, false, "", []string{"NASA JPL"}, "The closest asteroid pass in the next three days is %s at %.1f lunar distances on %s. It poses no danger.", x.Name, x.LD, time.Unix(x.T, 0).UTC().Format("2 Jan 15:04 UTC"))
+					p.add("ahead", model.Info, false, "", []string{"NASA JPL"}, "The closest asteroid pass in the next three days is %s, at %.1f lunar distances on %s. It poses no danger.", x.Name, x.LD, time.Unix(x.T, 0).UTC().Format("2 Jan 15:04 UTC"))
 					break
 				}
 			}
@@ -485,7 +629,7 @@ func (p *pack) gaps() {
 		p.add("gaps", model.Info, false, "", []string{"GIOS"}, "Every feed has answered on schedule.")
 	}
 	for _, f := range p.h.Health() {
-		if f.Note != "" {
+		if f.Note != "" && f.Every > 0 {
 			p.add("gaps", model.Info, false, "", []string{f.Org}, "%s: %s", f.Name, f.Note)
 		}
 	}

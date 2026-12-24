@@ -65,7 +65,10 @@ export function Alerts() {
 }
 
 export function Row(p: { e: Ev; note?: string }) {
-  const sub = () => [p.note, measure(p.e), p.e.kind === 'news' ? p.e.tag : p.e.why].filter(Boolean).join('. ')
+  // The title of an earthquake and the reason for an outage already give the size.
+  const size = () => (p.e.kind === 'quake' ? `${num(p.e.depth)} km deep` : p.e.kind === 'outage' ? '' : measure(p.e))
+  const why = () => (p.e.kind === 'news' ? p.e.tag : p.e.kind === 'quake' && p.e.why?.startsWith('Magnitude') ? '' : p.e.why)
+  const sub = () => [p.note, size(), why()].filter(Boolean).join('. ')
   return (
     <button class={`alert l${p.e.level}`} classList={{ new: p.e.level >= 2 && !isAcked(p.e), seen: isAcked(p.e) }} aria-current={selected() === p.e.id}
       onClick={() => { chooseEvent(p.e.id); if (p.e.level >= 2) acknowledge([p.e]) }}>

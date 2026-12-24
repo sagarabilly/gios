@@ -22,14 +22,30 @@ var denial = regexp.MustCompile(`(?i)\b(?:not|never|no|cannot|can't|doesn't|does
 
 // CheckLanguage returns an error if a sentence claims causation. Text inside
 // double quotes belongs to a cited source and is not GIOS speaking.
-func CheckLanguage(s string) error {
+func CheckLanguage(s string) error { return CheckAgainst(s, "") }
+
+// CheckAgainst is CheckLanguage for a sentence that rewords a source. Causal
+// words may stay if they stand in the source with the same words around them,
+// as in the disease name "Ebola disease caused by Bundibugyo virus".
+func CheckAgainst(s, source string) error {
 	own := quoted.ReplaceAllString(s, `""`)
+	src := strings.Join(word.FindAllString(strings.ToLower(source), -1), " ")
 	for _, m := range causal.FindAllStringIndex(own, -1) {
-		if !denial.MatchString(own[:m[0]]) {
-			return fmt.Errorf("claims causation with %q", own[m[0]:m[1]])
+		if denial.MatchString(own[:m[0]]) {
+			continue
 		}
+		before, after := word.FindAllString(strings.ToLower(own[:m[0]]), -1), word.FindAllString(strings.ToLower(own[m[1]:]), -1)
+		if len(before) > 0 && len(after) > 1 {
+			phrase := before[len(before)-1] + " " + strings.ToLower(own[m[0]:m[1]]) + " " + after[0] + " " + after[1]
+			if strings.Contains(" "+src+" ", " "+phrase+" ") {
+				continue
+			}
+		}
+		return fmt.Errorf("claims causation with %q", own[m[0]:m[1]])
 	}
 	return nil
 }
+
+var word = regexp.MustCompile(`[\p{L}\p{N}]+`)
 
 var quoted = regexp.MustCompile(`"[^"]*"|“[^”]*”`)

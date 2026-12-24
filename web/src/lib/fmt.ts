@@ -80,7 +80,7 @@ export function measure(e: Pick<Ev, 'kind' | 'mag' | 'unit' | 'sub'>): string {
     case 'storm': return `${Math.round(m)} kt`
     case 'air': return `AQI ${aqi(m)}`
     case 'fire': return `${num(m)} ${e.unit === 'MW' ? 'MW' : 'ha'}`
-    case 'outage': return '' // a score with no everyday meaning
+    case 'outage': return e.unit === '%' ? `−${Math.round(m)}%` : ''
     case 'space': return e.sub === 'geomag' ? `Kp ${m.toFixed(1)}` : `${short(m)}${e.unit ? ' ' + e.unit : ''}`
     default: return `${short(m)}${e.unit ? ' ' + e.unit : ''}`
   }

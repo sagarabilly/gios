@@ -1,0 +1,210 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"gios/internal/geo"
+	"gios/internal/hub"
+	"gios/internal/model"
+	"gios/internal/report"
+	"gios/internal/sources"
+	"gios/internal/store"
+)
+
+// newServer has no network client at all: any test that made GIOS call out
+// would crash instead of quietly passing.
+func newServer(t *testing.T) (*Server, http.Handler) {
+	t.Helper()
+	g, err := geo.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "gios.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	env := &sources.Env{Geo: g, Store: st, Now: time.Now}
+	h := hub.New(env, t.Logf)
+	s := &Server{Hub: h, Env: env, Desk: report.NewDesk(h, env, t.TempDir(), t.Logf), Cache: t.TempDir(), Log: t.Logf,
+		UI: fstest.MapFS{"index.html": {Data: []byte("<title>GIOS</title>")}, "assets/a.js": {Data: []byte("1")}}}
+	return s, s.Handler()
+}
+
+func ask(h http.Handler, method, host, path string, headers ...string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, "http://"+host+path, nil)
+	for i := 0; i+1 < len(headers); i += 2 {
+		r.Header.Set(headers[i], headers[i+1])
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func TestOtherWebsitesAreKeptOut(t *testing.T) {
+	_, h := newServer(t)
+	for _, c := range []struct {
+		why, method, host, path string
+		headers                 []string
+		want                    int
+	}{
+		{"own window", "GET", "127.0.0.1:4600", "/api/reports", []string{"Sec-Fetch-Site", "same-origin"}, 200},
+		{"typed address", "GET", "localhost:4600", "/", []string{"Sec-Fetch-Site", "none"}, 200},
+		{"a hostile name pointing here", "GET", "evil.example:4600", "/api/reports", nil, 403},
+		{"another site's script", "GET", "127.0.0.1:4600", "/api/snapshot", []string{"Sec-Fetch-Site", "cross-site"}, 403},
+		{"another local program's page", "GET", "127.0.0.1:4600", "/api/snapshot", []string{"Sec-Fetch-Site", "same-site"}, 403},
+		{"a form on another site", "POST", "127.0.0.1:4600", "/api/report", []string{"Sec-Fetch-Site", "cross-site", "X-GIOS", "1"}, 403},
+		{"a post without the header", "POST", "127.0.0.1:4600", "/api/report", nil, 403},
+		{"own request for a report", "POST", "127.0.0.1:4600", "/api/report", []string{"X-GIOS", "1"}, 200},
+		{"deleting", "DELETE", "127.0.0.1:4600", "/api/report", []string{"X-GIOS", "1"}, 405},
+	} {
+		if w := ask(h, c.method, c.host, c.path, c.headers...); w.Code != c.want {
+			t.Errorf("%s: got %d, want %d", c.why, w.Code, c.want)
+		}
+	}
+	w := ask(h, "GET", "127.0.0.1:4600", "/")
+	csp := w.Header().Get("Content-Security-Policy")
+	for _, must := range []string{"default-src 'self'", "script-src 'self';", "connect-src 'self'", "frame-ancestors 'none'"} {
+		if !strings.Contains(csp, must) {
+			t.Errorf("the page policy lacks %q", must)
+		}
+	}
+	if w.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Error("content sniffing is allowed")
+	}
+}
+
+func TestBadAddressesNeverLeaveTheComputer(t *testing.T) {
+	_, h := newServer(t)
+	for _, p := range []string{
+		"/api/tile/truecolor/2026-12-24/99/0/0", "/api/tile/truecolor/yesterday/3/0/0", "/api/tile/nope/2026-12-24/3/0/0", "/api/tile/truecolor/2026-12-24/3/-1/0", "/api/tile/truecolor/2026-12-24/3/0/999",
+		"/api/tile/truecolor/..%2f..%2fx/3/0/0", "/api/map/15/0/0", "/api/map/3/8/0", "/api/map/3/0/-1", "/api/map/x/0/0", "/api/city/0/traffic", "/api/city/abc/forecast", "/api/country/XXX", "/api/blob/passwords", "/api/event?id=none",
+	} {
+		if w := ask(h, "GET", "127.0.0.1", p); w.Code != 404 {
+			t.Errorf("%s: got %d, want 404", p, w.Code)
+		}
+	}
+	for _, p := range []string{"/../go.mod", "/assets/../../store.go", "/%2e%2e/go.mod", "/assets", "/.env"} {
+		if w := ask(h, "GET", "127.0.0.1", p); w.Code == 200 && !strings.Contains(w.Body.String(), "<title>GIOS") {
+			t.Errorf("%s served %q", p, w.Body.String())
+		}
+	}
+	if w := ask(h, "GET", "127.0.0.1", "/api/series?names="+strings.Repeat("a,", 64)+"b"); w.Code != 400 {
+		t.Errorf("65 series: got %d", w.Code)
+	}
+}
+
+func TestTileComesFromDiskWhileFresh(t *testing.T) {
+	s, h := newServer(t)
+	file := filepath.Join(s.Cache, "streets", "3", "4_2")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("tile"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if w := ask(h, "GET", "127.0.0.1", "/api/map/3/4/2"); w.Code != 200 || w.Body.String() != "tile" {
+		t.Errorf("got %d %q", w.Code, w.Body.String())
+	}
+}
+
+func TestTrimCacheDropsTheOldest(t *testing.T) {
+	dir := t.TempDir()
+	for i, n := range []string{"old", "middle", "new"} {
+		p := filepath.Join(dir, n)
+		if err := os.WriteFile(p, make([]byte, 1000), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(time.Duration(i-3) * time.Hour)
+		_ = os.Chtimes(p, at, at)
+	}
+	if n := TrimCache(dir, 2100); n != 1000 {
+		t.Errorf("freed %d bytes", n)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "old")); err == nil {
+		t.Error("the oldest tile survived")
+	}
+}
+
+func TestThinningKeepsSpikes(t *testing.T) {
+	p := make([]store.Point, 10000)
+	for i := range p {
+		p[i] = store.Point{T: int64(i), V: 1}
+	}
+	p[7777].V, p[1234].V = 99, -5
+	out := thin(p, 100)
+	if len(out) > 110 {
+		t.Fatalf("%d points", len(out))
+	}
+	hi, lo := 0.0, 0.0
+	for i, x := range out {
+		hi, lo = max(hi, x[1]), min(lo, x[1])
+		if i > 0 && x[0] <= out[i-1][0] {
+			t.Fatal("points out of order")
+		}
+	}
+	if hi != 99 || lo != -5 {
+		t.Errorf("extremes became %v and %v", lo, hi)
+	}
+}
+
+func TestBootDescribesTheTwelve(t *testing.T) {
+	_, h := newServer(t)
+	var b struct {
+		App      string
+		Theatres []struct {
+			ISO3   string
+			Cities []struct{ Name string }
+		}
+		Kinds []struct{ Kind, Code string }
+	}
+	if err := json.Unmarshal(ask(h, "GET", "127.0.0.1", "/api/boot").Body.Bytes(), &b); err != nil {
+		t.Fatal(err)
+	}
+	if b.App != "gios" || len(b.Theatres) != 12 || len(b.Kinds) != len(model.Kinds) {
+		t.Errorf("app %q, %d countries, %d kinds", b.App, len(b.Theatres), len(b.Kinds))
+	}
+	for _, x := range b.Theatres {
+		if len(x.Cities) != 12 {
+			t.Errorf("%s has %d cities", x.ISO3, len(x.Cities))
+		}
+	}
+}
+
+func TestIdenticalRequestsShareOneAnswer(t *testing.T) {
+	var f flight
+	calls, gate := 0, make(chan struct{})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan string, 5)
+	for range 5 {
+		go func() {
+			b, _ := f.do("x", func() ([]byte, error) { calls++; <-gate; return []byte("same"), nil })
+			done <- string(b)
+		}()
+	}
+	time.Sleep(50 * time.Millisecond)
+	close(gate)
+	for range 5 {
+		select {
+		case b := <-done:
+			if b != "same" {
+				t.Errorf("got %q", b)
+			}
+		case <-ctx.Done():
+			t.Fatal("stuck")
+		}
+	}
+	if calls != 1 {
+		t.Errorf("%d requests went out", calls)
+	}
+}

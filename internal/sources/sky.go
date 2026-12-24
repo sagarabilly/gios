@@ -216,7 +216,11 @@ var Layers = map[string]struct {
 // TileURL builds a GIBS tile address from validated parts.
 func TileURL(layer, date string, z, row, col int) (string, bool) {
 	l, ok := Layers[layer]
-	if !ok || z < 0 || z > l.Max || row < 0 || col < 0 || row > 1<<9 || col > 1<<10 {
+	if !ok || z < 0 || z > l.Max || row < 0 || col < 0 {
+		return "", false
+	}
+	// A tile is 288 degrees wide at level 0 and half as wide at each next one.
+	if size := 288 / float64(int(1)<<z); float64(row)*size >= 180 || float64(col)*size >= 360 {
 		return "", false
 	}
 	when := "default"

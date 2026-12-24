@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, For, on, Show } from 'solid-js'
 import type { Line, Report as Doc } from '../lib/types'
-import { stamp, utc, utcDay } from '../lib/fmt'
-import { chooseEvent, desk, events, get, now, refreshReports, reportDays } from '../state'
+import { plural, span, stamp, utcDay } from '../lib/fmt'
+import { chooseEvent, desk, events, get, refreshReports, reportDays } from '../state'
 import { Badge, Key } from '../ui/bits'
 
 /** The day in prose. Every sentence carries the numbered facts it rests on. */
@@ -25,6 +25,7 @@ export function Report() {
     if (!r?.ok) setAsked(false)
     void refreshReports()
   }
+  const lines = (d: Doc) => [...d.summary, ...d.sections.filter((s) => s.id !== 'links' && s.id !== 'gaps').flatMap((s) => s.lines)]
   const date = (d: string) => new Date(d + 'T00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
   const Text = (p: { l: Line }) => <>{p.l.text} <For each={p.l.cites}>{(c) => <button class="cite" aria-label={`Fact ${c}`} title={facts().get(c)?.text} onClick={() => show(c)}>{c}</button>}</For> </>
   return (
@@ -42,7 +43,7 @@ export function Report() {
             <header>
               <h3 style={{ 'font-size': '19px', 'line-height': 1.25 }}>{date(d().day)}</h3>
               <p class="dim" style={{ 'font-size': '12px' }}>
-                {d().final ? 'The whole day' : `The 24 hours to ${stamp(d().at)}`}. Written {d().writer === 'local-ai' ? `on this computer by ${d().model ?? 'a local AI model'} in ${Math.round(d().seconds)} s` : 'by fixed rules'}, {d().at > now() - 86400 ? utc(d().at) + ' UTC' : stamp(d().at)}.
+                {d().final ? 'The whole day' : `The 24 hours to ${stamp(d().at)}`}. {d().writer === 'local-ai' ? `Written on this computer by the AI model ${d().model} in ${span(d().seconds)}. Of ${plural(lines(d()).length, 'sentence')}, ${lines(d()).filter((l) => l.ai).length} are its own and passed every check. The rest are the facts, word for word.` : 'Written by fixed rules.'}
               </p>
             </header>
             <section>
@@ -67,7 +68,7 @@ export function Report() {
             <Show when={d().dropped?.length}>
               <section>
                 <h3>Sentences the checks refused, {d().dropped.length}</h3>
-                <p class="note">The AI wrote these, but they claimed something the facts do not support. {d().kept} others passed.</p>
+                <p class="note">The AI wrote these, but they add to the facts or could be read as doing so. The facts appear in their own words instead.</p>
                 <ul style={{ 'margin-top': '6px', 'font-size': '12px' }}><For each={d().dropped}>{(x) => <li style={{ 'margin-top': '5px' }}><s class="dim">{x.text}</s> <span class="l2">{x.why}</span></li>}</For></ul>
               </section>
             </Show>

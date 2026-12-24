@@ -32,8 +32,8 @@ type Health struct {
 	Note  string `json:"note,omitempty"`
 }
 
-func (h *Hub) start(ctx context.Context, wg *sync.WaitGroup) {
-	list := sources.All()
+// enrol lists every feed and picks up what was known before the last stop.
+func (h *Hub) enrol(list []sources.Source) {
 	was := map[string]Health{}
 	h.restore("health", &was)
 	h.mu.Lock()
@@ -54,7 +54,11 @@ func (h *Hub) start(ctx context.Context, wg *sync.WaitGroup) {
 	}
 	h.health["emsc-live"] = &Health{ID: "emsc-live", Name: "EMSC earthquakes, live", Org: "European-Mediterranean Seismological Centre", Class: "academic", Home: "https://www.seismicportal.eu/", Terms: "CC BY 4.0", State: "waiting"}
 	h.mu.Unlock()
+}
 
+func (h *Hub) start(ctx context.Context, wg *sync.WaitGroup) {
+	list := sources.All()
+	h.enrol(list)
 	// Two lanes, so a slow history download never delays a live alert.
 	live, back := make(chan struct{}, 8), make(chan struct{}, 2)
 	for _, s := range list {

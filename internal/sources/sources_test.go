@@ -229,22 +229,58 @@ func TestHeadlines(t *testing.T) {
 	}
 }
 
-func TestOutagesNeedStrengthOrAgreement(t *testing.T) {
-	s := func(v float64) *float64 { return &v }
+func TestOutagesNeedDepthNotAge(t *testing.T) {
 	now := captured.Unix()
-	row := func(src string, start int64, score float64) iodaRow {
-		return iodaRow{Location: "country/PK", Start: start, Duration: 3600, Source: src, Score: s(score)}
+	// IODA scores are the drop in percent times the minutes it lasted.
+	row := func(src string, start, hours int64, drop float64) iodaRow {
+		score := drop * float64(hours*60)
+		return iodaRow{Location: "country/PK", Start: start, Duration: hours * 3600, Source: src, Score: &score}
 	}
 	outs := func(rows ...iodaRow) []*model.Event { ev, _ := Outages(rows, now, world); return ev }
-	if n := len(outs(row("bgp", now-7200, 2600))); n != 0 {
-		t.Error("one weak signal should not be an outage")
+	if n := len(outs(row("bgp", now-20*86400, 480, 3))); n != 0 {
+		t.Error("a 3% dip is not an outage, however long it lasts")
 	}
-	if n := len(outs(row("bgp", now-7200, 9000))); n != 1 {
-		t.Error("one strong signal should be an outage")
+	if n := len(outs(row("merit-nt", now-7200, 1, 95))); n != 0 {
+		t.Error("background traffic alone proves nothing")
 	}
-	ev := outs(row("bgp", now-7200, 2600), row("merit-nt", now-7000, 1500))
-	if len(ev) != 1 || ev[0].Props["corroborated"] != true || ev[0].ISO3 != "PAK" {
-		t.Errorf("two agreeing signals: %+v", ev)
+	ev := outs(row("bgp", now-7200, 2, 40), row("merit-nt", now-7000, 1, 90))
+	if len(ev) != 1 || ev[0].Props["corroborated"] != true || ev[0].ISO3 != "PAK" || ev[0].Mag != 40 {
+		t.Errorf("two signals down together: %+v", ev)
+	}
+	// A short blip on a second signal does not confirm a week-long drop.
+	ev = outs(row("ping-slash24", now-7*86400, 168, 30), row("bgp", now-3*86400, 4, 12))
+	if len(ev) != 1 || ev[0].Props["corroborated"] != false || !ev[0].Open {
+		t.Errorf("one long signal and one blip: %+v", ev)
+	}
+}
+
+func TestUnclosedAlarmsAreCheckedAgainstTheSignal(t *testing.T) {
+	const step, t0 = 600, 200 * 600
+	series := func(low func(i int64) bool) []*float64 {
+		v := make([]*float64, 1000)
+		for i := range v {
+			x := 222.0 + float64(i%3)
+			if low(int64(i)) {
+				x = 80
+			}
+			if i%50 != 7 { // the real series has gaps
+				v[i] = &x
+			}
+		}
+		return v
+	}
+	if _, _, low, ok := stillLow(series(func(i int64) bool { return i >= 200 }), 0, step, t0, 15); !ok || !low {
+		t.Error("a signal that is still down must stay open")
+	}
+	last, depth, low, ok := stillLow(series(func(i int64) bool { return i >= 200 && i < 260 || i == 700 }), 0, step, t0, 15)
+	if !ok || low || last != 260*step || depth < 60 || depth > 68 {
+		t.Errorf("recovered after ten hours: last %d depth %.0f low %v", last/step, depth, low)
+	}
+	if last, _, low, ok := stillLow(series(func(int64) bool { return false }), 0, step, t0, 15); !ok || low || last != 0 {
+		t.Error("an alarm with no drop behind it must vanish")
+	}
+	if _, _, _, ok := stillLow(series(func(int64) bool { return false })[:150], 0, step, t0, 15); ok {
+		t.Error("no samples after the start means nothing can be said")
 	}
 }
 
@@ -391,13 +427,15 @@ func TestSafeURL(t *testing.T) {
 // second, independent signal is believed.
 func TestMonitoringFaultIsNotAGlobalBlackout(t *testing.T) {
 	now := captured.Unix()
-	score := func(v float64) *float64 { return &v }
-	var rows []iodaRow
-	for i, cc := range []string{"AD", "BB", "BT", "BZ", "BI", "BN", "FJ", "LS", "SR"} {
-		rows = append(rows, iodaRow{Location: "country/" + cc, Start: now - 7200 + int64(i)*30, Duration: 3600, Source: "merit-nt", Score: score(9000)})
+	hour := func(cc, src string, ago int64, drop float64) iodaRow {
+		score := drop * 60
+		return iodaRow{Location: "country/" + cc, Start: now - ago, Duration: 3600, Source: src, Score: &score}
 	}
-	rows = append(rows, iodaRow{Location: "country/FJ", Start: now - 7100, Duration: 3600, Source: "bgp", Score: score(5000)},
-		iodaRow{Location: "country/IR", Start: now - 40000, Duration: 3600, Source: "merit-nt", Score: score(9000)})
+	var rows []iodaRow
+	for i, cc := range []string{"ER", "LS", "PW", "GW", "KM", "KI", "BT", "SR", "FJ"} {
+		rows = append(rows, hour(cc, "bgp", 7200-int64(i)*30, 12))
+	}
+	rows = append(rows, hour("FJ", "ping-slash24", 7100, 45), hour("IR", "bgp", 40000, 60))
 	ev, faults := Outages(rows, now, world)
 	if faults != 8 || len(ev) != 2 {
 		t.Fatalf("%d faults, %d outages kept", faults, len(ev))

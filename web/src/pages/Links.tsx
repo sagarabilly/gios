@@ -105,7 +105,7 @@ function Found(p: { list: Relation[] }) {
 }
 
 const STATUS: Record<Verdict['status'], [string, string]> = {
-  supported: ['Seen more than chance', 'calc'], 'two-way': ['Happen together, order unclear', 'l1'], 'not-seen': ['No pattern beyond luck', 'dim'], 'too-little-data': ['Too little history', 'dim'], clean: ['Silent, as it should be', 'good'], 'false-alarm': ['False alarm', 'l3'],
+  supported: ['Seen more than chance', 'calc'], 'two-way': ['Happen together, order unclear', 'l1'], 'not-seen': ['No pattern beyond luck', 'dim'], 'too-little-data': ['Not testable yet', 'dim'], clean: ['Silent, as it should be', 'good'], 'false-alarm': ['False alarm', 'l3'],
 }
 
 function Tests() {
@@ -140,7 +140,7 @@ function Test(p: { v: Verdict }) {
         <span class="cut">{v().name}</span>
         <span class={STATUS[v().status][1]}>{STATUS[v().status][0]}</span>
       </button>
-      <Show when={!dry()} fallback={<p class="note" style={{ 'padding-left': '54px' }}>{plural(v().anchors, 'finished case')} in the {num(v().days)} days both feeds cover. A pattern needs at least 8, and more history than the time window.</p>}>
+      <Show when={!dry()} fallback={<p class="note" style={{ 'padding-left': '54px' }}>{v().statement}</p>}>
         <div style={{ display: 'grid', 'grid-template-columns': '46px minmax(0,1fr) 132px', gap: '8px', 'align-items': 'center' }}>
           <span />
           <div class="meter">
@@ -215,12 +215,12 @@ function Groups() {
   return (
     <section>
       <h3>{plural(list().length, 'situation')} under way</h3>
-      <p class="note" style={{ margin: '4px 0 8px' }}>Events joined by at least one connection, such as an earthquake with its aftershocks, bulletin and headlines.</p>
+      <p class="note" style={{ margin: '4px 0 8px' }}>Events joined by at least one connection, such as an earthquake with its aftershocks, bulletin and headlines. At least two of them were active in the past two weeks.</p>
       <For each={list().slice(0, 60)}>{(s) => (
         <details class="rel">
           <summary style={{ display: 'flex', gap: '8px', 'align-items': 'center', cursor: 'pointer' }}>
             <span class={`l${s.level}`} style={{ display: 'flex', gap: '4px' }}><For each={s.kinds}>{(k) => <Glyph kind={k} size={15} />}</For></span>
-            <span class="cut" style={{ flex: 1 }}>{s.title}</span><span class="dim mono">{s.events.length} events</span><Show when={s.level > 1}><Badge level={s.level} /></Show>
+            <span class="cut" style={{ flex: 1 }}>{s.title}</span><span class="dim mono">{s.events.length} events, {now() - s.t1 < 3600 ? 'active now' : `last ${span(now() - s.t1)} ago`}</span><Show when={s.level > 1}><Badge level={s.level} /></Show>
           </summary>
           <ul style={{ 'margin-top': '6px' }}><For each={s.events.slice(0, 30)}>{(id) => <li style={{ height: '22px' }}><Name e={event(id)} /></li>}</For></ul>
         </details>

@@ -209,7 +209,10 @@ func TestGrades(t *testing.T) {
 		{"sudden smog", event{Kind: model.Air, Mag: 410, Props: map[string]any{"surge": true}}, model.Warning},
 		{"drought", event{Kind: model.Drought, Props: map[string]any{"alert": "red"}}, model.Caution},
 		{"widespread warning, from JSON", event{Kind: model.Weather, Props: map[string]any{"capSeverity": 3.0, "areas": 40.0}}, model.Caution},
-		{"one-signal outage", event{Kind: model.Outage, Mag: 900000, Props: map[string]any{"corroborated": false}}, model.Advisory},
+		{"blackout on two signals", event{Kind: model.Outage, Mag: 64, T1: 10800, Props: map[string]any{"corroborated": true}}, model.Warning},
+		{"blackout on one signal", event{Kind: model.Outage, Mag: 64, T1: 10800, Props: map[string]any{"corroborated": false}}, model.Caution},
+		{"shallow outage", event{Kind: model.Outage, Mag: 14, T1: 10800, Props: map[string]any{"corroborated": true}}, model.Advisory},
+		{"weeks-long drop", event{Kind: model.Outage, Mag: 90, T1: 21 * 86400, Props: map[string]any{"corroborated": true}}, model.Advisory},
 		{"G4", event{Kind: model.Space, Mag: 8, Props: map[string]any{"sub": "geomag"}}, model.Warning},
 	} {
 		Grade(&c.e, world)

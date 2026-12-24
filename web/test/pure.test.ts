@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest'
+import type { Ev } from '../src/lib/types'
+import { aqi, aqiBand, compass, coords, describeAge, measure, num, short, signed, span, xrayClass } from '../src/lib/fmt'
+import { bearing, distance, greatCircle, latlon, subsolar, sunAltitude, travel, vec, wrap } from '../src/lib/sphere'
+import { latOf, lonOf, pxPerKm, worldX, worldY } from '../src/city/streets'
+
+const at = (iso: string) => Date.parse(iso) / 1000
+const ev = (o: Partial<Ev>): Ev => ({ id: 'x', src: 'usgs', kind: 'quake', title: '', t0: 0, t1: 0, level: 0, lat: 0, lon: 0, geo: true, ...o }) as Ev
+
+describe('words for time', () => {
+  it('uses the largest sensible unit', () => {
+    expect([40, 720, 5400, 12600, 7200, 86400, 6 * 86400, 200 * 86400].map(span)).toEqual(['40 s', '12 min', '1.5 h', '3.5 h', '2 h', '24 h', '6 d', '7 mo'])
+  })
+  it('tells how an event stands', () => {
+    const t = 1_000_000
+    expect(describeAge(ev({ t0: t - 720, t1: t - 720 }), t)).toBe('12 min ago')
+    expect(describeAge(ev({ kind: 'flood', t0: t - 7200, t1: t, open: true }), t)).toBe('for 2 h')
+    expect(describeAge(ev({ kind: 'storm', t0: t - 90000, t1: t - 7200 }), t)).toBe('ended 2 h ago')
+    expect(describeAge(ev({ kind: 'weather', t0: t + 18000, t1: t + 20000, open: true }), t)).toBe('starts in 5 h')
+    expect(describeAge(ev({ t0: t - 5, t1: t - 5 }), t)).toBe('now')
+  })
+})
+
+describe('numbers', () => {
+  it('shortens large counts without changing their size', () => {
+    expect([8_304_777_906, 289_053_739, 31_140, 999_600, 1000, 412, 6.44].map(short)).toEqual(['8.30B', '289M', '31.1K', '1.00M', '1.00K', '412', '6.4'])
+    expect(short(null)).toBe('–')
+    expect(num(Number.NaN)).toBe('–')
+  })
+  it('uses a real minus sign', () => {
+    expect(signed(-3.26, 1)).toBe('−3.3')
+    expect(signed(2, 0)).toBe('+2')
+  })
+  it('names the headline measurement of each kind', () => {
+    expect(measure({ kind: 'quake', mag: 5.24 })).toBe('M 5.2')
+    expect(measure({ kind: 'storm', mag: 64.8 })).toBe('65 kt')
+    expect(measure({ kind: 'air', mag: 812 })).toBe('AQI 500+')
+    expect(measure({ kind: 'fire', mag: 3214, unit: 'MW' })).toBe('3,214 MW')
+    expect(measure({ kind: 'fire', mag: 5340, unit: 'hectare' })).toBe('5,340 ha')
+    expect(measure({ kind: 'outage', mag: 38, unit: '%' })).toBe('−38%')
+    expect(measure({ kind: 'volcano' })).toBe('')
+  })
+  it('grades solar flares by their X-ray flux', () => {
+    expect([1.2e-5, 3.2e-6, 4.4e-7, 2.1e-4, 1.5e-3, 0].map(xrayClass)).toEqual(['M1.2', 'C3.2', 'B4.4', 'X2.1', 'X15.0', '–'])
+  })
+  it('follows the EPA air quality bands', () => {
+    expect([50, 51, 150, 151, 200, 201, 300, 301].map((v) => aqiBand(v).name)).toEqual(['Good', 'Moderate', 'Unhealthy for sensitive groups', 'Unhealthy', 'Unhealthy', 'Very unhealthy', 'Very unhealthy', 'Hazardous'])
+    expect([aqi(98.4), aqi(500), aqi(501), aqi(null)]).toEqual(['98', '500', '500+', '–'])
+  })
+  it('writes positions and directions', () => {
+    expect(coords(-6.21, 106.85, 2)).toBe('6.21°S 106.85°E')
+    expect([0, 44, 46, 180, 359, -45].map(compass)).toEqual(['N', 'NE', 'NE', 'S', 'N', 'NW'])
+  })
+})
+
+describe('the round Earth', () => {
+  const jakarta = [-6.2, 106.85] as const, tokyo = [35.69, 139.69] as const
+  it('measures great-circle distance', () => {
+    expect(distance(...jakarta, ...tokyo)).toBeGreaterThan(5760)
+    expect(distance(...jakarta, ...tokyo)).toBeLessThan(5800)
+    expect(distance(0, 179.5, 0, -179.5)).toBeCloseTo(111.2, 0) // across the date line
+  })
+  it('travels and comes back', () => {
+    const there = travel(...jakarta, bearing(...jakarta, ...tokyo), distance(...jakarta, ...tokyo))
+    expect(there[0]).toBeCloseTo(tokyo[0], 3)
+    expect(there[1]).toBeCloseTo(tokyo[1], 3)
+  })
+  it('turns places into vectors and back', () => {
+    for (const [a, b] of [[0, 0], [51.5, -0.1], [-33.9, 151.2], [89, 10]]) {
+      const [x, y] = latlon(vec(a, b))
+      expect(x).toBeCloseTo(a, 6)
+      expect(y).toBeCloseTo(b, 6)
+    }
+    expect(wrap(190)).toBe(-170)
+    const path = greatCircle(vec(...jakarta), vec(...tokyo), 8)
+    expect(path).toHaveLength(9)
+    for (const p of path) expect(Math.hypot(...p)).toBeCloseTo(1, 6)
+  })
+  it('puts the sun where almanacs do', () => {
+    // December solstice 2026: 21 December, 20:50 UTC.
+    expect(subsolar(at('2026-12-21T20:50:00Z'))[0]).toBeCloseTo(-23.44, 1)
+    // The equation of time is about two minutes at noon that day.
+    expect(Math.abs(subsolar(at('2026-12-21T12:00:00Z'))[1])).toBeLessThan(1)
+    expect(subsolar(at('2026-03-20T14:46:00Z'))[0]).toBeCloseTo(0, 1) // March equinox
+    // Greenwich, 21 June 2026, local noon: 90 - 51.48 + 23.44 degrees.
+    expect(sunAltitude(51.48, 0, at('2026-06-21T12:02:00Z'))).toBeCloseTo(61.96, 0)
+  })
+})
+
+describe('the street map projection', () => {
+  it('goes to map units and back', () => {
+    for (const [lat, lon] of [[-6.21, 106.85], [55.75, 37.62], [0, 0], [19.43, -99.13]]) {
+      expect(latOf(worldY(lat))).toBeCloseTo(lat, 6)
+      expect(lonOf(worldX(lon))).toBeCloseTo(lon, 6)
+    }
+  })
+  it('keeps distances true at any latitude', () => {
+    for (const lat of [0, -6.2, 35.7, 59.9]) {
+      const zoom = 10
+      const px = (worldX(1.1) - worldX(1)) * 512 * 2 ** zoom
+      expect(px / pxPerKm(zoom, lat)).toBeCloseTo(distance(lat, 1, lat, 1.1), 1)
+    }
+  })
+})

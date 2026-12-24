@@ -1,6 +1,6 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Ev, Series } from '../lib/types'
-import { ago, num, plural, signed, span, utcDay } from '../lib/fmt'
+import { ago, measure, num, plural, signed, span, utcDay } from '../lib/fmt'
 import { MAGENTA } from '../lib/theme'
 import { beat, boot, chooseEvent, chooseTheatre, countryName, events, feeds, get, inScope, now, rev, selected, theatre, theatreInfo, city } from '../state'
 import { Spark, TimeChart, type Pt } from '../ui/chart'
@@ -53,14 +53,14 @@ export function Society() {
         <section>
           <h3>Internet disruptions, 7 days</h3>
           <table class="rows" style={{ 'margin-top': '3px' }}>
-            <thead><tr><th>Country</th><th>What was seen</th><th class="n fit">Lasted</th><th class="n fit">Began</th></tr></thead>
-            <tbody><For each={outages().slice(0, 14)} fallback={<tr><td colspan="4" class="dim">None {place() ? `in ${place()}` : 'on record'}.</td></tr>}>{(e) => (
+            <thead><tr><th>Country</th><th class="n fit">Drop</th><th>Measured by IODA</th><th class="n fit">Lasted</th><th class="n fit">Began</th></tr></thead>
+            <tbody><For each={outages().slice(0, 14)} fallback={<tr><td colspan="5" class="dim">None {place() ? `in ${place()}` : 'on record'}.</td></tr>}>{(e) => (
               <tr class="go" aria-selected={selected() === e.id} onClick={() => chooseEvent(e.id)}>
-                <td class="cut"><button class={`l${Math.max(1, e.level)}`}>{countryName(e.iso3)}</button></td><td class="cut dim">{e.why}</td><td class="n fit">{e.open ? 'ongoing' : span(e.t1 - e.t0)}</td><td class="n fit dim">{ago(e.t0, now())}</td>
+                <td class="cut"><button class={`l${Math.max(1, e.level)}`}>{countryName(e.iso3)}</button></td><td class="n fit">{measure(e)}</td><td class="cut dim">{e.why?.replace(/^.*, s/, 'S')}</td><td class="n fit">{e.open ? 'ongoing' : span(e.t1 - e.t0)}</td><td class="n fit dim">{ago(e.t0, now())}</td>
               </tr>
             )}</For></tbody>
           </table>
-          <Show when={set()}><p class="note" style={{ 'margin-top': '6px' }}>{set()}</p></Show>
+          <p class="note" style={{ 'margin-top': '6px' }}>{set()} A drop that lasts for weeks is often a change in how the networks are run, so it stays an advisory.</p>
         </section>
         <section>
           <h3>Unrest and violence in the news, {num(unrest().length)}</h3>

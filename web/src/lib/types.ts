@@ -67,7 +67,7 @@ export interface Stats { facts: Record<string, { v: number; y: number }>; histor
 export interface Fleet { t: number; call: string[]; from: string[]; lat: number[]; lon: number[]; alt: number[]; spd: number[]; trk: number[]; vs: number[]; age: number[] }
 export type Series = Record<string, [number, number][]>
 
-export interface Line { text: string; cites: string[] }
+export interface Line { text: string; cites: string[]; ai?: boolean }
 export interface Report {
   day: string; at: number; from: number; final: boolean; writer: 'rules' | 'local-ai'; model?: string; seconds: number; level: Level
   summary: Line[]; sections: { id: string; title: string; writer: string; lines: Line[] }[]

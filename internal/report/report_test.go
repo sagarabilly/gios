@@ -1,6 +1,7 @@
 package report
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -16,7 +17,7 @@ var sample = map[string]Fact{
 func TestVerifyRefusesWhatTheFactsDoNotSay(t *testing.T) {
 	good := []string{
 		"A magnitude 6.1 earthquake struck 40 km southwest of Padang, Indonesia, at 04:12 UTC [S2].",
-		"The past day brought 17 earthquakes of magnitude 4.5 or more, against a yearly average of 21 [S1].",
+		"The past day brought 17 earthquakes of magnitude 4.5 or more, against a daily average of 21 over the past year [S1].",
 		"Typhoon KOTO was last reported at 12.0°N 130.5°E [W1].",
 		"Seventeen is not used here, but 17 earthquakes were recorded [S1, S2].",
 	}
@@ -47,11 +48,182 @@ func TestVerifyRefusesWhatTheFactsDoNotSay(t *testing.T) {
 }
 
 func TestSentencesKeepTheirCitations(t *testing.T) {
-	in := "<think>plan [S1].</think>A magnitude 6.1 quake struck at 04:12 UTC [S2]. Winds reached 34.5 knots [W1].\nThe U.S. centre issued nothing [S1]. Seventeen quakes. [S1]"
+	in := "<think>plan [S1].</think>A magnitude 6.1 quake struck at 04:12 UTC [S2]. Winds reached 34.5 knots [W1].\n- The U.S. centre issued nothing [S1]. Seventeen quakes. [S1]\nThe pass is at 10:05 UTC. It poses no danger [A2]."
 	got := sentences(in)
-	want := []string{"A magnitude 6.1 quake struck at 04:12 UTC [S2].", "Winds reached 34.5 knots [W1].", "The U.S. centre issued nothing [S1].", "Seventeen quakes. [S1]"}
+	want := []string{"A magnitude 6.1 quake struck at 04:12 UTC [S2].", "Winds reached 34.5 knots [W1].", "The U.S. centre issued nothing [S1].", "Seventeen quakes. [S1]", "The pass is at 10:05 UTC. It poses no danger [A2]."}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// day is a real day's list of facts.
+var day = func() map[string]Fact {
+	m := map[string]Fact{}
+	for _, f := range [][3]string{
+		{"S1", "seismic", "18 earthquakes of magnitude 4.5 or more in the past 24 hours. The daily average over the past year is 21."},
+		{"S2", "seismic", "The two US tsunami warning centres issued no bulletins in the past 24 hours."},
+		{"S3", "seismic", "14 volcanoes are listed as active or restless. Elevated aviation colour codes: Sheveluch (orange) and Great Sitkin (orange)."},
+		{"S4", "seismic", "Magnitude 6.1 earthquake at 04:12 UTC, 40 km SW of Padang, Indonesia, depth 32 km."},
+		{"W1", "storms", "Tropical Cyclone Zita: winds of 65 knots, last reported at 06:00 UTC, 340 km NW of Papeete, French Polynesia."},
+		{"W2", "storms", "Blizzard Warning, Montana: in force, rated extreme by the issuing service."},
+		{"W3", "storms", "Blizzard Warning, Alaska: in force, rated extreme by the issuing service."},
+		{"W4", "storms", "Heat, Paraguay: warning in force, rated extreme by the issuing service."},
+		{"W5", "storms", "Rain and thunderstorms, Ecuador: warning in force, rated extreme by the issuing service."},
+		{"W7", "storms", "Severe weather warnings are in force in 25 countries, most of them in United States (22), Canada (6), Russia (6) and China (5)."},
+		{"F1", "fire", "9 fire clusters radiated more than 1,000 MW in a single satellite pass within the past 24 hours."},
+		{"F2", "fire", "Fire cluster, Ghana: 3,214 MW, exceptionally intense in one satellite pass."},
+		{"F5", "fire", "42 of the 144 monitored cities are above the unhealthy air threshold (US AQI 150)."},
+		{"F6", "fire", "Faisalabad, Pakistan: modelled US AQI of 477."},
+		{"F7", "fire", "Lahore, Pakistan: modelled US AQI of 404."},
+		{"K1", "space", "The planetary Kp index peaked at 5.7, a G2 geomagnetic storm on the NOAA scale."},
+		{"K2", "space", "Solar wind speed peaked at 685 km/s and is now 631 km/s."},
+		{"N4", "society", "Armed violence reports, Kyiv, Ukraine: 69 outlets."},
+		{"N5", "society", "Armed violence reports, Gaza, Palestine: 61 outlets."},
+		{"N9", "society", "WHO outbreak notice of 18 Dec: \"Ebola disease caused by Bundibugyo virus, Democratic Republic of the Congo\"."},
+		{"A2", "ahead", "The closest asteroid pass in the next three days is 2026 YP at 1.4 lunar distances on 27 Dec 10:05 UTC. It poses no danger."},
+	} {
+		m[f[0]] = Fact{ID: f[0], Topic: f[1], Text: f[2]}
+	}
+	return m
+}()
+
+var faithful = []string{
+	"Eighteen earthquakes of magnitude 4.5 or more occurred in the past 24 hours, while the daily average over the past year is 21 [S1].",
+	"The two US tsunami warning centres issued no bulletins in the past 24 hours [S2].",
+	"Fourteen volcanoes are listed as active or restless, with elevated aviation colour codes for Sheveluch and Great Sitkin [S3].",
+	"A magnitude 6.1 earthquake struck 40 km southwest of Padang, Indonesia, at 04:12 UTC, at a depth of 32 km [S4].",
+	"Tropical Cyclone Zita was last reported at 06:00 UTC with winds of 65 knots, 340 km NW of Papeete, French Polynesia [W1].",
+	"Blizzard Warnings are in effect in Montana and Alaska, both rated extreme [W2, W3].",
+	"Extreme heat warnings are in force in Paraguay, and rain and thunderstorms warnings in Ecuador [W4, W5].",
+	"Severe weather warnings are in force in 25 countries, most of them in the United States (22), Canada (6), Russia (6) and China (5) [W7].",
+	"Nine fire clusters radiated over 1,000 MW in a single satellite pass within the past 24 hours [F1].",
+	"A fire cluster in Ghana radiated 3,214 MW, exceptionally intense in one satellite pass [F1, F2].",
+	"Forty-two of the 144 monitored cities are above the unhealthy air threshold of US AQI 150 [F5].",
+	"Modelled US AQI values stood at 477 in Faisalabad and 404 in Lahore, Pakistan [F6, F7].",
+	"Faisalabad and Lahore recorded modelled US AQI values of 477 and 404 respectively [F6, F7].",
+	"The planetary Kp index peaked at 5.7, indicating a G2 geomagnetic storm on the NOAA scale [K1].",
+	"Solar wind speed peaked at 685 km/s and is now 631 km/s [K2].",
+	"Armed violence was reported in Kyiv, Ukraine, by 69 outlets and in Gaza, Palestine, by 61 outlets [N4, N5].",
+	"The WHO outbreak notice of 18 Dec names Ebola disease caused by Bundibugyo virus in the Democratic Republic of the Congo [N9].",
+	"The closest asteroid pass in the next three days is 2026 YP at 1.4 lunar distances on 27 Dec 10:05 UTC. It poses no danger [A2].",
+}
+
+func TestFaithfulRewritesPass(t *testing.T) {
+	passed := 0
+	for _, s := range faithful {
+		if _, err := verify(s, day); err != nil {
+			t.Logf("refused %q: it %v", s, err)
+			continue
+		}
+		passed++
+	}
+	// Refusing a good sentence only costs style: the fact's own words appear
+	// instead. Too many refusals would make the model pointless, though.
+	if passed < len(faithful)-1 {
+		t.Errorf("%d of %d faithful sentences passed", passed, len(faithful))
+	}
+}
+
+func TestDistortionsAreCaught(t *testing.T) {
+	for s, why := range map[string]string{
+		"Modelled US AQI values stood at 404 in Faisalabad and 477 in Lahore, Pakistan [F6, F7].":                                                    "two cities' figures swapped",
+		"Lahore and Faisalabad recorded modelled US AQI values of 477 and 404 respectively [F6, F7].":                                                "two cities' figures swapped",
+		"Solar wind speed peaked at 631 km/s and is now 685 km/s [K2].":                                                                              "peak and present swapped",
+		"Twenty-one earthquakes of magnitude 4.5 or more occurred in the past 24 hours, while the daily average is 18 [S1].":                         "count and average swapped",
+		"A magnitude 6.1 earthquake struck 32 km southwest of Padang, Indonesia, at a depth of 40 km [S4].":                                          "depth and distance swapped",
+		"The two US tsunami warning centres issued bulletins in the past 24 hours [S2].":                                                             "a denial dropped",
+		"No volcanoes are listed as active or restless [S3].":                                                                                        "a denial added",
+		"Tropical Cyclone Zita struck Papeete, French Polynesia, with winds of 65 knots [W1].":                                                       "a landfall nobody reported",
+		"Heat warnings are in force in Ecuador, and rain and thunderstorms warnings in Paraguay [W4, W5].":                                           "two countries' warnings swapped",
+		"Severe weather warnings are in force in 25 countries, most of them in Canada (22), United States (6), Russia (6) and China (5) [W7].":       "two countries' counts swapped",
+		"Residents of Montana should stay indoors during the Blizzard Warning [W2].":                                                                 "added advice",
+		"Lahore has a modelled US AQI of 404, the worst in the world [F7].":                                                                          "an added ranking",
+		"A fire cluster in Ghana radiated 3,214 MW, destroying villages [F2].":                                                                       "added damage",
+		"Solar wind speed peaked at 685 km/s and is now 631 km/s, so satellites are at risk [K2].":                                                   "an added risk",
+		"Eighteen earthquakes of magnitude 4.5 or more occurred in the past 24 hours, above the daily average of 21 [S1].":                           "a wrong comparison",
+		"Eighteen earthquakes, more than the daily average over the past year of 21, occurred in the past 24 hours [S1].":                            "a wrong comparison",
+		"Armed violence was reported in Kyiv, Ukraine, by 61 outlets and in Gaza, Palestine, by 69 outlets [N4, N5].":                                "two places' counts swapped",
+		"The Ebola outbreak in the Democratic Republic of the Congo was caused by Bundibugyo virus and armed violence [N9].":                         "a cause beyond the name",
+		"The planetary Kp index peaked at 5.7, which triggered a G2 geomagnetic storm [K1].":                                                         "a claimed cause",
+		"Forty-four of the 144 monitored cities are above the unhealthy air threshold [F5].":                                                         "a changed number in words",
+		"The closest asteroid pass in the next three days is 2026 YP at 1.4 lunar distances on 27 Dec 10:05 UTC. It could hit the Pacific [A2].":     "an added threat",
+		"Tropical Cyclone Zita is expected to intensify over the coming days [W1].":                                                                  "an added forecast",
+		"Fourteen volcanoes are erupting, with elevated aviation colour codes for Sheveluch and Great Sitkin [S3].":                                  "a stronger claim",
+		"Nine fire clusters radiated more than 1,000 MW in the past 24 hours. The situation in Ghana is deteriorating after months of drought [F1].": "an uncited claim carried along",
+	} {
+		if l, err := verify(s, day); err == nil {
+			t.Errorf("accepted %s: %q", why, l.Text)
+		}
+	}
+	zita := map[string]Fact{"W1": {ID: "W1", Topic: "storms", Text: "Tropical Cyclone Zita has winds of 65 knots. It was last reported at 18:00 UTC, 14.9°S 148.9°W."}}
+	if _, err := verify("Tropical Cyclone Zita has winds of 65 knots, last reported at 18:00 UTC, 14.9°S 14.9°W [W1].", zita); err == nil {
+		t.Error("accepted a longitude that belongs to the latitude")
+	}
+	// Directions: "above", "below" and "exceed" only where the fact says so.
+	ways := map[string]Fact{
+		"S1": {ID: "S1", Topic: "seismic", Text: "There were 18 earthquakes of magnitude 4.5 or more in the past 24 hours, close to the daily average of 21 over the past year."},
+		"F4": {ID: "F4", Topic: "fire", Text: "42 of the 144 monitored cities are above the unhealthy air threshold (US AQI 150)."},
+		"F6": {ID: "F6", Topic: "fire", Text: "The largest temperature departure is in Irkutsk, 16°C colder than its 30-day average for this hour."},
+	}
+	for text, fine := range map[string]bool{
+		"18 earthquakes of magnitude 4.5 or more occurred in the past 24 hours, exceeding the daily average of 21 [S1].": false,
+		"18 earthquakes of magnitude 4.5 or more occurred in the past 24 hours, below the daily average of 21 [S1].":     false,
+		"Forty-two of the 144 monitored cities exceed the unhealthy air threshold (US AQI 150) [F4].":                    true,
+		"Forty-two of the 144 monitored cities are below the unhealthy air threshold (US AQI 150) [F4].":                 false,
+		"The largest temperature departure is in Irkutsk, 16°C below its 30-day average for this hour [F6].":             true,
+		"The largest temperature departure is in Irkutsk, 16°C above its 30-day average for this hour [F6].":             false,
+	} {
+		if _, err := verify(text, ways); (err == nil) != fine {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+	// Every pair of different figures in every faithful sentence, swapped.
+	tried, missed := 0, 0
+	for _, s := range faithful {
+		body := citeRe.FindStringIndex(s)
+		if _, err := verify(s, day); err != nil {
+			continue
+		}
+		at := regexp.MustCompile(`\d+(?:[.,:]\d+)*`).FindAllStringIndex(s[:body[0]], -1)
+		for i := range at {
+			for j := i + 1; j < len(at); j++ {
+				a, b := s[at[i][0]:at[i][1]], s[at[j][0]:at[j][1]]
+				if a == b {
+					continue
+				}
+				tried++
+				bad := s[:at[i][0]] + b + s[at[i][1]:at[j][0]] + a + s[at[j][1]:]
+				if _, err := verify(bad, day); err == nil {
+					missed++
+					t.Logf("missed %q", bad)
+				}
+			}
+		}
+	}
+	if tried < 25 || missed > 0 {
+		t.Errorf("%d of %d swapped figures slipped through", missed, tried)
+	}
+}
+
+func TestReviewLeavesNoLooseEnds(t *testing.T) {
+	good, bad := review("Tropical Cyclone Zita has reached Tahiti [W1]. It has winds of 65 knots [W1]. Heat warnings are in force in Paraguay [W4].", day)
+	if len(good) != 1 || len(bad) != 2 || !strings.Contains(bad[1].Why, "left out") {
+		t.Errorf("good %+v bad %+v", good, bad)
+	}
+	all := complete(good, []Fact{day["W1"], day["W2"], day["W4"]})
+	if len(all) != 3 || all[0].AI || all[0].Text != day["W1"].Text || !all[2].AI {
+		t.Errorf("facts went missing: %+v", all)
+	}
+}
+
+func TestNumberWords(t *testing.T) {
+	for in, want := range map[string]string{"forty-two cities": "42", "one hundred and forty-four cities": "144", "two thousand five hundred": "2500", "twenty five of them": "25", "eighteen": "18", "a hundred": ""} {
+		if got := tokens(in)[0].num; got != want {
+			t.Errorf("%q read as %q, want %q", in, got, want)
+		}
+	}
+	if l := tokens("sixty and three"); l[0].num != "60" || l[len(l)-1].num != "3" {
+		t.Errorf("two numbers ran together: %+v", l)
 	}
 }
 

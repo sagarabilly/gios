@@ -58,6 +58,7 @@ th { font-weight: 400; color: var(--dim); text-align: left; }
 }
 .deck > * { background: var(--glass); min-width: 0; min-height: 0; }
 .left { grid-area: left; display: flex; flex-direction: column; }
+.bar, .left, .strip, .time, .rail, .scope { user-select: none; }
 .main { grid-area: main; display: flex; flex-direction: column; }
 .right { grid-area: right; display: flex; flex-direction: column; container: right / inline-size; }
 .rail { grid-area: rail; display: flex; flex-direction: column; }
