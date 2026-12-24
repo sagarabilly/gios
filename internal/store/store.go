@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
 	"gios/internal/model"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	lib "modernc.org/sqlite/lib"
 )
 
 const schema = `
@@ -48,7 +50,8 @@ type Store struct{ db *sql.DB }
 
 // Open creates or opens the database at path.
 func Open(path string) (*Store, error) {
-	dsn := "file:" + strings.ReplaceAll(path, "\\", "/") +
+	// The path is part of an address, where some characters have a meaning.
+	dsn := "file:" + strings.NewReplacer("\\", "/", "%", "%25", "#", "%23", "?", "%3f").Replace(path) +
 		"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(8000)&_pragma=temp_store(MEMORY)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -63,6 +66,27 @@ func Open(path string) (*Store, error) {
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+// Damaged tells a broken file from one that is only locked or out of reach.
+func Damaged(err error) bool {
+	e := (*sqlite.Error)(nil)
+	return errors.As(err, &e) && (e.Code()&0xff == lib.SQLITE_CORRUPT || e.Code()&0xff == lib.SQLITE_NOTADB)
+}
+
+// SetAside renames a damaged record, so that a new one can begin. The files
+// are kept, because the past reports in them cannot be downloaded again.
+func SetAside(path string, now time.Time) (string, error) {
+	to := path + ".damaged-" + now.Format("20060102-150405")
+	if err := os.Rename(path, to); err != nil {
+		return "", err
+	}
+	for _, tail := range []string{"-wal", "-shm"} {
+		if err := os.Rename(path+tail, to+tail); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	}
+	return to, nil
+}
 
 func (s *Store) tx(fn func(*sql.Tx) error) error {
 	tx, err := s.db.Begin()

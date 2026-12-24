@@ -74,6 +74,7 @@ func (l *local) start(ctx context.Context) (string, error) {
 	if err := cmd.Start(); err != nil {
 		return "", err
 	}
+	tie(cmd.Process)
 	l.mu.Lock()
 	l.cmd = cmd
 	l.mu.Unlock()

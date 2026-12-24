@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"math"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -18,6 +19,30 @@ func open(t *testing.T) *Store {
 	}
 	t.Cleanup(func() { s.Close() })
 	return s
+}
+
+// TestAwkwardFolders: some characters that a folder name may hold mean
+// something else in the address of a database, which would put it elsewhere.
+func TestAwkwardFolders(t *testing.T) {
+	top := t.TempDir()
+	dir := filepath.Join(top, "C# 100% é 日本 %41")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(filepath.Join(dir, "gios.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutEvents([]*model.Event{{ID: "a", Kind: model.Fire, T0: 1, T1: 2}}); err != nil {
+		t.Error(err)
+	}
+	s.Close()
+	if st, err := os.Stat(filepath.Join(dir, "gios.db")); err != nil || st.Size() == 0 {
+		t.Errorf("the database is not where it belongs: %v", err)
+	}
+	if l, _ := os.ReadDir(top); len(l) != 1 {
+		t.Errorf("stray files next to the folder: %v", l)
+	}
 }
 
 func TestEventsRoundTrip(t *testing.T) {

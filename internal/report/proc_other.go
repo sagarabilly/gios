@@ -2,6 +2,11 @@
 
 package report
 
-import "os/exec"
+import (
+	"os"
+	"os/exec"
+)
 
 func background(*exec.Cmd) {}
+
+func tie(*os.Process) {}

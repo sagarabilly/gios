@@ -46,9 +46,11 @@ func main() {
 	}
 }
 
-func run(port int, data, models string, serve bool) error {
+const unwritable = "GIOS cannot write to its data folder %s. Move the program to a folder of your own, such as Documents. (%w)"
+
+func run(port int, data, models string, serve bool) (failed error) {
 	if err := os.MkdirAll(data, 0o755); err != nil {
-		return fmt.Errorf("GIOS cannot write to its data folder %s. Move the program to a folder of your own, such as Documents. (%w)", data, err)
+		return fmt.Errorf(unwritable, data, err)
 	}
 	ln, url, err := listen(port)
 	if err != nil {
@@ -63,8 +65,14 @@ func run(port int, data, models string, serve bool) error {
 		_ = os.Rename(logFile, logFile+".old")
 	}
 	if f, err := os.OpenFile(logFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
-		defer f.Close()
 		log.SetOutput(io.MultiWriter(f, quiet{os.Stderr}))
+		defer func() {
+			if failed != nil {
+				log.Print(failed)
+			}
+			log.SetOutput(io.Discard) // main has the last word on the screen
+			f.Close()
+		}()
 	}
 	log.SetFlags(log.LstdFlags)
 
@@ -72,21 +80,18 @@ func run(port int, data, models string, serve bool) error {
 	if err != nil {
 		return err
 	}
-	st, err := store.Open(filepath.Join(data, "gios.db"))
-	if err != nil {
-		return err
-	}
-	defer st.Close()
 	key := os.Getenv("NASA_API_KEY")
 	if key == "" {
 		key = "DEMO_KEY"
 	}
-	env := &sources.Env{HTTP: egress.New(), Geo: g, Store: st, Now: time.Now, NASA: key}
-	h := hub.New(env, log.Printf)
-	h.RestoreBudget()
-	if err := h.Load(context.Background()); err != nil {
+	env := &sources.Env{HTTP: egress.New(), Geo: g, Now: time.Now, NASA: key}
+	h, err := remember(env, filepath.Join(data, "gios.db"))
+	if errors.Is(err, errDamaged) {
 		return err
+	} else if err != nil {
+		return fmt.Errorf(unwritable, data, err)
 	}
+	defer env.Store.Close()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -129,6 +134,39 @@ func run(port int, data, models string, serve bool) error {
 	}
 	log.Print("stopped")
 	return nil
+}
+
+var errDamaged = errors.New("the database is damaged")
+
+// remember opens the record of past events. A damaged one is set aside and a
+// new one begins, since nearly all of it can be downloaded again.
+func remember(env *sources.Env, path string) (*hub.Hub, error) {
+	h, err := load(env, path)
+	if !store.Damaged(err) {
+		return h, err
+	}
+	log.Printf("the record is damaged: %v", err)
+	old, err := store.SetAside(path, time.Now())
+	if err != nil {
+		return nil, fmt.Errorf("%w and could not be set aside. Rename or delete %s and start GIOS again. (%v)", errDamaged, path, err)
+	}
+	log.Printf("it was set aside as %s and a new one begins", old)
+	return load(env, path)
+}
+
+func load(env *sources.Env, path string) (*hub.Hub, error) {
+	st, err := store.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	env.Store = st
+	h := hub.New(env, log.Printf)
+	h.RestoreBudget()
+	if err := h.Load(context.Background()); err != nil {
+		st.Close()
+		return nil, err
+	}
+	return h, nil
 }
 
 // quiet swallows write errors: a program started by double-click has no

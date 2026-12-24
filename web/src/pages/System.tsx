@@ -9,7 +9,7 @@ const STATE: Record<Feed['state'], [string, string]> = {
   ok: ['Working', 'good'], running: ['Fetching', 'good'], waiting: ['Waiting', 'dim'], idle: ['Asleep', 'dim'], done: ['Complete', 'dim'], resting: ['Paused', 'l2'], failing: ['Failing', 'l2'],
 }
 const CLASS: Record<string, string> = { official: 'Government or UN', academic: 'University or institute', open: 'Open data project', media: 'Newsroom' }
-type Source = { feeds: Feed[]; hosts: HostUse[]; since: Record<string, number> }
+type Source = { feeds: Feed[]; hosts: HostUse[]; since: Record<string, number>; aside: string[] }
 const RECORDS: [string, string][] = [['usgs', 'Earthquakes, M 4.5+'], ['gdacs', 'Disaster alerts'], ['eonet', 'Natural events'], ['kp', 'Geomagnetic storms'], ['bolide', 'Fireballs'], ['who', 'Outbreak notices'], ['ioda', 'Internet disruptions'], ['aqi', 'City air quality'], ['gdelt', 'Unrest reports'], ['flare', 'Solar flares'], ['firms', 'Satellite fires'], ['nws', 'US warnings'], ['wmo', 'World warnings'], ['tsu', 'Tsunami bulletins']]
 
 /** Where every number comes from, how fresh it is and what it may be used for. */
@@ -32,6 +32,7 @@ export function System() {
           <div><span>Downloaded today</span><b>{num(sum('bytes') / 1e6)} MB</b></div>
         </div>
         <Show when={link() === 'lost'}><p class="l2">The connection to the local server is lost. Trying again.</p></Show>
+        <Show when={src.latest?.aside.length}><p class="note">A damaged database was found when GIOS started, so a new one was begun. The old one is still in the data folder as {src.latest!.aside.join(', ')}. Delete it if you do not need its past reports.</p></Show>
         <Show when={view() === 'feeds'}>
           <FeedTable list={live()} title="Live feeds" />
           <FeedTable list={past()} title="History, downloaded once" />

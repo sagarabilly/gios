@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -321,7 +322,17 @@ func (s *Server) city(life time.Duration, fetch func(context.Context, *sources.E
 }
 
 func (s *Server) sources(w http.ResponseWriter, _ *http.Request) {
-	s.json(w, map[string]any{"feeds": s.Hub.Health(), "hosts": s.Env.HTTP.Usage(), "since": s.Hub.Since()})
+	out := map[string]any{"feeds": s.Hub.Health(), "hosts": s.Env.HTTP.Usage(), "since": s.Hub.Since()}
+	// A damaged database that was set aside at the start took its history along.
+	aside := []string{}
+	old, _ := filepath.Glob(filepath.Join(filepath.Dir(s.Cache), "gios.db.damaged-*"))
+	for _, f := range old {
+		if !strings.HasSuffix(f, "-wal") && !strings.HasSuffix(f, "-shm") {
+			aside = append(aside, filepath.Base(f))
+		}
+	}
+	out["aside"] = aside
+	s.json(w, out)
 }
 
 // ---------------------------------------------------------------- reports
