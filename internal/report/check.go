@@ -54,7 +54,7 @@ var licence = map[string][]string{
 var seismic = set(`struck hit shook near off`)
 
 // Comparisons have to keep a neighbouring word from the fact as well.
-var guarded = set(`more less above below over under`)
+var guarded = set(`more less above below over under exceed exceeds exceeded exceeding`)
 
 var denials = set(`no not never none cannot without neither nor`)
 
@@ -328,7 +328,7 @@ func comparisons(said, facts []token) error {
 		}
 		ok := false
 		for j, f := range facts {
-			if f.word == t.word && (next(facts, j+1) == next(said, i+1) || next(facts, j-1) == next(said, i-1)) {
+			if (f.word == t.word || slices.Contains(licence[t.word], f.word)) && (next(facts, j+1) == next(said, i+1) || next(facts, j-1) == next(said, i-1)) {
 				ok = true
 			}
 		}
