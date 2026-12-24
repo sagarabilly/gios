@@ -60,11 +60,16 @@ func TestRedirectsStayOnTheAllowlist(t *testing.T) {
 type fakeNet struct {
 	calls int
 	seen  http.Header
+	code  int
+	after string
 }
 
 func (f *fakeNet) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.calls++
 	f.seen = r.Header
+	if f.code != 0 {
+		return &http.Response{StatusCode: f.code, Body: http.NoBody, Header: http.Header{"Retry-After": {f.after}}, Request: r}, nil
+	}
 	return &http.Response{StatusCode: 200, Body: http.NoBody, Header: http.Header{"Etag": {`"v1"`}}, Request: r}, nil
 }
 
@@ -84,6 +89,53 @@ func TestBudgetStopsSpending(t *testing.T) {
 	}
 	if f.calls != 1 {
 		t.Errorf("%d requests left the machine", f.calls)
+	}
+}
+
+// TestPausesAreHonoured: when a service says "not before", nothing is sent
+// before, whichever feed asks and however often GIOS is restarted.
+func TestPausesAreHonoured(t *testing.T) {
+	clock := time.Date(2026, 12, 24, 23, 0, 0, 0, time.UTC)
+	start := func(f *fakeNet) *Client {
+		c := New()
+		c.HTTP.Transport, c.now = f, func() time.Time { return clock }
+		return c
+	}
+	f := &fakeNet{code: 429, after: "7200"}
+	c := start(f)
+	get := func(path string) error {
+		_, err := c.Get(context.Background(), Req{URL: "https://gibs.earthdata.nasa.gov/" + path})
+		return err
+	}
+	var p *Pause
+	if err := get("a"); !errors.As(err, &p) || !p.Until.Equal(clock.Add(2*time.Hour)) {
+		t.Fatalf("got %v", err)
+	}
+	if err := get("b"); !errors.As(err, &p) || f.calls != 1 {
+		t.Errorf("asked again during the pause: %d calls, %v", f.calls, err)
+	}
+	saved := map[string]Usage{}
+	for _, u := range c.Usage() {
+		saved[u.Host] = u
+	}
+	clock = clock.Add(90 * time.Minute) // past midnight, before the pause ends
+	c = start(f)
+	c.Restore("2026-12-24", saved)
+	if err := get("a"); !errors.As(err, &p) || f.calls != 1 {
+		t.Errorf("a restart cut the pause short: %d calls, %v", f.calls, err)
+	}
+	clock = clock.Add(31 * time.Minute)
+	f.code = 0
+	if err := get("a"); err != nil || f.calls != 2 {
+		t.Errorf("after the pause: %d calls, %v", f.calls, err)
+	}
+	for after, want := range map[string]time.Duration{
+		"": 5 * time.Minute, "0": 30 * time.Second, "600": 10 * time.Minute, "99999999": 24 * time.Hour, "-5": 30 * time.Second, "soon": 5 * time.Minute,
+		clock.Add(time.Hour).Format(http.TimeFormat): time.Hour, clock.Add(-time.Hour).Format(http.TimeFormat): 30 * time.Second,
+	} {
+		if got := pauseFor(after, clock); got != want {
+			t.Errorf("Retry-After %q: %v, want %v", after, got, want)
+		}
 	}
 }
 

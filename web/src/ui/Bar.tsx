@@ -7,7 +7,7 @@ import { acknowledge, alerts, boot, city, feeds, inScope, isAcked, kinds, link, 
 export function Bar(p: { test: boolean; onSearch: () => void }) {
   const lights = createMemo(() => (boot()?.kinds ?? []).filter((k) => k.kind !== 'news'))
   const place = () => city() ?? theatreInfo()?.cities[0]
-  const failing = createMemo(() => feeds.filter((f) => f.state === 'failing').length)
+  const failing = createMemo(() => feeds.filter((f) => f.state === 'failing' || f.state === 'resting').length)
   return (
     <header class="bar" classList={{ test: p.test }}>
       <div class="mark">

@@ -5,7 +5,7 @@ import { beat, events, feeds, get, link, now, rev } from '../state'
 import { Choice, Out } from '../ui/bits'
 
 const STATE: Record<Feed['state'], [string, string]> = {
-  ok: ['Working', 'good'], running: ['Fetching', 'good'], waiting: ['Waiting', 'dim'], idle: ['Asleep', 'dim'], done: ['Complete', 'dim'], resting: ['Daily limit', 'l1'], failing: ['Failing', 'l2'],
+  ok: ['Working', 'good'], running: ['Fetching', 'good'], waiting: ['Waiting', 'dim'], idle: ['Asleep', 'dim'], done: ['Complete', 'dim'], resting: ['Paused', 'l2'], failing: ['Failing', 'l2'],
 }
 const CLASS: Record<string, string> = { official: 'Government or UN', academic: 'University or institute', open: 'Open data project', media: 'Newsroom' }
 type Source = { feeds: Feed[]; hosts: HostUse[]; since: Record<string, number> }

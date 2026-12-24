@@ -3,7 +3,8 @@
 // Every request must be HTTPS to a host on the allowlist below. Redirects are
 // held to the same list, resolved addresses must be public, responses are size
 // capped, and each host has a pace and a daily budget so that free services
-// stay free and unabused. Nothing about the user is ever sent.
+// stay free and unabused. A host that asks for a pause gets one, also across
+// restarts. Nothing about the user is ever sent.
 package egress
 
 import (
@@ -16,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -53,7 +55,7 @@ var Allow = map[string]Rule{
 	"pae-paha.pacioos.hawaii.edu":      {2 * time.Second, 0, 24, "PacIOOS, University of Hawaii", "NOAA GFS model grid"},
 	"services.swpc.noaa.gov":           {200 * time.Millisecond, 0, 16, "NOAA Space Weather Prediction Center", "space weather"},
 	"kp.gfz.de":                        {2 * time.Second, 0, 8, "GFZ Potsdam", "geomagnetic index history"},
-	"api.nasa.gov":                     {2 * time.Second, 40, 16, "NASA", "solar event analysis (DONKI)"},
+	"api.nasa.gov":                     {2 * time.Second, 10, 16, "NASA", "solar event analysis (DONKI)"},
 	"ssd-api.jpl.nasa.gov":             {time.Second, 0, 8, "NASA Jet Propulsion Laboratory", "asteroids and fireballs"},
 	"celestrak.org":                    {3 * time.Second, 60, 16, "CelesTrak", "satellite orbits"},
 	"opensky-network.org":              {5 * time.Second, 400, 24, "OpenSky Network", "global air traffic"},
@@ -92,6 +94,27 @@ var (
 	ErrPrivate = errors.New("address is not public")
 )
 
+// Pause is a service's own request to be left alone for a while.
+type Pause struct {
+	Host  string
+	Until time.Time
+}
+
+func (p *Pause) Error() string {
+	return fmt.Sprintf("%s has asked GIOS to pause until %s", p.Host, p.Until.UTC().Format("2 Jan 15:04 UTC"))
+}
+
+// pauseFor reads how long a refusal asks a client to wait.
+func pauseFor(after string, now time.Time) time.Duration {
+	wait := 5 * time.Minute
+	if s, err := strconv.Atoi(after); err == nil {
+		wait = time.Duration(min(s, 86400)) * time.Second
+	} else if t, err := http.ParseTime(after); err == nil {
+		wait = t.Sub(now)
+	}
+	return max(30*time.Second, min(wait, 24*time.Hour))
+}
+
 // Check applies the allowlist to a URL.
 func Check(u *url.URL) error {
 	if u.Scheme != "https" && u.Scheme != "wss" {
@@ -129,6 +152,7 @@ type Usage struct {
 	Errors   int    `json:"errors"`
 	LastCode int    `json:"lastCode"`
 	LastAt   int64  `json:"lastAt"`
+	Quiet    int64  `json:"quiet,omitempty"` // the host wants no requests before this moment
 }
 
 type hostState struct {
@@ -222,6 +246,10 @@ func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
 	h := c.host(u.Hostname())
 
 	c.mu.Lock()
+	if h.usage.Quiet > c.now().Unix() {
+		defer c.mu.Unlock()
+		return nil, &Pause{u.Hostname(), time.Unix(h.usage.Quiet, 0)}
+	}
 	if rule.Daily > 0 && h.usage.Cost+cost > rule.Daily {
 		c.mu.Unlock()
 		return nil, fmt.Errorf("%w for %s", ErrBudget, u.Hostname())
@@ -287,6 +315,12 @@ func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
 		return nil, err
 	case int64(len(body)) > limit:
 		return nil, fmt.Errorf("%s sent more than %d MB", u.Hostname(), rule.MaxMB)
+	case res.StatusCode == http.StatusTooManyRequests, res.StatusCode == http.StatusServiceUnavailable && res.Header.Get("Retry-After") != "":
+		until := c.now().Add(pauseFor(res.Header.Get("Retry-After"), c.now()))
+		c.mu.Lock()
+		h.usage.Quiet = max(h.usage.Quiet, until.Unix())
+		c.mu.Unlock()
+		return &Resp{Status: res.StatusCode, Body: body}, &Pause{u.Hostname(), until}
 	case res.StatusCode >= 400:
 		return &Resp{Status: res.StatusCode, Body: body}, fmt.Errorf("%s answered HTTP %d", u.Hostname(), res.StatusCode)
 	}
@@ -331,21 +365,22 @@ func (c *Client) Usage() []Usage {
 	return out
 }
 
-// Restore carries today's spending across a restart, so that relaunching the
-// app never doubles the load on a free service.
+// Restore carries a day's spending and any pause across a restart, so that
+// relaunching the app never doubles the load on a free service.
 func (c *Client) Restore(day string, spent map[string]Usage) {
-	if day != c.now().UTC().Format(time.DateOnly) {
-		return
-	}
+	today := day == c.now().UTC().Format(time.DateOnly)
 	for name, u := range spent {
 		if _, ok := Allow[name]; !ok {
 			continue
 		}
 		h := c.host(name)
 		c.mu.Lock()
-		h.usage.Requests += u.Requests
-		h.usage.Cost += u.Cost
-		h.usage.Bytes += u.Bytes
+		h.usage.Quiet = max(h.usage.Quiet, u.Quiet)
+		if today {
+			h.usage.Requests += u.Requests
+			h.usage.Cost += u.Cost
+			h.usage.Bytes += u.Bytes
+		}
 		c.mu.Unlock()
 	}
 }

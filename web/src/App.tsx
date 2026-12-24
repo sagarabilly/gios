@@ -85,7 +85,7 @@ function Rail() {
     alerts: String(alerts().filter((e) => e.level >= 2).length || ''),
     links: String(analysis()?.relations.filter((r) => r.grade === 'consistent' || r.grade === 'stated').length || ''),
     report: desk()?.busy ? '…' : '',
-    system: String(feeds.filter((f) => f.state === 'failing').length || ''),
+    system: String(feeds.filter((f) => f.state === 'failing' || f.state === 'resting').length || ''),
   }))
   return (
     <nav class="rail" aria-label="Pages">

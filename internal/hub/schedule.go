@@ -201,10 +201,10 @@ func (h *Hub) loop(ctx context.Context, s *sources.Source, lane chan struct{}) {
 		wait := time.Duration(float64(s.Every) * (0.97 + 0.06*rand.Float64()))
 		if fails > 0 {
 			wait = min(max(s.Every, time.Hour), time.Minute<<min(fails, 10))
-		} else if s.Once {
-			wait = 0
 		} else if retry > 0 {
 			wait = retry
+		} else if s.Once {
+			wait = 0
 		}
 		next = time.Now().Add(wait)
 	}
@@ -232,6 +232,11 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int, retry ti
 		return 0, 0
 	}
 	took := time.Since(began).Milliseconds()
+	if p := (*egress.Pause)(nil); errors.As(err, &p) {
+		h.note(s.ID, func(x *Health) { x.State, x.Err, x.Took = "resting", clip(err.Error()), took })
+		h.log("%s: %v", s.ID, err)
+		return 0, time.Until(p.Until) + time.Duration(5+rand.IntN(60))*time.Second
+	}
 	if err != nil {
 		state := "failing"
 		if errors.Is(err, egress.ErrBudget) {
@@ -321,19 +326,22 @@ func (h *Hub) persist() {
 	h.save("health", health)
 	h.save("runs", runs)
 	h.save("since", since)
+	now := h.now()
 	spent := map[string]egress.Usage{}
 	for _, u := range h.env.HTTP.Usage() {
-		if u.Requests > 0 {
+		if u.Requests > 0 || u.Quiet > now {
 			spent[u.Host] = u
 		}
 	}
 	h.save("egress:"+strings.Split(h.env.Now().UTC().Format(time.RFC3339), "T")[0], spent)
 }
 
-// RestoreBudget reloads today's spending.
+// RestoreBudget reloads today's spending, and pauses that began yesterday.
 func (h *Hub) RestoreBudget() {
-	today := h.env.Now().UTC().Format(time.DateOnly)
-	spent := map[string]egress.Usage{}
-	h.restore("egress:"+today, &spent)
-	h.env.HTTP.Restore(today, spent)
+	for _, back := range []int{1, 0} {
+		day := h.env.Now().UTC().AddDate(0, 0, -back).Format(time.DateOnly)
+		spent := map[string]egress.Usage{}
+		h.restore("egress:"+day, &spent)
+		h.env.HTTP.Restore(day, spent)
+	}
 }

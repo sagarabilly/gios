@@ -642,13 +642,13 @@ func (p *pack) ahead() {
 func (p *pack) gaps() {
 	var down []string
 	for _, f := range p.h.Health() {
-		if f.State == "failing" && f.Every > 0 && (f.Last == 0 || p.now-f.Last > 4*f.Every) {
+		if (f.State == "failing" || f.State == "resting") && f.Every > 0 && (f.Last == 0 || p.now-f.Last > 4*f.Every) {
 			down = append(down, f.Name)
 		}
 	}
 	sort.Strings(down)
 	if len(down) > 0 {
-		p.add("gaps", model.Advisory, false, "", []string{"GIOS"}, "%s not answering: %s.", count(len(down), "feed is", "feeds are"), join(down[:min(6, len(down))]))
+		p.add("gaps", model.Advisory, false, "", []string{"GIOS"}, "%s no fresh data: %s.", count(len(down), "feed has", "feeds have"), join(down[:min(6, len(down))]))
 	} else {
 		p.add("gaps", model.Info, false, "", []string{"GIOS"}, "Every feed has answered on schedule.")
 	}

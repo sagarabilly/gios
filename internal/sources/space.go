@@ -487,7 +487,9 @@ func fetchDONKI(ctx context.Context, env *Env) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if b, err := get("CME", 7); err == nil {
+	if b, err := get("CME", 7); err != nil {
+		res.Retry = time.Hour
+	} else {
 		var rows []struct {
 			T        string `json:"startTime"`
 			Source   string `json:"sourceLocation"`
