@@ -1,0 +1,351 @@
+// Package egress is the only way GIOS reaches the internet.
+//
+// Every request must be HTTPS to a host on the allowlist below. Redirects are
+// held to the same list, resolved addresses must be public, responses are size
+// capped, and each host has a pace and a daily budget so that free services
+// stay free and unabused. Nothing about the user is ever sent.
+package egress
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"sort"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// Agent is deliberately generic: it identifies software, not a person.
+const Agent = "open-data-client/1.0"
+
+// Rule is what one host is allowed to be used for.
+type Rule struct {
+	Gap   time.Duration // minimum spacing between requests
+	Daily int           // cost units per UTC day; 0 means uncapped
+	MaxMB int64
+	Org   string
+	For   string
+}
+
+// Allow is the complete list of hosts GIOS will ever contact.
+var Allow = map[string]Rule{
+	"earthquake.usgs.gov":              {time.Second, 0, 24, "US Geological Survey", "earthquakes"},
+	"volcanoes.usgs.gov":               {time.Second, 0, 4, "US Geological Survey", "volcano alerts"},
+	"www.seismicportal.eu":             {time.Second, 0, 8, "EMSC", "earthquakes"},
+	"data.bmkg.go.id":                  {time.Second, 0, 2, "BMKG Indonesia", "earthquakes"},
+	"www.bmkg.go.id":                   {time.Second, 0, 4, "BMKG Indonesia", "weather warnings"},
+	"www.jma.go.jp":                    {time.Second, 0, 4, "Japan Meteorological Agency", "earthquakes"},
+	"www.tsunami.gov":                  {time.Second, 0, 2, "NOAA tsunami warning centres", "tsunami bulletins"},
+	"eonet.gsfc.nasa.gov":              {2 * time.Second, 0, 32, "NASA", "natural events"},
+	"www.gdacs.org":                    {time.Second, 0, 8, "GDACS (UN / European Commission)", "disaster alerts"},
+	"volcano.si.edu":                   {2 * time.Second, 0, 4, "Smithsonian Institution", "volcanic activity"},
+	"www.nhc.noaa.gov":                 {time.Second, 0, 4, "NOAA National Hurricane Center", "tropical cyclones"},
+	"api.weather.gov":                  {time.Second, 0, 16, "US National Weather Service", "weather warnings"},
+	"severeweather.wmo.int":            {2 * time.Second, 0, 24, "World Meteorological Organization", "weather warnings"},
+	"api.open-meteo.com":               {250 * time.Millisecond, 6000, 16, "Open-Meteo", "city weather"},
+	"air-quality-api.open-meteo.com":   {250 * time.Millisecond, 2800, 16, "Open-Meteo / Copernicus CAMS", "city air quality"},
+	"pae-paha.pacioos.hawaii.edu":      {2 * time.Second, 0, 24, "PacIOOS, University of Hawaii", "NOAA GFS model grid"},
+	"services.swpc.noaa.gov":           {200 * time.Millisecond, 0, 16, "NOAA Space Weather Prediction Center", "space weather"},
+	"kp.gfz.de":                        {2 * time.Second, 0, 8, "GFZ Potsdam", "geomagnetic index history"},
+	"api.nasa.gov":                     {2 * time.Second, 40, 16, "NASA", "solar event analysis (DONKI)"},
+	"ssd-api.jpl.nasa.gov":             {time.Second, 0, 8, "NASA Jet Propulsion Laboratory", "asteroids and fireballs"},
+	"celestrak.org":                    {3 * time.Second, 60, 16, "CelesTrak", "satellite orbits"},
+	"opensky-network.org":              {5 * time.Second, 400, 24, "OpenSky Network", "global air traffic"},
+	"api.adsb.lol":                     {2 * time.Second, 0, 8, "ADSB.lol (open data)", "local air traffic"},
+	"data.gdeltproject.org":            {100 * time.Millisecond, 0, 8, "The GDELT Project", "coded news events"},
+	"www.who.int":                      {2 * time.Second, 0, 8, "World Health Organization", "disease outbreaks"},
+	"api.ioda.inetintel.cc.gatech.edu": {time.Second, 0, 16, "IODA, Georgia Tech", "internet outages"},
+	"api.worldbank.org":                {500 * time.Millisecond, 0, 16, "World Bank", "population and economy"},
+	"api.frankfurter.dev":              {time.Second, 0, 2, "Frankfurter / central banks", "exchange rates"},
+	"firms.modaps.eosdis.nasa.gov":     {2 * time.Second, 0, 160, "NASA FIRMS", "active fires"},
+	"gibs.earthdata.nasa.gov":          {0, 0, 16, "NASA GIBS", "satellite imagery"},
+	"nowcoast.noaa.gov":                {2 * time.Second, 0, 16, "NOAA nowCOAST", "global cloud mosaic"},
+	"sdo.gsfc.nasa.gov":                {2 * time.Second, 0, 4, "NASA Solar Dynamics Observatory", "solar imagery"},
+	"tiles.openfreemap.org":            {0, 0, 8, "OpenFreeMap / OpenStreetMap", "city street maps"},
+	"feeds.bbci.co.uk":                 {time.Second, 0, 4, "BBC", "headlines"},
+	"www.aljazeera.com":                {time.Second, 0, 4, "Al Jazeera", "headlines"},
+	"www.theguardian.com":              {time.Second, 0, 4, "The Guardian", "headlines"},
+	"rss.dw.com":                       {time.Second, 0, 4, "Deutsche Welle", "headlines"},
+	"www.france24.com":                 {time.Second, 0, 4, "France 24", "headlines"},
+	"feeds.npr.org":                    {time.Second, 0, 4, "NPR", "headlines"},
+	"en.antaranews.com":                {time.Second, 0, 4, "Antara (Indonesia)", "headlines"},
+	"www.japantimes.co.jp":             {time.Second, 0, 4, "The Japan Times", "headlines"},
+	"www.channelnewsasia.com":          {time.Second, 0, 4, "CNA (Singapore)", "headlines"},
+	"news.un.org":                      {time.Second, 0, 4, "UN News", "headlines"},
+	"www.abc.net.au":                   {time.Second, 0, 4, "ABC Australia", "headlines"},
+	"www.premiumtimesng.com":           {time.Second, 0, 4, "Premium Times (Nigeria)", "headlines"},
+	"www.thehindu.com":                 {time.Second, 0, 4, "The Hindu (India)", "headlines"},
+	"www.dawn.com":                     {time.Second, 0, 4, "Dawn (Pakistan)", "headlines"},
+	"agenciabrasil.ebc.com.br":         {time.Second, 0, 4, "Agencia Brasil", "headlines"},
+	"www.thedailystar.net":             {time.Second, 0, 4, "The Daily Star (Bangladesh)", "headlines"},
+}
+
+var (
+	ErrBlocked = errors.New("host is not on the allowlist")
+	ErrBudget  = errors.New("daily request budget reached")
+	ErrPrivate = errors.New("address is not public")
+)
+
+// Check applies the allowlist to a URL.
+func Check(u *url.URL) error {
+	if u.Scheme != "https" && u.Scheme != "wss" {
+		return fmt.Errorf("%w: %s is not encrypted", ErrBlocked, u.Scheme)
+	}
+	if _, ok := Allow[u.Hostname()]; !ok || (u.Port() != "" && u.Port() != "443") || u.User != nil {
+		return fmt.Errorf("%w: %s", ErrBlocked, u.Host)
+	}
+	return nil
+}
+
+// publicOnly refuses connections to private, loopback and link-local
+// addresses, so a poisoned DNS answer cannot aim GIOS at the home network.
+func publicOnly(_, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+		return fmt.Errorf("%w: %s", ErrPrivate, host)
+	}
+	return nil
+}
+
+// Usage is today's traffic to one host.
+type Usage struct {
+	Host     string `json:"host"`
+	Org      string `json:"org"`
+	For      string `json:"for"`
+	Requests int    `json:"requests"`
+	Cost     int    `json:"cost"`
+	Daily    int    `json:"daily"`
+	Bytes    int64  `json:"bytes"`
+	Errors   int    `json:"errors"`
+	LastCode int    `json:"lastCode"`
+	LastAt   int64  `json:"lastAt"`
+}
+
+type hostState struct {
+	gate  sync.Mutex // serialises pacing
+	next  time.Time
+	usage Usage
+	day   string
+}
+
+// Client performs allowlisted requests.
+type Client struct {
+	HTTP  *http.Client
+	mu    sync.Mutex
+	hosts map[string]*hostState
+	tags  map[string]string // URL -> ETag or Last-Modified
+	slots chan struct{}
+	now   func() time.Time
+}
+
+// New builds a client that allows a dozen requests in flight at once.
+func New() *Client {
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	// Behind a corporate proxy the proxy itself has a private address, and it
+	// becomes the party that resolves names, so the address check moves there.
+	if os.Getenv("HTTPS_PROXY") == "" && os.Getenv("https_proxy") == "" {
+		dialer.Control = publicOnly
+	}
+	return &Client{
+		HTTP: &http.Client{
+			Transport: &http.Transport{
+				Proxy: http.ProxyFromEnvironment, DialContext: dialer.DialContext, ForceAttemptHTTP2: true,
+				MaxIdleConns: 64, MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second,
+				TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 40 * time.Second,
+			},
+			CheckRedirect: func(r *http.Request, via []*http.Request) error {
+				if len(via) > 4 {
+					return errors.New("too many redirects")
+				}
+				return Check(r.URL)
+			},
+		},
+		hosts: map[string]*hostState{}, tags: map[string]string{}, slots: make(chan struct{}, 12), now: time.Now,
+	}
+}
+
+func (c *Client) host(name string) *hostState {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	h := c.hosts[name]
+	if h == nil {
+		r := Allow[name]
+		h = &hostState{usage: Usage{Host: name, Org: r.Org, For: r.For, Daily: r.Daily}}
+		c.hosts[name] = h
+	}
+	if day := c.now().UTC().Format(time.DateOnly); h.day != day {
+		h.day = day
+		h.usage.Requests, h.usage.Cost, h.usage.Bytes, h.usage.Errors = 0, 0, 0, 0
+	}
+	return h
+}
+
+// Req is one request. Cost is how many units of the host's daily budget it
+// spends; Open-Meteo, for instance, counts every location in a batch.
+type Req struct {
+	URL     string
+	Cost    int
+	Fresh   bool // skip the conditional-request shortcut
+	Timeout time.Duration
+}
+
+// Resp is a completed response. NotModified means the caller already has the
+// current data.
+type Resp struct {
+	Status      int
+	Body        []byte
+	Type        string
+	NotModified bool
+}
+
+// Get fetches a URL, waiting its turn for the host.
+func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
+	u, err := url.Parse(q.URL)
+	if err != nil {
+		return nil, err
+	}
+	if err := Check(u); err != nil {
+		return nil, err
+	}
+	rule := Allow[u.Hostname()]
+	cost := max(1, q.Cost)
+	h := c.host(u.Hostname())
+
+	c.mu.Lock()
+	if rule.Daily > 0 && h.usage.Cost+cost > rule.Daily {
+		c.mu.Unlock()
+		return nil, fmt.Errorf("%w for %s", ErrBudget, u.Hostname())
+	}
+	h.usage.Cost += cost
+	h.usage.Requests++
+	c.mu.Unlock()
+
+	if rule.Gap > 0 {
+		h.gate.Lock()
+		wait := time.Until(h.next)
+		h.next = time.Now().Add(max(0, wait) + rule.Gap)
+		h.gate.Unlock()
+		select {
+		case <-time.After(max(0, wait)):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	select {
+	case c.slots <- struct{}{}:
+		defer func() { <-c.slots }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+
+	if q.Timeout == 0 {
+		q.Timeout = 45 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, q.Timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, q.URL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", Agent)
+	c.mu.Lock()
+	tag := c.tags[q.URL]
+	c.mu.Unlock()
+	if tag != "" && !q.Fresh {
+		if tag[0] == '"' || tag[0] == 'W' {
+			req.Header.Set("If-None-Match", tag)
+		} else {
+			req.Header.Set("If-Modified-Since", tag)
+		}
+	}
+
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		c.note(h, 0, 0, true)
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotModified {
+		c.note(h, res.StatusCode, 0, false)
+		return &Resp{Status: res.StatusCode, NotModified: true}, nil
+	}
+	limit := rule.MaxMB << 20
+	body, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	c.note(h, res.StatusCode, int64(len(body)), err != nil || res.StatusCode >= 400)
+	switch {
+	case err != nil:
+		return nil, err
+	case int64(len(body)) > limit:
+		return nil, fmt.Errorf("%s sent more than %d MB", u.Hostname(), rule.MaxMB)
+	case res.StatusCode >= 400:
+		return &Resp{Status: res.StatusCode, Body: body}, fmt.Errorf("%s answered HTTP %d", u.Hostname(), res.StatusCode)
+	}
+	if t := res.Header.Get("ETag"); t != "" || res.Header.Get("Last-Modified") != "" {
+		if t == "" {
+			t = res.Header.Get("Last-Modified")
+		}
+		c.mu.Lock()
+		c.tags[q.URL] = t
+		c.mu.Unlock()
+	}
+	return &Resp{Status: res.StatusCode, Body: body, Type: res.Header.Get("Content-Type")}, nil
+}
+
+func (c *Client) note(h *hostState, code int, n int64, failed bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	h.usage.LastCode, h.usage.LastAt = code, c.now().Unix()
+	h.usage.Bytes += n
+	if failed {
+		h.usage.Errors++
+	}
+}
+
+// Usage lists every allowed host with today's traffic, busiest first.
+func (c *Client) Usage() []Usage {
+	for name := range Allow {
+		c.host(name)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]Usage, 0, len(c.hosts))
+	for _, h := range c.hosts {
+		out = append(out, h.usage)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Requests != out[j].Requests {
+			return out[i].Requests > out[j].Requests
+		}
+		return out[i].Host < out[j].Host
+	})
+	return out
+}
+
+// Restore carries today's spending across a restart, so that relaunching the
+// app never doubles the load on a free service.
+func (c *Client) Restore(day string, spent map[string]Usage) {
+	if day != c.now().UTC().Format(time.DateOnly) {
+		return
+	}
+	for name, u := range spent {
+		if _, ok := Allow[name]; !ok {
+			continue
+		}
+		h := c.host(name)
+		c.mu.Lock()
+		h.usage.Requests += u.Requests
+		h.usage.Cost += u.Cost
+		h.usage.Bytes += u.Bytes
+		c.mu.Unlock()
+	}
+}

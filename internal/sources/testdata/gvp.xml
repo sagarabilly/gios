@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<rss version="2.0"
+      xmlns:georss="http://www.georss.org/georss"
+      xmlns:atom="https://www.w3.org/2005/Atom">
+	<channel>
+		<title>Smithsonian / USGS Weekly Volcanic Activity Report</title>
+		<link>https://volcano.si.edu/reports_weekly.cfm</link>
+		<description>The Weekly Volcanic Activity Report is a cooperative project between the Smithsonian's Global Volcanism Program and the US Geological Survey's Volcano Hazards Program. Updated by 2300 UTC every Thursday, these notices are preliminary and subject to change as events are studied in more detail. This is not a comprehensive list of eruptions during the week, but rather a summary of activity that meet selected criteria. Carefully reviewed, detailed reports are published in the Bulletin of the Global Volcanism Network.</description>
+		<language>en-us</language>
+		<copyright>Smithsonian Institution</copyright>
+		<managingEditor>kuhns@si.edu (Sally Kuhn Sennert)</managingEditor>
+		<webMaster>gvp@si.edu (Ed Venzke)</webMaster>
+		<atom:link href="https://volcano.si.edu/news/WeeklyVolcanoRSS.xml" rel="self" type="application/rss+xml" />
+		<pubDate>Tue, 22 Dec 2026 01:55:24 -0500</pubDate>
+
+
+
+<item>
+<title>Ahyi (United States) - Report for 17 December-23 December 2026 - Continuing Eruptive Activity</title>
+<description>
+&lt;p&gt;The US Geological Survey reported that a submarine plume of discolored water, 2.9 km long, was visible over Ahyi Seamount in a 16 December satellite image. No signals were detected in data from underwater pressure sensors near Wake Island (about 2,270 km E of Ahyi). The report noted that the summit had grown over the course of previous eruptions to 55 m below sea level. The Aviation Color Code remained at Yellow (the second lowest level on a four-color scale) and the Volcano Alert Level remained at Advisory (the second lowest level on a four-level scale).&lt;/p&gt;
+&lt;p&gt;Source: US Geological Survey &lt;/p&gt;
+</description>
+<link>https://volcano.si.edu/reports_weekly.cfm</link>
+<guid isPermaLink="true">https://volcano.si.edu/reports_weekly.cfm#vn_284141</guid>
+<pubDate>Tue, 22 Dec 2026 01:55:24 -0400</pubDate>
+<georss:point>20.4370 145.0300</georss:point>
+</item>
+
+<item>
+<title>Aira (Japan) - Report for 17 December-23 December 2026 - Continuing Eruptive Activity</title>
+<description>
+&lt;p&gt;The Japan Meteorological Agency (JMA) reported ongoing eruptive activity at Minamidake Crater (Aira Caldera?s Sakurajima volcano) during 18-21 December. Very small eruptive events were occasionally recorded during 14-18 December, but not the rest of the week. The Alert Level remained at 3 (on a 5-level scale), and the public was warned to be cautious within 1 km of both the Minimadake and Showa craters.&lt;/p&gt;
+&lt;p&gt;Source: Japan Meteorological Agency (JMA) &lt;/p&gt;
+</description>
+<link>https://volcano.si.edu/reports_weekly.cfm</link>
+<guid isPermaLink="true">https://volcano.si.edu/reports_weekly.cfm#vn_282080</guid>
+<pubDate>Tue, 22 Dec 2026 01:55:24 -0400</pubDate>
+<georss:point>31.5772 130.6589</georss:point>
+</item>
+
+<item>
+<title>Great Sitkin (United States) - Report for 17 December-23 December 2026 - Continuing Eruptive Activity</title>
+<description>
+&lt;p&gt;The Alaska Volcano Observatory (AVO) reported that slow lava effusion continued to feed a thick flow in Great Sitkin?s summit crater during 11-18 December based on radar satellite images. The S margin of the lava dome advanced S, generating small rockfalls that were confined within the summit crater. A few clear satellite and webcam views during the week showed steaming and very weakly-elevated surface temperatures at the lava dome. Occasional small volcanic earthquakes were recorded by the seismic network. The Volcano Alert Level remained at Watch (the third level on a four-level scale) and the Aviation Color Code remained at Orange (the third color on a four-color scale).&lt;/p&gt;
+&lt;p&gt;Source: US Geological Survey Alaska Volcano Observatory (AVO)&lt;/p&gt;
+</description>
+<link>https://volcano.si.edu/reports_weekly.cfm</link>
+<guid isPermaLink="true">https://volcano.si.edu/reports_weekly.cfm#vn_311120</guid>
+<pubDate>Tue, 22 Dec 2026 01:55:24 -0400</pubDate>
+<georss:point>52.0760 -176.1300</georss:point>
+</item>
+
+<item>
+<title>Ibu (Indonesia) - Report for 17 December-23 December 2026 - Continuing Eruptive Activity</title>
+<description>
+&lt;p&gt;The Pusat Vulkanologi dan Mitigasi Bencana Geologi (PVMBG) reported that activity at Ibu continued during 17-22 December, with daily eruptive events recorded by the seismic network. Daily gray ash plumes rose 300-600 m above the summit and drifted NW, W, and SW. Incandescence at the summit and on the upper flanks was occasionally visible in webcam images. The Alert Level remained at 2 (the second lowest level on a four-level scale) and the public was advised to stay 2 km away from the active crater and 3.5 km away from the N crater wall opening.&lt;/p&gt;
+&lt;p&gt;Source: Pusat Vulkanologi dan Mitigasi Bencana Geologi (PVMBG, also known as CVGHM)&lt;/p&gt;
+</description>
+<link>https://volcano.si.edu/reports_weekly.cfm</link>
+<guid isPermaLink="true">https://volcano.si.edu/reports_weekly.cfm#vn_268030</guid>
+<pubDate>Tue, 22 Dec 2026 01:55:24 -0400</pubDate>
+<georss:point>1.4941 127.6324</georss:point>
+</item>
+
+</channel></rss>

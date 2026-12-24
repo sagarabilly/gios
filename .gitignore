@@ -1,0 +1,12 @@
+# build output
+/bin/
+/web/dist/*
+!/web/dist/.gitkeep
+node_modules/
+# runtime state: database, cached imagery, local AI model
+/data/
+/runtime/
+*.log
+.env
+.DS_Store
+Thumbs.db

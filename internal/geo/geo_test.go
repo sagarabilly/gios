@@ -1,0 +1,106 @@
+package geo
+
+import (
+	"math"
+	"testing"
+)
+
+var db = func() *DB {
+	d, err := Load()
+	if err != nil {
+		panic(err)
+	}
+	return d
+}()
+
+func TestDistanceAndBearing(t *testing.T) {
+	// Jakarta to Tokyo is about 5,780 km on a heading a little east of north.
+	if d := Km(-6.2, 106.85, 35.68, 139.69); math.Abs(d-5780) > 30 {
+		t.Errorf("Jakarta to Tokyo %.0f km", d)
+	}
+	if d := Km(0, 179.5, 0, -179.5); math.Abs(d-111.2) > 0.5 {
+		t.Errorf("across the date line %.1f km", d)
+	}
+	if b := Bearing(0, 0, 0, 10); math.Abs(b-90) > 1e-9 {
+		t.Errorf("due east is %v", b)
+	}
+	if AngleDiff(350, 10) != 20 || AngleDiff(90, 270) != 180 {
+		t.Error("angle difference must wrap")
+	}
+	if Compass(0) != "N" || Compass(359) != "N" || Compass(225) != "SW" {
+		t.Error("compass names")
+	}
+	if s := CapShare(math.Pi * EarthKm); math.Abs(s-1) > 1e-9 {
+		t.Errorf("the whole Earth is %v of itself", s)
+	}
+}
+
+func TestCountryLookup(t *testing.T) {
+	for _, c := range []struct {
+		lat, lon float64
+		want     string
+	}{{-6.2, 106.85, "IDN"}, {35.68, 139.69, "JPN"}, {38.9, -77.03, "USA"}, {28.6, 77.2, "IND"}, {9.03, 38.74, "ETH"}, {55.75, 37.6, "RUS"}, {-29.6, 28.2, "LSO"}} {
+		if got := db.At(c.lat, c.lon); got == nil || got.ISO3 != c.want {
+			t.Errorf("%v,%v is %v, want %s", c.lat, c.lon, got, c.want)
+		}
+	}
+	if c := db.At(0, -140); c != nil {
+		t.Errorf("mid-Pacific is in %s", c.Name)
+	}
+	if c := db.ByISO3("AUS"); c.Name != "Australia" {
+		t.Errorf("AUS resolved to %s", c.Name)
+	}
+	if c := db.ByFIPS("IS"); c == nil || c.ISO3 != "ISR" {
+		t.Error("GDELT's code for Israel is unmapped")
+	}
+	// Offshore Miyagi: at sea, nearest coast Japan.
+	c, km := db.Near(38.2, 142.5, 300)
+	if c == nil || c.ISO3 != "JPN" || km < 40 || km > 130 {
+		t.Errorf("offshore Miyagi: %v at %.0f km", c, km)
+	}
+	if c, _ := db.Near(0, -140, 300); c != nil {
+		t.Errorf("remote ocean matched %s", c.Name)
+	}
+}
+
+func TestTwelveTheatresOfTwelveCities(t *testing.T) {
+	if len(db.Cities) != 144 {
+		t.Fatalf("%d cities", len(db.Cities))
+	}
+	for _, iso := range Theatres {
+		cs := db.CitiesOf(iso)
+		if len(cs) != 12 || !cs[0].Capital {
+			t.Errorf("%s: %d cities, capital first: %v", iso, len(cs), len(cs) > 0 && cs[0].Capital)
+		}
+		for _, c := range cs {
+			if c.Name == "Shenzhen" {
+				continue // its centre sits on the Hong Kong line at this map scale
+			}
+			if n, km := db.Near(c.Lat, c.Lon, 30); n == nil || n.ISO3 != iso {
+				t.Errorf("%s is placed in %v (%.0f km)", c.Name, n, km)
+			}
+		}
+	}
+}
+
+func TestMentions(t *testing.T) {
+	for _, c := range []struct{ text, iso, name string }{
+		{"Strong quake hits Indonesia's Sulawesi", "IDN", ""},
+		{"Funeral held in Tehran after strike", "IRN", "tehran"},
+		{"Russia and Ukraine accuse each other of violating ceasefire", "RUS", "russia"},
+		{"Heat wave ravages much of Brazil this Christmas", "BRA", "brazil"},
+		{"US plan to deport refugees", "USA", "us"},
+		{"Ethiopia’s Abiy warns Sudan’s paramilitary RSF", "ETH", "ethiopia"},
+		{"Flooding in New York City closes subway", "USA", ""},
+	} {
+		m := db.Mentions(c.text)
+		if len(m) == 0 || m[0].ISO3 != c.iso || (c.name != "" && m[0].Name != c.name) {
+			t.Errorf("%q: %+v", c.text, m)
+		}
+	}
+	for _, s := range []string{"The president told us to wait", "A nice day for reading by the lake", "Stocks rise on strong earnings"} {
+		if m := db.Mentions(s); len(m) != 0 {
+			t.Errorf("%q should name no place, got %+v", s, m)
+		}
+	}
+}

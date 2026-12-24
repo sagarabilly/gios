@@ -1,0 +1,222 @@
+package fusion
+
+import (
+	"fmt"
+	"strings"
+
+	"gios/internal/geo"
+	"gios/internal/model"
+)
+
+// Grade sets an event's level and says in plain words what set it. An
+// authority's own assessment outranks a rule of thumb, and anything coded by
+// software from news text can never reach the top level.
+func Grade(e *event, g *geo.DB) {
+	e.Level, e.Why = model.Info, ""
+	raise := func(l model.Level, format string, a ...any) {
+		if l > e.Level {
+			e.Level, e.Why = l, fmt.Sprintf(format, a...)
+		}
+	}
+	str := func(k string) string { s, _ := e.Props[k].(string); return s }
+	val := func(k string) float64 { f, _ := number(e.Props[k]); return f }
+
+	if a := str("alert"); a == "red" {
+		raise(model.Warning, "GDACS red alert: severe humanitarian impact expected")
+	} else if a == "orange" {
+		raise(model.Caution, "GDACS orange alert: international help may be needed")
+	}
+
+	switch e.Kind {
+	case model.Quake:
+		switch p := str("pager"); p {
+		case "red", "orange":
+			raise(model.Warning, "USGS PAGER %s: significant losses likely", p)
+		case "yellow":
+			raise(model.Caution, "USGS PAGER yellow: some losses possible")
+		}
+		if e.Props["bmkgTsunami"] == true {
+			raise(model.Warning, "BMKG reports tsunami potential")
+		}
+		deep := e.Depth > 300
+		switch {
+		case e.Mag >= 7 && !deep:
+			raise(model.Warning, "Magnitude 7 or more")
+		case e.Mag >= 6 && !deep, e.Mag >= 7:
+			raise(model.Caution, "Magnitude 6 or more")
+		case e.Mag >= 4.5:
+			raise(model.Advisory, "Magnitude 4.5 or more")
+		}
+		if e.Mag >= 4 && e.Depth <= 70 {
+			if c, d := g.NearestCity(e.Lat, e.Lon); c != nil {
+				if e.Mag >= 5.5 && d <= 100 {
+					raise(model.Caution, "Shallow, %.0f km from %s", d, c.Name)
+				} else if d <= 50 {
+					raise(model.Advisory, "Shallow, %.0f km from %s", d, c.Name)
+				}
+			}
+		}
+
+	case model.Tsunami:
+		peak := str("peak")
+		if peak == "" {
+			peak = str("category")
+		}
+		switch now := tsunamiRank(str("category")); {
+		case tsunamiRank(peak) == 3 && now >= 2:
+			raise(model.Warning, "Tsunami warning in force")
+		case tsunamiRank(peak) == 3:
+			raise(model.Caution, "Tsunami warning, since ended")
+		case tsunamiRank(peak) == 2:
+			raise(model.Caution, "Tsunami %s issued", strings.ToLower(peak))
+		}
+
+	case model.Volcano:
+		switch c := str("color"); c {
+		case "red":
+			raise(model.Warning, "Aviation colour red: hazardous eruption under way or imminent")
+		case "orange":
+			raise(model.Caution, "Aviation colour orange: heightened unrest or minor eruption")
+		case "yellow":
+			raise(model.Advisory, "Aviation colour yellow: above background")
+		}
+		raise(model.Advisory, "Active in the latest volcanic activity report")
+
+	case model.Storm:
+		switch {
+		case e.Mag >= 96:
+			raise(model.Warning, "Winds of %.0f kt, category 3 or stronger", e.Mag)
+		case e.Mag >= 64:
+			raise(model.Caution, "Winds of %.0f kt, hurricane strength", e.Mag)
+		case e.Mag >= 34:
+			raise(model.Advisory, "Winds of %.0f kt, storm strength", e.Mag)
+		}
+
+	case model.Flood, model.Weather:
+		areas := val("areas")
+		switch sev := val("capSeverity"); {
+		case sev >= 4 && areas >= 12:
+			raise(model.Warning, "Rated extreme across %.0f areas", areas)
+		case sev >= 4:
+			raise(model.Caution, "Rated extreme by the issuing service")
+		case sev >= 3 && areas >= 12:
+			raise(model.Caution, "Rated severe across %.0f areas", areas)
+		case sev >= 3:
+			raise(model.Advisory, "Rated severe by the issuing service")
+		case sev > 0 && areas >= 12:
+			raise(model.Advisory, "In force across %.0f areas", areas)
+		case sev == 0:
+			raise(model.Advisory, "Listed as an active flood")
+		}
+
+	case model.Fire:
+		mw, ha := val("MW"), val("ha")
+		switch {
+		case mw >= 5000:
+			raise(model.Caution, "Radiating %.0f MW, an exceptionally intense fire", mw)
+		case ha >= 40000:
+			raise(model.Caution, "Over 40,000 ha burned")
+		case mw >= 1500:
+			raise(model.Advisory, "Radiating %.0f MW", mw)
+		case ha >= 5000:
+			raise(model.Advisory, "Over 5,000 ha burned")
+		}
+		if mw >= 800 {
+			if c, d := g.NearestCity(e.Lat, e.Lon); c != nil && d <= 60 {
+				raise(model.Caution, "Large fire %.0f km from %s", d, c.Name)
+			}
+		}
+
+	case model.Air:
+		chronic := e.Props["surge"] == false
+		switch {
+		case e.Mag > 300 && !chronic:
+			raise(model.Warning, "AQI above 300, hazardous, and well above normal here")
+		case e.Mag > 300:
+			raise(model.Caution, "AQI above 300, hazardous, though not unusual here")
+		case e.Mag > 200:
+			raise(model.Caution, "AQI above 200, very unhealthy")
+		default:
+			raise(model.Advisory, "AQI above 150, unhealthy")
+		}
+
+	case model.Drought:
+		if e.Level > model.Caution {
+			e.Level = model.Caution // it unfolds over months, not minutes
+		}
+		raise(model.Advisory, "Ongoing drought episode")
+
+	case model.Space:
+		switch str("sub") {
+		case "geomag":
+			switch {
+			case e.Mag >= 7.5:
+				raise(model.Warning, "NOAA scale G4 or G5: grid and satellite problems possible")
+			case e.Mag >= 6.5:
+				raise(model.Caution, "NOAA scale G3: strong")
+			case e.Mag >= 4.5:
+				raise(model.Advisory, "NOAA scale G1 or G2")
+			}
+		case "flare":
+			switch {
+			case e.Mag >= 1e-3:
+				raise(model.Warning, "NOAA scale R4 or R5: wide-area radio blackout")
+			case e.Mag >= 1e-4:
+				raise(model.Caution, "NOAA scale R3: radio blackout on the sunlit side")
+			case e.Mag >= 5e-5:
+				raise(model.Advisory, "NOAA scale R2")
+			}
+		}
+
+	case model.Outage:
+		switch sure := e.Props["corroborated"] == true; {
+		case e.Mag >= 300000 && sure:
+			raise(model.Warning, "Severe loss of connectivity on two or more independent signals")
+		case e.Mag >= 30000 && sure:
+			raise(model.Caution, "Large loss of connectivity on two or more independent signals")
+		case sure:
+			raise(model.Advisory, "Drop seen on two or more independent signals")
+		default:
+			raise(model.Advisory, "Drop seen on one signal only")
+		}
+
+	case model.Unrest:
+		if e.Mag >= 12 && str("type") == "Armed violence" {
+			raise(model.Caution, "Reported by %.0f outlets, coded by software", e.Mag)
+		} else if e.Mag >= 5 {
+			raise(model.Advisory, "Reported by %.0f outlets, coded by software", e.Mag)
+		}
+
+	case model.Health:
+		raise(model.Advisory, "WHO outbreak notice")
+		for _, grave := range []string{"ebola", "marburg", "nipah", "plague", "h5n1", "sudan virus"} {
+			if strings.Contains(strings.ToLower(e.Title), grave) {
+				raise(model.Caution, "WHO outbreak notice for a high-fatality disease")
+			}
+		}
+
+	case model.Object:
+		switch {
+		case str("sub") == "bolide" && e.Mag >= 10:
+			raise(model.Caution, "Impact energy of %.0f kilotons", e.Mag)
+		case str("sub") == "bolide" && e.Mag >= 1:
+			raise(model.Advisory, "Impact energy above 1 kiloton")
+		case str("sub") == "approach" && e.Mag > 0 && e.Mag < 0.1:
+			raise(model.Advisory, "Passed inside a tenth of the Moon's distance")
+		}
+	}
+}
+
+// number reads a numeric property whether it is fresh from a parser or back
+// from the database as JSON.
+func number(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	}
+	return 0, false
+}

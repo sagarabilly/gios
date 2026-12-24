@@ -1,0 +1,29 @@
+{
+  "name": "gios-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource/b612": "5.3.1",
+    "@fontsource/b612-mono": "5.3.1",
+    "@mapbox/vector-tile": "3.0.0",
+    "pbf": "5.2.1",
+    "satellite.js": "7.2.0",
+    "solid-js": "1.9.21",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.188.0",
+    "playwright-core": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vite-plugin-solid": "2.11.17",
+    "vitest": "5.1.2"
+  }
+}

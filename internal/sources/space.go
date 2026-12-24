@@ -1,0 +1,603 @@
+package sources
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"gios/internal/egress"
+	"gios/internal/model"
+	"gios/internal/store"
+)
+
+const swpc = "https://services.swpc.noaa.gov/"
+
+// GScale converts a Kp index to NOAA's geomagnetic storm scale.
+func GScale(kp float64) int { return max(0, min(5, int(math.Round(kp))-4)) }
+
+// StormEpisodes finds spells of storm-level geomagnetic activity (Kp 5 or
+// more) in a three-hourly Kp record.
+func StormEpisodes(src string, pts []store.Point) []*model.Event {
+	var out []*model.Event
+	var cur *model.Event
+	for _, p := range pts {
+		if p.V < 4.5 {
+			continue
+		}
+		if cur == nil || p.T-cur.T1 > 6*3600 {
+			cur = &model.Event{ID: fmt.Sprintf("kp:%d", p.T/10800), Src: src, Kind: model.Space, T0: p.T, Unit: "Kp",
+				URL: "https://www.swpc.noaa.gov/products/planetary-k-index", Props: map[string]any{"sub": "geomag"}}
+			out = append(out, cur)
+		}
+		cur.T1 = p.T + 3*3600
+		cur.Upd = cur.T1
+		if p.V > cur.Mag {
+			cur.Mag = round(p.V, 2)
+			cur.Title = fmt.Sprintf("Geomagnetic storm, G%d", GScale(p.V))
+		}
+	}
+	return out
+}
+
+func fetchKp(ctx context.Context, env *Env) (*Result, error) {
+	var rows []struct {
+		T  string  `json:"time_tag"`
+		Kp float64 `json:"Kp"`
+	}
+	ok, err := fetchJSON(ctx, env, swpc+"products/noaa-planetary-k-index.json", &rows)
+	if err != nil || !ok {
+		return &Result{Same: !ok}, err
+	}
+	res := &Result{Count: len(rows)}
+	var pts []store.Point
+	for _, r := range rows {
+		if t := unix(r.T); t > 0 {
+			pts = append(pts, store.Point{T: t, V: r.Kp})
+			res.Samples = append(res.Samples, model.Sample{Series: "kp", T: t, V: r.Kp})
+		}
+	}
+	res.Events = StormEpisodes("swpc", pts)
+	now := env.Now().Unix()
+	for _, e := range res.Events {
+		e.Open = now-e.T1 < 3*3600
+	}
+
+	var fc []struct {
+		T        string  `json:"time_tag"`
+		Kp       float64 `json:"kp"`
+		Observed string  `json:"observed"`
+	}
+	if ok, err := fetchJSON(ctx, env, swpc+"products/noaa-planetary-k-index-forecast.json", &fc); err == nil && ok {
+		var ahead []store.Point
+		for _, f := range fc {
+			if t := unix(f.T); t > now-3*3600 && f.Observed != "observed" {
+				ahead = append(ahead, store.Point{T: t, V: f.Kp})
+			}
+		}
+		if b, err := json.Marshal(ahead); err == nil {
+			res.Blobs = map[string]Blob{"kp-forecast": {"application/json", b, now}}
+		}
+	}
+	var dst []struct {
+		T   string  `json:"time_tag"`
+		Dst float64 `json:"dst"`
+	}
+	if ok, err := fetchJSON(ctx, env, swpc+"products/kyoto-dst.json", &dst); err == nil && ok {
+		for _, d := range dst {
+			res.Samples = append(res.Samples, model.Sample{Series: "dst", T: unix(d.T), V: d.Dst})
+		}
+	}
+	return res, nil
+}
+
+// kpHistory loads a year of the definitive Kp index from GFZ Potsdam.
+func kpHistory(ctx context.Context, env *Env) (*Result, error) {
+	now := env.Now().UTC()
+	r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, URL: fmt.Sprintf("https://kp.gfz.de/app/json/?start=%s&end=%s&index=Kp",
+		now.AddDate(-1, 0, 0).Format("2006-01-02T15:04:05Z"), now.Format("2006-01-02T15:04:05Z"))})
+	if err != nil {
+		return nil, err
+	}
+	var d struct {
+		Kp       []float64
+		Datetime []string
+	}
+	if err := json.Unmarshal(r.Body, &d); err != nil || len(d.Kp) != len(d.Datetime) {
+		return nil, fmt.Errorf("unexpected format")
+	}
+	res := &Result{Count: len(d.Kp)}
+	var pts []store.Point
+	for i, k := range d.Kp {
+		t := unix(d.Datetime[i])
+		if k < 0 || t == 0 {
+			continue
+		}
+		pts = append(pts, store.Point{T: t, V: k})
+		res.Samples = append(res.Samples, model.Sample{Series: "kp", T: t, V: k})
+	}
+	res.Events = StormEpisodes("gfz", pts)
+	return res, nil
+}
+
+// fetchSolarWind reads the L1 monitors about an hour upstream of Earth.
+func fetchSolarWind(ctx context.Context, env *Env) (*Result, error) {
+	res := &Result{Same: true}
+	var wind []struct {
+		T       string   `json:"time_tag"`
+		Active  bool     `json:"active"`
+		Speed   *float64 `json:"proton_speed"`
+		Density *float64 `json:"proton_density"`
+	}
+	var mag []struct {
+		T      string   `json:"time_tag"`
+		Active bool     `json:"active"`
+		Bt     *float64 `json:"bt"`
+		Bz     *float64 `json:"bz_gsm"`
+	}
+	add := func(series, ts string, v *float64) {
+		if t := unix(ts); v != nil && t > 0 && t%300 == 0 { // five-minute resolution
+			res.Samples = append(res.Samples, model.Sample{Series: series, T: t, V: *v})
+		}
+	}
+	ok1, err := fetchJSON(ctx, env, swpc+"json/rtsw/rtsw_wind_1m.json", &wind)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range wind {
+		if w.Active {
+			add("sw.speed", w.T, w.Speed)
+			add("sw.density", w.T, w.Density)
+		}
+	}
+	ok2, err := fetchJSON(ctx, env, swpc+"json/rtsw/rtsw_mag_1m.json", &mag)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range mag {
+		if m.Active {
+			add("sw.bt", m.T, m.Bt)
+			add("sw.bz", m.T, m.Bz)
+		}
+	}
+	res.Same = !ok1 && !ok2
+	res.Count = len(res.Samples)
+	return res, nil
+}
+
+// FlareClass names an X-ray flux in W/m2: 3.2e-6 becomes C3.2.
+func FlareClass(flux float64) string {
+	for _, c := range []struct {
+		n string
+		f float64
+	}{{"X", 1e-4}, {"M", 1e-5}, {"C", 1e-6}, {"B", 1e-7}} {
+		if flux >= c.f {
+			return fmt.Sprintf("%s%.1f", c.n, flux/c.f)
+		}
+	}
+	return fmt.Sprintf("A%.1f", flux/1e-8)
+}
+
+func fetchXray(ctx context.Context, env *Env) (*Result, error) {
+	res := &Result{}
+	var rows []struct {
+		T      string  `json:"time_tag"`
+		Flux   float64 `json:"flux"`
+		Energy string  `json:"energy"`
+	}
+	ok, err := fetchJSON(ctx, env, swpc+"json/goes/primary/xrays-6-hour.json", &rows)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if t := unix(r.T); r.Energy == "0.1-0.8nm" && r.Flux > 0 && t%300 == 0 {
+			res.Samples = append(res.Samples, model.Sample{Series: "xray", T: t, V: r.Flux})
+		}
+	}
+	var protons []struct {
+		T      string  `json:"time_tag"`
+		Flux   float64 `json:"flux"`
+		Energy string  `json:"energy"`
+	}
+	if ok, err := fetchJSON(ctx, env, swpc+"json/goes/primary/integral-protons-6-hour.json", &protons); err == nil && ok {
+		for _, r := range protons {
+			if r.Energy == ">=10 MeV" {
+				res.Samples = append(res.Samples, model.Sample{Series: "proton", T: unix(r.T), V: r.Flux})
+			}
+		}
+	}
+	var flares []struct {
+		Begin string  `json:"begin_time"`
+		Max   string  `json:"max_time"`
+		End   string  `json:"end_time"`
+		Class string  `json:"max_class"`
+		Flux  float64 `json:"max_xrlong"`
+	}
+	if ok, err := fetchJSON(ctx, env, swpc+"json/goes/primary/xray-flares-7-day.json", &flares); err == nil && ok {
+		for _, f := range flares {
+			t0, t1 := unix(f.Begin), unix(f.End)
+			if t0 == 0 || f.Flux < 5e-6 { // below C5 is background flicker
+				continue
+			}
+			res.Events = append(res.Events, &model.Event{
+				ID: fmt.Sprintf("flare:%d", t0/60), Src: "swpc", Kind: model.Space, Title: "Solar flare, class " + f.Class, T0: t0, T1: max(t0, t1), Upd: max(t0, t1),
+				Mag: f.Flux, Unit: "W/m2", URL: "https://www.swpc.noaa.gov/products/goes-x-ray-flux", Props: map[string]any{"sub": "flare", "class": f.Class},
+			})
+		}
+	}
+	res.Same, res.Count = !ok, len(rows)
+	return res, nil
+}
+
+// fetchSolarContext gathers the slower products: NOAA scales, bulletins,
+// sunspot regions, radio flux and the aurora forecast.
+func fetchSolarContext(ctx context.Context, env *Env) (*Result, error) {
+	now := env.Now().Unix()
+	out := map[string]any{}
+	grab := func(key, path string, shape func(json.RawMessage) any) error {
+		r, err := env.HTTP.Get(ctx, egress.Req{URL: swpc + path, Fresh: true})
+		if err != nil {
+			return err
+		}
+		out[key] = shape(r.Body)
+		return nil
+	}
+	asIs := func(b json.RawMessage) any { return b }
+	if err := grab("scales", "products/noaa-scales.json", asIs); err != nil {
+		return nil, err
+	}
+	_ = grab("f107", "products/summary/10cm-flux.json", asIs)
+	_ = grab("alerts", "products/alerts.json", func(b json.RawMessage) any {
+		var rows []struct {
+			ID   string `json:"product_id"`
+			At   string `json:"issue_datetime"`
+			Text string `json:"message"`
+		}
+		if json.Unmarshal(b, &rows) != nil {
+			return []any{}
+		}
+		type alert struct {
+			T    int64  `json:"t"`
+			Head string `json:"head"`
+			Body string `json:"body"`
+		}
+		var list []alert
+		for _, a := range rows[:min(12, len(rows))] {
+			head := ""
+			for _, l := range strings.Split(strings.ReplaceAll(a.Text, "\r", ""), "\n") {
+				for _, p := range []string{"ALERT:", "WARNING:", "WATCH:", "SUMMARY:", "EXTENDED WARNING:", "CONTINUED ALERT:", "CANCEL WARNING:"} {
+					if strings.HasPrefix(l, p) {
+						head = l
+					}
+				}
+			}
+			if head != "" {
+				list = append(list, alert{unix(strings.SplitN(a.At, ".", 2)[0]), plain(head, 140), plain(a.Text, 700)})
+			}
+		}
+		return list
+	})
+	_ = grab("regions", "json/solar_regions.json", func(b json.RawMessage) any {
+		var rows []struct {
+			Date  string   `json:"observed_date"`
+			N     int      `json:"region"`
+			Lat   *float64 `json:"latitude"`
+			Lon   *float64 `json:"longitude"`
+			Area  *float64 `json:"area"`
+			Spots *int     `json:"number_spots"`
+			Mag   *string  `json:"mag_class"`
+			M     *float64 `json:"m_flare_probability"`
+			X     *float64 `json:"x_flare_probability"`
+		}
+		if json.Unmarshal(b, &rows) != nil {
+			return []any{}
+		}
+		latest := ""
+		for _, r := range rows {
+			if r.Date > latest && r.Area != nil {
+				latest = r.Date
+			}
+		}
+		list := []any{}
+		for _, r := range rows {
+			if r.Date == latest && r.Area != nil && r.Lat != nil && r.Lon != nil {
+				list = append(list, r)
+			}
+		}
+		return list
+	})
+	res := &Result{Count: len(out), Blobs: map[string]Blob{}}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	res.Blobs["solar"] = Blob{"application/json", b, now}
+
+	var ova struct {
+		Obs    string       `json:"Observation Time"`
+		Coords [][3]float64 `json:"coordinates"`
+	}
+	if r, err := env.HTTP.Get(ctx, egress.Req{URL: swpc + "json/ovation_aurora_latest.json", Fresh: true}); err == nil && json.Unmarshal(r.Body, &ova) == nil && len(ova.Coords) >= 65160 {
+		grid := make([]byte, 360*181) // row 0 is 90 N, column 0 is Greenwich
+		for _, c := range ova.Coords {
+			row, col := 90-int(c[1]), int(c[0])%360
+			if row >= 0 && row < 181 && col >= 0 {
+				grid[row*360+col] = byte(max(0, min(100, c[2])))
+			}
+		}
+		res.Blobs["aurora"] = Blob{"application/octet-stream", grid, unix(ova.Obs)}
+	}
+	return res, nil
+}
+
+// ---------------------------------------------------------------- NASA DONKI
+
+var donkiID = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}):\d{2}-([A-Z]+)-\d+$`)
+
+var donkiName = map[string]string{
+	"IPS": "Interplanetary shock at Earth", "HSS": "High-speed solar wind stream", "CME": "Coronal mass ejection", "FLR": "Solar flare",
+	"MPC": "Magnetopause crossing", "SEP": "Solar energetic particles", "RBE": "Radiation belt enhancement",
+}
+
+// ParseDONKI reads geomagnetic storms from NASA's space weather database.
+// Its analysts record which solar event each storm belongs to, and GIOS keeps
+// those statements as attributed links.
+func ParseDONKI(b []byte, _ *Env) (*Result, error) {
+	var rows []struct {
+		ID string `json:"gstID"`
+		T  string `json:"startTime"`
+		Kp []struct {
+			V float64 `json:"kpIndex"`
+			T string  `json:"observedTime"`
+		} `json:"allKpIndex"`
+		Link   string `json:"link"`
+		Linked []struct {
+			ActivityID string `json:"activityID"`
+		} `json:"linkedEvents"`
+	}
+	if err := json.Unmarshal(b, &rows); err != nil {
+		return nil, fmt.Errorf("unexpected format: %w", err)
+	}
+	var out []*model.Event
+	for _, g := range rows {
+		t := unix(g.T)
+		if t == 0 {
+			continue
+		}
+		e := &model.Event{ID: "donki:" + g.ID, Src: "donki", Kind: model.Space, T0: t, T1: t + 3*3600, Upd: t, Unit: "Kp", URL: safeURL(g.Link), Props: map[string]any{"sub": "geomag"}}
+		for _, k := range g.Kp {
+			e.Mag = math.Max(e.Mag, k.V)
+			e.T1 = max(e.T1, unix(k.T))
+		}
+		e.Title = fmt.Sprintf("Geomagnetic storm, G%d", GScale(e.Mag))
+		var linked []string
+		for _, l := range g.Linked {
+			m := donkiID.FindStringSubmatch(l.ActivityID)
+			if m == nil || donkiName[m[2]] == "" || m[2] == "MPC" { // a magnetopause crossing is part of the storm itself
+				continue
+			}
+			lt := unix(m[1])
+			id := "donki:" + l.ActivityID
+			linked = append(linked, id)
+			out = append(out, &model.Event{ID: id, Src: "donki", Kind: model.Space, Title: donkiName[m[2]], T0: lt, T1: lt, Upd: lt,
+				URL: "https://kauai.ccmc.gsfc.nasa.gov/DONKI/", Props: map[string]any{"sub": strings.ToLower(m[2])}})
+		}
+		if linked != nil {
+			e.Props["linked"] = linked
+		}
+		out = append(out, e)
+	}
+	return eventsResult(out), nil
+}
+
+// fetchDONKI also collects recent coronal mass ejections for the solar page.
+func fetchDONKI(ctx context.Context, env *Env) (*Result, error) {
+	now := env.Now().UTC()
+	get := func(kind string, days int) ([]byte, error) {
+		r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, URL: fmt.Sprintf("https://api.nasa.gov/DONKI/%s?startDate=%s&endDate=%s&api_key=%s",
+			kind, now.AddDate(0, 0, -days).Format(time.DateOnly), now.Format(time.DateOnly), env.NASA)})
+		if r != nil && r.Status == http.StatusNotFound { // how DONKI says "nothing in that period"
+			return []byte("[]"), nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return r.Body, nil
+	}
+	b, err := get("GST", 60)
+	if err != nil {
+		return nil, err
+	}
+	res, err := ParseDONKI(b, env)
+	if err != nil {
+		return nil, err
+	}
+	if b, err := get("CME", 7); err == nil {
+		var rows []struct {
+			T        string `json:"startTime"`
+			Source   string `json:"sourceLocation"`
+			Analyses []struct {
+				Best  bool     `json:"isMostAccurate"`
+				Speed *float64 `json:"speed"`
+				Lon   *float64 `json:"longitude"`
+				Half  *float64 `json:"halfAngle"`
+				Enlil []struct {
+					Arrival *string `json:"estimatedShockArrivalTime"`
+				} `json:"enlilList"`
+			} `json:"cmeAnalyses"`
+		}
+		type cme struct {
+			T       int64    `json:"t"`
+			Source  string   `json:"source"`
+			Speed   *float64 `json:"speed"`
+			Lon     *float64 `json:"lon"`
+			Half    *float64 `json:"half"`
+			Arrival int64    `json:"arrival,omitempty"`
+		}
+		list := []cme{}
+		if json.Unmarshal(b, &rows) == nil {
+			for _, r := range rows {
+				for _, a := range r.Analyses {
+					if !a.Best {
+						continue
+					}
+					c := cme{T: unix(r.T), Source: r.Source, Speed: a.Speed, Lon: a.Lon, Half: a.Half}
+					for _, e := range a.Enlil {
+						if e.Arrival != nil {
+							c.Arrival = unix(*e.Arrival)
+						}
+					}
+					list = append(list, c)
+					break
+				}
+			}
+		}
+		if j, err := json.Marshal(list); err == nil {
+			res.Blobs = map[string]Blob{"cme": {"application/json", j, now.Unix()}}
+		}
+	}
+	return res, nil
+}
+
+// ---------------------------------------------------------------- NASA JPL
+
+type jplTable struct {
+	Fields []string
+	Data   [][]any
+}
+
+func (t jplTable) rows() []map[string]string {
+	out := make([]map[string]string, 0, len(t.Data))
+	for _, d := range t.Data {
+		m := map[string]string{}
+		for i, f := range t.Fields {
+			if i < len(d) && d[i] != nil {
+				m[f] = fmt.Sprint(d[i])
+			}
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+const auPerLD = 0.002569
+
+// ParseCAD reads close approaches; anything inside the Moon's orbit is an event.
+func ParseCAD(b []byte, env *Env) (*Result, error) {
+	var t jplTable
+	if err := json.Unmarshal(b, &t); err != nil {
+		return nil, fmt.Errorf("unexpected format: %w", err)
+	}
+	type pass struct {
+		Name string  `json:"name"`
+		T    int64   `json:"t"`
+		LD   float64 `json:"ld"`
+		KmS  float64 `json:"kms"`
+		Size float64 `json:"m"`
+	}
+	list := []pass{}
+	var ev []*model.Event
+	for _, r := range t.rows() {
+		when, err := time.Parse("2006-Jan-02 15:04", r["cd"])
+		if err != nil {
+			continue
+		}
+		h := num(r["h"])
+		// Diameter from brightness, assuming a typical albedo of 0.14.
+		p := pass{Name: r["des"], T: when.Unix(), LD: round(num(r["dist"])/auPerLD, 2), KmS: round(num(r["v_rel"]), 1)}
+		if !math.IsNaN(h) {
+			p.Size = round(1329e3/math.Sqrt(0.14)*math.Pow(10, -h/5), 0)
+		}
+		list = append(list, p)
+		if p.LD < 1 && p.T <= env.Now().Unix() {
+			ev = append(ev, &model.Event{ID: "cad:" + r["des"] + ":" + r["cd"], Src: "cad", Kind: model.Object, Title: fmt.Sprintf("Asteroid %s inside lunar distance", p.Name),
+				Note: fmt.Sprintf("Passed at %.2f lunar distances, about %.0f m across", p.LD, p.Size), T0: p.T, T1: p.T, Upd: p.T, Mag: p.LD, Unit: "LD",
+				URL: "https://cneos.jpl.nasa.gov/ca/", Props: map[string]any{"sub": "approach"}})
+		}
+	}
+	j, err := json.Marshal(list)
+	return &Result{Events: ev, Count: len(list), Blobs: map[string]Blob{"neo": {"application/json", j, env.Now().Unix()}}}, err
+}
+
+// ParseFireballs reads atmospheric impacts seen by US government sensors.
+func ParseFireballs(b []byte, env *Env) (*Result, error) {
+	var t jplTable
+	if err := json.Unmarshal(b, &t); err != nil {
+		return nil, fmt.Errorf("unexpected format: %w", err)
+	}
+	var out []*model.Event
+	for _, r := range t.rows() {
+		at, lat, lon, kt := unix(r["date"]), num(r["lat"]), num(r["lon"]), num(r["impact-e"])
+		if r["lat-dir"] == "S" {
+			lat = -lat
+		}
+		if r["lon-dir"] == "W" {
+			lon = -lon
+		}
+		if at == 0 || !validPoint(lat, lon) {
+			continue
+		}
+		e := locate(env, &model.Event{ID: fmt.Sprintf("bolide:%d", at), Src: "fireball", Kind: model.Object, T0: at, T1: at, Upd: at, Geo: true, Lat: lat, Lon: lon,
+			Mag: kt, Unit: "kt", URL: "https://cneos.jpl.nasa.gov/fireballs/", Props: map[string]any{"sub": "bolide"}}, 300)
+		where := "open ocean"
+		if c := env.Geo.ByISO3(e.ISO3); c != nil {
+			where = c.Name
+		}
+		e.Title = fmt.Sprintf("Fireball, %.2g kt, near %s", kt, where)
+		out = append(out, e)
+	}
+	return eventsResult(out), nil
+}
+
+// ---------------------------------------------------------------- CelesTrak
+
+type gp struct {
+	Name  string  `json:"OBJECT_NAME"`
+	COSP  string  `json:"OBJECT_ID"`
+	Epoch string  `json:"EPOCH"`
+	MM    float64 `json:"MEAN_MOTION"`
+	Ecc   float64 `json:"ECCENTRICITY"`
+	Inc   float64 `json:"INCLINATION"`
+	RAAN  float64 `json:"RA_OF_ASC_NODE"`
+	ArgP  float64 `json:"ARG_OF_PERICENTER"`
+	MA    float64 `json:"MEAN_ANOMALY"`
+	Eph   int     `json:"EPHEMERIS_TYPE"`
+	Class string  `json:"CLASSIFICATION_TYPE"`
+	ID    int     `json:"NORAD_CAT_ID"`
+	Set   int     `json:"ELEMENT_SET_NO"`
+	Rev   int     `json:"REV_AT_EPOCH"`
+	B     float64 `json:"BSTAR"`
+	N1    float64 `json:"MEAN_MOTION_DOT"`
+	N2    float64 `json:"MEAN_MOTION_DDOT"`
+	Group string  `json:"group"`
+}
+
+func fetchSatellites(ctx context.Context, env *Env) (*Result, error) {
+	var all []gp
+	seen := map[int]bool{}
+	for _, g := range []string{"stations", "weather", "resource", "science", "gps-ops", "visual"} {
+		r, err := env.HTTP.Get(ctx, egress.Req{URL: "https://celestrak.org/NORAD/elements/gp.php?FORMAT=json&GROUP=" + g, Fresh: true})
+		if err != nil {
+			return nil, err
+		}
+		var list []gp
+		if err := json.Unmarshal(r.Body, &list); err != nil {
+			return nil, fmt.Errorf("unexpected format: %w", err)
+		}
+		for _, s := range list {
+			if !seen[s.ID] {
+				seen[s.ID] = true
+				s.Group = g
+				all = append(all, s)
+			}
+		}
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].ID < all[j].ID })
+	b, err := json.Marshal(all)
+	return &Result{Count: len(all), Blobs: map[string]Blob{"satellites": {"application/json", b, env.Now().Unix()}}}, err
+}

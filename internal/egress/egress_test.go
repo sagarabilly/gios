@@ -1,0 +1,119 @@
+package egress
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestOnlyVettedEncryptedHosts(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		"https://earthquake.usgs.gov/x":               true,
+		"wss://www.seismicportal.eu/standing_order":   true,
+		"http://earthquake.usgs.gov/x":                false, // unencrypted
+		"https://usgs.gov.evil.example/x":             false,
+		"https://evil.example/?u=earthquake.usgs.gov": false,
+		"https://earthquake.usgs.gov:8443/x":          false, // unexpected port
+		"https://user:pw@earthquake.usgs.gov/x":       false, // credentials in the URL
+		"https://127.0.0.1/x":                         false,
+		"file:///etc/passwd":                          false,
+	} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Check(u) == nil; got != ok {
+			t.Errorf("%s allowed=%v, want %v", raw, got, ok)
+		}
+	}
+}
+
+func TestPrivateAddressesAreRefused(t *testing.T) {
+	for addr, ok := range map[string]bool{
+		"8.8.8.8:443": true, "[2607:f8b0::1]:443": true, "127.0.0.1:443": false, "10.0.0.5:443": false, "192.168.1.1:443": false,
+		"172.16.4.4:443": false, "169.254.169.254:80": false, "[::1]:443": false, "[fe80::1]:443": false, "0.0.0.0:443": false,
+	} {
+		if got := publicOnly("tcp", addr, nil) == nil; got != ok {
+			t.Errorf("%s allowed=%v, want %v", addr, got, ok)
+		}
+	}
+}
+
+func TestRedirectsStayOnTheAllowlist(t *testing.T) {
+	c := New()
+	to := func(s string) *http.Request {
+		r, _ := http.NewRequest(http.MethodGet, s, nil)
+		return r
+	}
+	if err := c.HTTP.CheckRedirect(to("https://evil.example/"), nil); !errors.Is(err, ErrBlocked) {
+		t.Errorf("redirect off the list: %v", err)
+	}
+	if err := c.HTTP.CheckRedirect(to("https://www.gdacs.org/x"), nil); err != nil {
+		t.Errorf("redirect within the list: %v", err)
+	}
+}
+
+type fakeNet struct {
+	calls int
+	seen  http.Header
+}
+
+func (f *fakeNet) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.calls++
+	f.seen = r.Header
+	return &http.Response{StatusCode: 200, Body: http.NoBody, Header: http.Header{"Etag": {`"v1"`}}, Request: r}, nil
+}
+
+func TestBudgetStopsSpending(t *testing.T) {
+	c := New()
+	f := &fakeNet{}
+	c.HTTP.Transport = f
+	q := Req{URL: "https://opensky-network.org/api/states/all", Cost: 200}
+	ctx, stop := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer stop()
+	if _, err := c.Get(ctx, q); err != nil {
+		t.Fatal(err)
+	}
+	c.Get(ctx, q) // spends the rest of the 400, then times out waiting its turn
+	if _, err := c.Get(context.Background(), q); !errors.Is(err, ErrBudget) {
+		t.Errorf("over budget: %v", err)
+	}
+	if f.calls != 1 {
+		t.Errorf("%d requests left the machine", f.calls)
+	}
+}
+
+func TestRestoreCarriesTodayOnly(t *testing.T) {
+	spent := map[string]Usage{"opensky-network.org": {Cost: 400}, "gone.example": {Cost: 5}}
+	today := time.Now().UTC().Format(time.DateOnly)
+	c := New()
+	c.Restore("2020-01-01", spent)
+	if c.host("opensky-network.org").usage.Cost != 0 {
+		t.Error("yesterday's spending should not count")
+	}
+	c.Restore(today, spent)
+	if _, err := c.Get(context.Background(), Req{URL: "https://opensky-network.org/x"}); !errors.Is(err, ErrBudget) {
+		t.Errorf("a restart must not refill the budget: %v", err)
+	}
+}
+
+func TestRequestsRevealNothingPersonal(t *testing.T) {
+	c := New()
+	f := &fakeNet{}
+	c.HTTP.Transport = f
+	for range 2 {
+		if _, err := c.Get(context.Background(), Req{URL: "https://gibs.earthdata.nasa.gov/x"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.seen.Get("User-Agent") != Agent || strings.Contains(Agent, "@") || f.seen.Get("Cookie") != "" || f.seen.Get("Referer") != "" {
+		t.Errorf("headers %v", f.seen)
+	}
+	if f.seen.Get("If-None-Match") != `"v1"` {
+		t.Error("the second request should be conditional")
+	}
+}

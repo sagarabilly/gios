@@ -1,0 +1,574 @@
+package sources
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"gios/internal/egress"
+	"gios/internal/geo"
+	"gios/internal/model"
+)
+
+// ---------------------------------------------------------------- GDELT
+
+// CodedEvent is one row of the GDELT 2.0 event table. GDELT is written by
+// software reading the news, so a row means "someone reported this", not
+// "this happened".
+type CodedEvent struct {
+	Root     string // CAMEO root code
+	Mentions int
+	Sources  int
+	Articles int
+	Tone     float64
+	GeoType  int
+	Place    string
+	ISO3     string
+	Lat, Lon float64
+	T        int64
+	URL      string
+	Domain   string
+}
+
+var cameo = map[string]string{
+	"14": "Protest", "15": "Show of force", "17": "Coercion", "18": "Assault", "19": "Armed clash", "20": "Mass violence",
+}
+
+// ParseGDELT unzips and reads one fifteen-minute export file.
+func ParseGDELT(b []byte, g *geo.DB) ([]CodedEvent, error) {
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil || len(zr.File) != 1 {
+		return nil, fmt.Errorf("unexpected format: not a single-file zip")
+	}
+	f, err := zr.File[0].Open()
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, 64<<20))
+	if err != nil {
+		return nil, err
+	}
+	var out []CodedEvent
+	for _, line := range strings.Split(string(raw), "\n") {
+		c := strings.Split(line, "\t")
+		if len(c) < 61 {
+			continue
+		}
+		at, err := time.Parse("20060102150405", c[59])
+		if err != nil {
+			continue
+		}
+		e := CodedEvent{
+			Root: c[28], Mentions: int(numOr(c[31], 0)), Sources: int(numOr(c[32], 0)), Articles: int(numOr(c[33], 0)), Tone: numOr(c[34], 0),
+			GeoType: int(numOr(c[51], 0)), Place: plain(c[52], 80), Lat: num(c[56]), Lon: num(c[57]), T: at.Unix(), URL: safeURL(strings.TrimSpace(c[60])),
+		}
+		if ct := g.ByFIPS(c[53]); ct != nil {
+			e.ISO3 = ct.ISO3
+		}
+		if u, err := url.Parse(e.URL); err == nil {
+			e.Domain = strings.TrimPrefix(u.Hostname(), "www.")
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+type unrestCell struct {
+	label, place, iso3 string
+	lat, lon           float64
+	t0, t1             int64
+	domains            map[string]bool
+	urls               map[string]bool
+	articles           int
+	link               string
+	best               int
+}
+
+// Unrest distils coded conflict rows into events. A place needs reports from
+// at least three separate outlets before GIOS shows it, because a single
+// article is often coded to the wrong town.
+func Unrest(rows []CodedEvent) []*model.Event {
+	cells := map[string]*unrestCell{}
+	for _, r := range rows {
+		label := cameo[r.Root]
+		if label == "" || r.Root == "15" || r.Root == "17" || r.GeoType < 2 || !validPoint(r.Lat, r.Lon) || r.Domain == "" {
+			continue
+		}
+		if r.Root == "18" || r.Root == "19" || r.Root == "20" {
+			label = "Armed violence"
+		}
+		if r.GeoType == 2 || r.GeoType == 5 { // a whole state is too vague to pin
+			continue
+		}
+		k := fmt.Sprintf("%s|%.1f|%.1f|%d", label, r.Lat, r.Lon, r.T/86400)
+		c := cells[k]
+		if c == nil {
+			c = &unrestCell{label: label, place: r.Place, iso3: r.ISO3, lat: r.Lat, lon: r.Lon, t0: r.T, t1: r.T, domains: map[string]bool{}, urls: map[string]bool{}}
+			cells[k] = c
+		}
+		c.t0, c.t1 = min(c.t0, r.T), max(c.t1, r.T)
+		c.domains[r.Domain] = true
+		if !c.urls[r.URL] {
+			c.urls[r.URL] = true
+			c.articles++
+		}
+		if r.Mentions > c.best {
+			c.best, c.link = r.Mentions, r.URL
+		}
+	}
+	var out []*model.Event
+	for k, c := range cells {
+		if len(c.domains) < 3 {
+			continue
+		}
+		short := strings.SplitN(c.place, ",", 2)[0]
+		country := c.place[strings.LastIndex(c.place, ",")+1:]
+		out = append(out, &model.Event{
+			ID: "gdelt:" + hash(k), Src: "gdelt", Kind: model.Unrest, Title: fmt.Sprintf("%s reports, %s, %s", c.label, short, strings.TrimSpace(country)), Place: c.place,
+			T0: c.t0, T1: c.t1, Upd: c.t1, Geo: true, Lat: round(c.lat, 3), Lon: round(c.lon, 3), ISO3: c.iso3, Mag: float64(len(c.domains)), Unit: "outlets", URL: c.link,
+			Props: map[string]any{"articles": c.articles, "coded": true, "type": c.label},
+		})
+	}
+	return out
+}
+
+const gdeltStep = 15 * 60
+
+func gdeltURL(t int64) string {
+	return "https://data.gdeltproject.org/gdeltv2/" + time.Unix(t, 0).UTC().Format("20060102150405") + ".export.CSV.zip"
+}
+
+// newGDELT keeps a rolling two-day window of conflict rows, so an event keeps
+// gathering reports from file to file.
+func newGDELT(history time.Duration) func(context.Context, *Env) (*Result, error) {
+	var window []CodedEvent
+	var last int64
+	return func(ctx context.Context, env *Env) (*Result, error) {
+		now := env.Now().Unix()
+		if last == 0 {
+			last = now - int64(history.Seconds())
+			last -= last % gdeltStep
+		}
+		res := &Result{}
+		var failed error
+		misses := 0
+		for t := last + gdeltStep; t <= now-120; t += gdeltStep {
+			r, err := env.HTTP.Get(ctx, egress.Req{URL: gdeltURL(t), Fresh: true, Timeout: 25 * time.Second})
+			if err != nil {
+				if r != nil && r.Status == http.StatusNotFound {
+					// Not published yet, or a slot GDELT skipped. Give a fresh
+					// slot an hour before moving past it.
+					if now-t < 3600 {
+						break
+					}
+					if misses++; misses < 40 {
+						last = t
+						continue
+					}
+				}
+				failed = err
+				break
+			}
+			rows, err := ParseGDELT(r.Body, env.Geo)
+			if err != nil {
+				failed = err
+				break
+			}
+			res.Count += len(rows)
+			res.Samples = append(res.Samples, newsVolume(rows, t)...)
+			for _, row := range rows {
+				if row.Root == "14" || row.Root == "18" || row.Root == "19" || row.Root == "20" {
+					window = append(window, row)
+				}
+			}
+			last = t
+		}
+		cut := now - 48*3600
+		keep := window[:0]
+		for _, r := range window {
+			if r.T >= cut {
+				keep = append(keep, r)
+			}
+		}
+		window = keep
+		if failed != nil && res.Count == 0 {
+			return nil, failed
+		}
+		res.Same = res.Count == 0
+		if !res.Same {
+			res.Events = Unrest(window)
+		}
+		return res, nil
+	}
+}
+
+// newsVolume measures how much each theatre is in the news and in what tone.
+func newsVolume(rows []CodedEvent, t int64) []model.Sample {
+	type agg struct {
+		n, conflict int
+		tone        float64
+	}
+	by := map[string]*agg{}
+	for _, iso := range geo.Theatres {
+		by[iso] = &agg{}
+	}
+	for _, r := range rows {
+		a := by[r.ISO3]
+		if a == nil {
+			continue
+		}
+		a.n++
+		a.tone += r.Tone
+		if r.Root >= "14" {
+			a.conflict++
+		}
+	}
+	var out []model.Sample
+	for iso, a := range by {
+		out = append(out, model.Sample{Series: "news." + iso, T: t, V: float64(a.n)}, model.Sample{Series: "conflict." + iso, T: t, V: float64(a.conflict)})
+		if a.n >= 5 {
+			out = append(out, model.Sample{Series: "tone." + iso, T: t, V: round(a.tone/float64(a.n), 2)})
+		}
+	}
+	return out
+}
+
+// ---------------------------------------------------------------- headlines
+
+type outlet struct{ id, name, url, iso3 string }
+
+var outlets = []outlet{
+	{"bbc", "BBC", "https://feeds.bbci.co.uk/news/world/rss.xml", ""},
+	{"aljazeera", "Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", ""},
+	{"guardian", "The Guardian", "https://www.theguardian.com/world/rss", ""},
+	{"dw", "Deutsche Welle", "https://rss.dw.com/rdf/rss-en-world", ""},
+	{"france24", "France 24", "https://www.france24.com/en/rss", ""},
+	{"npr", "NPR", "https://feeds.npr.org/1004/rss.xml", ""},
+	{"un", "UN News", "https://news.un.org/feed/subscribe/en/news/all/rss.xml", ""},
+	{"abc", "ABC Australia", "https://www.abc.net.au/news/feed/51120/rss.xml", ""},
+	{"cna", "CNA", "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6311", ""},
+	{"antara", "Antara", "https://en.antaranews.com/rss/news.xml", "IDN"},
+	{"japantimes", "The Japan Times", "https://www.japantimes.co.jp/feed/", "JPN"},
+	{"premiumtimes", "Premium Times", "https://www.premiumtimesng.com/feed", "NGA"},
+	{"thehindu", "The Hindu", "https://www.thehindu.com/news/international/feeder/default.rss", ""},
+	{"dawn", "Dawn", "https://www.dawn.com/feeds/home", "PAK"},
+	{"agenciabrasil", "Agência Brasil", "https://agenciabrasil.ebc.com.br/en/rss/ultimasnoticias/feed.xml", "BRA"},
+	{"dailystar", "The Daily Star", "https://www.thedailystar.net/frontpage/rss.xml", "BGD"},
+}
+
+// ParseHeadlines places each story by the places its headline names. A
+// national outlet's story with no place named is filed under its own country.
+func ParseHeadlines(b []byte, o outlet, env *Env) ([]*model.Event, error) {
+	items, err := parseFeed(b)
+	if err != nil {
+		return nil, err
+	}
+	now := env.Now().Unix()
+	var out []*model.Event
+	for _, it := range items {
+		title, t, link := plain(it.Title, 180), it.when(), safeURL(it.Link)
+		if link == "" {
+			for _, l := range it.Links {
+				if l.Rel == "" || l.Rel == "alternate" {
+					link = safeURL(l.Href)
+				}
+			}
+		}
+		if title == "" || link == "" || t < now-10*86400 {
+			continue
+		}
+		e := &model.Event{ID: "news:" + hash(link), Src: "news", Kind: model.News, Title: title, Note: plain(it.Desc, 260), T0: min(t, now), T1: min(t, now), Upd: t, URL: link,
+			Props: map[string]any{"outlet": o.name}}
+		if m := env.Geo.Mentions(title); len(m) > 0 {
+			e.Geo, e.Lat, e.Lon, e.ISO3, e.Place = true, m[0].Lat, m[0].Lon, m[0].ISO3, titleCase(m[0].Name)
+			e.Props["places"] = m
+		} else if o.iso3 != "" {
+			e.ISO3 = o.iso3
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+func fetchHeadlines(ctx context.Context, env *Env) (*Result, error) {
+	type got struct {
+		ev   []*model.Event
+		same bool
+		err  error
+	}
+	ch := make(chan got, len(outlets))
+	for _, o := range outlets {
+		go func() {
+			r, err := env.HTTP.Get(ctx, egress.Req{URL: o.url, Timeout: 20 * time.Second})
+			if err != nil {
+				ch <- got{err: err}
+				return
+			}
+			if r.NotModified {
+				ch <- got{same: true}
+				return
+			}
+			ev, err := ParseHeadlines(r.Body, o, env)
+			ch <- got{ev: ev, err: err}
+		}()
+	}
+	res := &Result{}
+	var errs []error
+	for range outlets {
+		g := <-ch
+		if g.err != nil {
+			errs = append(errs, g.err)
+		}
+		res.Events = append(res.Events, g.ev...)
+	}
+	res.Count = len(res.Events)
+	if len(errs) > len(outlets)/2 { // one outlet having a bad day is normal
+		return nil, errors.Join(errs[:3]...)
+	}
+	res.Same = res.Count == 0
+	return res, nil
+}
+
+// ---------------------------------------------------------------- WHO
+
+// ParseWHO reads Disease Outbreak News and places each notice by country.
+func ParseWHO(b []byte, env *Env) (*Result, error) {
+	var doc struct {
+		Value []struct {
+			ItemDefaultURL string `json:"ItemDefaultUrl"`
+			T              string `json:"PublicationDateAndTime"`
+			Title          string
+			DonID          string `json:"DonId"`
+		}
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return nil, fmt.Errorf("unexpected format: %w", err)
+	}
+	var out []*model.Event
+	for _, v := range doc.Value {
+		t := unix(v.T)
+		if t == 0 || v.Title == "" {
+			continue
+		}
+		title := plain(v.Title, 160)
+		e := &model.Event{ID: "who:" + v.ItemDefaultURL, Src: "who", Kind: model.Health, Title: title, T0: t, T1: t, Upd: t,
+			URL: "https://www.who.int/emergencies/disease-outbreak-news/item" + strings.ReplaceAll(v.ItemDefaultURL, " ", ""), Props: map[string]any{}}
+		// Titles end in the place: "Nipah virus infection-India".
+		tail := title[strings.LastIndexAny(title, "-–")+1:]
+		if c := env.Geo.ByName(strings.TrimSpace(tail)); c != nil {
+			e.Geo, e.Lat, e.Lon, e.ISO3, e.Place = true, c.Lat, c.Lon, c.ISO3, c.Name
+		} else if m := env.Geo.Mentions(title); len(m) > 0 {
+			e.Geo, e.Lat, e.Lon, e.ISO3, e.Place = true, m[0].Lat, m[0].Lon, m[0].ISO3, titleCase(m[0].Name)
+		}
+		out = append(out, e)
+	}
+	return eventsResult(out), nil
+}
+
+// ---------------------------------------------------------------- IODA
+
+type iodaRow struct {
+	Location string   `json:"location"`
+	Start    int64    `json:"start"`
+	Duration int64    `json:"duration"`
+	Source   string   `json:"datasource"`
+	Score    *float64 `json:"score"`
+	Name     string   `json:"location_name"`
+}
+
+// Outages merges overlapping alarms from IODA's independent signals: routing
+// tables (BGP), active probing and background traffic. One signal alone needs
+// a strong score; two that agree need much less.
+func Outages(rows []iodaRow, now int64, g *geo.DB) []*model.Event {
+	by := map[string][]iodaRow{}
+	for _, r := range rows {
+		if strings.HasPrefix(r.Location, "country/") && r.Score != nil {
+			by[r.Location[8:]] = append(by[r.Location[8:]], r)
+		}
+	}
+	var out []*model.Event
+	for cc, list := range by {
+		c := g.ByISO2(cc)
+		if c == nil {
+			continue
+		}
+		sort.Slice(list, func(i, j int) bool { return list[i].Start < list[j].Start })
+		for i := 0; i < len(list); {
+			t0, t1 := list[i].Start, list[i].Start+list[i].Duration
+			signals := map[string]float64{}
+			j := i
+			for ; j < len(list) && list[j].Start <= t1+1800; j++ {
+				t1 = max(t1, list[j].Start+list[j].Duration)
+				signals[list[j].Source] = math.Max(signals[list[j].Source], *list[j].Score)
+			}
+			i = j
+			var top float64
+			var names []string
+			strong := 0
+			for s, v := range signals {
+				top = math.Max(top, v)
+				names = append(names, map[string]string{"bgp": "routing", "ping-slash24": "probing", "merit-nt": "background traffic"}[s])
+				if v >= 1000 {
+					strong++
+				}
+			}
+			if top < 6000 && !(strong >= 2 && top >= 2500) {
+				continue
+			}
+			sort.Strings(names)
+			out = append(out, &model.Event{
+				ID: fmt.Sprintf("ioda:%s:%d", cc, t0), Src: "ioda", Kind: model.Outage, Title: "Internet disruption, " + c.Name, Place: c.Name, T0: t0, T1: min(t1, now), Upd: min(t1, now),
+				Open: t1 >= now-1800, Geo: true, Lat: c.Lat, Lon: c.Lon, ISO3: c.ISO3, Mag: math.Round(top), Unit: "IODA score", URL: "https://ioda.inetintel.cc.gatech.edu/country/" + cc,
+				Props: map[string]any{"signals": names, "corroborated": strong >= 2},
+			})
+		}
+	}
+	return out
+}
+
+func fetchIODA(days int) func(context.Context, *Env) (*Result, error) {
+	return func(ctx context.Context, env *Env) (*Result, error) {
+		now := env.Now().Unix()
+		var rows []iodaRow
+		step := int64(7 * 86400)
+		for from := now - int64(days)*86400; from < now; from += step {
+			r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, Timeout: 40 * time.Second, URL: fmt.Sprintf(
+				"https://api.ioda.inetintel.cc.gatech.edu/v2/outages/events?entityType=country&from=%d&until=%d&limit=2000&format=codf", from, min(now, from+step))})
+			if err != nil {
+				return nil, err
+			}
+			var d struct{ Data []iodaRow }
+			if err := json.Unmarshal(r.Body, &d); err != nil {
+				return nil, fmt.Errorf("unexpected format: %w", err)
+			}
+			rows = append(rows, d.Data...)
+		}
+		return &Result{Events: Outages(rows, now, env.Geo), Count: len(rows)}, nil
+	}
+}
+
+// ---------------------------------------------------------------- World Bank
+
+// Indicators shown on every country deck.
+var indicators = []struct{ code, key string }{
+	{"SP.POP.TOTL", "pop"}, {"SP.POP.GROW", "growth"}, {"EN.POP.DNST", "density"}, {"SP.URB.TOTL.IN.ZS", "urban"}, {"SP.DYN.CBRT.IN", "births"}, {"SP.DYN.CDRT.IN", "deaths"},
+	{"SM.POP.NETM", "migration"}, {"SP.DYN.TFRT.IN", "fertility"}, {"SP.DYN.LE00.IN", "life"}, {"SP.DYN.IMRT.IN", "infantMortality"}, {"SP.POP.0014.TO.ZS", "age0"}, {"SP.POP.1564.TO.ZS", "age15"},
+	{"SP.POP.65UP.TO.ZS", "age65"}, {"NY.GDP.MKTP.CD", "gdp"}, {"NY.GDP.PCAP.CD", "gdpPerCapita"}, {"NY.GDP.MKTP.KD.ZG", "gdpGrowth"}, {"FP.CPI.TOTL.ZG", "inflation"}, {"SL.UEM.TOTL.ZS", "unemployment"},
+	{"EG.ELC.ACCS.ZS", "electricity"}, {"IT.NET.USER.ZS", "internet"}, {"SH.MED.BEDS.ZS", "beds"}, {"AG.LND.TOTL.K2", "area"}, {"AG.LND.FRST.ZS", "forest"}, {"EN.ATM.PM25.MC.M3", "pm25"},
+}
+
+// Fact is one country statistic with the year it describes.
+type Fact struct {
+	V    float64 `json:"v"`
+	Year int     `json:"y"`
+}
+
+// CountryStats is a theatre's statistical profile.
+type CountryStats struct {
+	Facts   map[string]Fact `json:"facts"`
+	History [][2]float64    `json:"history"` // year, population
+}
+
+type wbRow struct {
+	Indicator struct{ ID string }
+	ISO3      string `json:"countryiso3code"`
+	Date      string
+	Value     *float64
+}
+
+// parseWB reads the Bank's envelope: a paging header, then the rows.
+func parseWB(b []byte) ([]wbRow, error) {
+	var parts []json.RawMessage
+	var rows []wbRow
+	if err := json.Unmarshal(b, &parts); err != nil || len(parts) < 2 {
+		return nil, fmt.Errorf("unexpected format")
+	}
+	err := json.Unmarshal(parts[1], &rows)
+	return rows, err
+}
+
+func fetchWorldBank(ctx context.Context, env *Env) (*Result, error) {
+	who := strings.Join(geo.Theatres, ";")
+	stats := map[string]*CountryStats{}
+	for _, iso := range geo.Theatres {
+		stats[iso] = &CountryStats{Facts: map[string]Fact{}}
+	}
+	res := &Result{}
+	for _, in := range indicators {
+		r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, URL: fmt.Sprintf("https://api.worldbank.org/v2/country/%s/indicator/%s?format=json&mrnev=1&per_page=60", who, in.code)})
+		if err != nil {
+			return nil, err
+		}
+		rows, err := parseWB(r.Body)
+		if err != nil {
+			continue // an indicator the Bank has retired
+		}
+		for _, w := range rows {
+			if s := stats[w.ISO3]; s != nil && w.Value != nil {
+				y, _ := strconv.Atoi(w.Date)
+				s.Facts[in.key] = Fact{*w.Value, y}
+				res.Count++
+			}
+		}
+	}
+	r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, URL: fmt.Sprintf("https://api.worldbank.org/v2/country/%s/indicator/SP.POP.TOTL?format=json&date=1960:%d&per_page=2000", who, env.Now().Year())})
+	if err != nil {
+		return nil, err
+	}
+	rows, err := parseWB(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range rows {
+		if s := stats[w.ISO3]; s != nil && w.Value != nil {
+			s.History = append(s.History, [2]float64{num(w.Date), *w.Value})
+		}
+	}
+	for _, s := range stats {
+		sort.Slice(s.History, func(i, j int) bool { return s.History[i][0] < s.History[j][0] })
+	}
+	b, err := json.Marshal(stats)
+	res.Blobs = map[string]Blob{"stats": {"application/json", b, env.Now().Unix()}}
+	return res, err
+}
+
+var currency = map[string]string{"IND": "INR", "CHN": "CNY", "IDN": "IDR", "PAK": "PKR", "NGA": "NGN", "BRA": "BRL", "BGD": "BDT", "RUS": "RUB", "ETH": "ETB", "MEX": "MXN", "JPN": "JPY"}
+
+func fetchFX(ctx context.Context, env *Env) (*Result, error) {
+	var rows []struct {
+		Date  string
+		Quote string
+		Rate  float64
+	}
+	ok, err := fetchJSON(ctx, env, "https://api.frankfurter.dev/v2/rates?base=USD", &rows)
+	if err != nil || !ok {
+		return &Result{Same: !ok}, err
+	}
+	type rate struct {
+		Code string  `json:"code"`
+		Rate float64 `json:"rate"`
+		Date string  `json:"date"`
+	}
+	out := map[string]rate{}
+	for iso, code := range currency {
+		for _, r := range rows {
+			if r.Quote == code {
+				out[iso] = rate{code, r.Rate, r.Date}
+			}
+		}
+	}
+	b, err := json.Marshal(out)
+	return &Result{Count: len(out), Blobs: map[string]Blob{"fx": {"application/json", b, env.Now().Unix()}}}, err
+}

@@ -1,0 +1,376 @@
+package sources
+
+import (
+	"math"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"gios/internal/egress"
+	"gios/internal/geo"
+	"gios/internal/model"
+	"gios/internal/store"
+)
+
+var world = func() *geo.DB {
+	g, err := geo.Load()
+	if err != nil {
+		panic(err)
+	}
+	return g
+}()
+
+// The fixtures were captured on 24 December 2026 around 18:30 UTC.
+var captured = time.Date(2026, 12, 24, 18, 35, 0, 0, time.UTC)
+
+func testEnv() *Env { return &Env{Geo: world, Now: func() time.Time { return captured }} }
+
+func fixture(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// checkEvents applies the rules every event must obey whatever its source.
+func checkEvents(t *testing.T, events []*model.Event, atLeast int) {
+	t.Helper()
+	if len(events) < atLeast {
+		t.Fatalf("got %d events, want at least %d", len(events), atLeast)
+	}
+	ids := map[string]bool{}
+	for _, e := range events {
+		switch {
+		case e.ID == "" || ids[e.ID]:
+			t.Errorf("missing or duplicate id %q", e.ID)
+		case e.Title == "" || strings.ContainsAny(e.Title, "<>"):
+			t.Errorf("%s: bad title %q", e.ID, e.Title)
+		case e.T0 < captured.AddDate(-19, 0, 0).Unix() || e.T0 > captured.AddDate(0, 0, 3).Unix():
+			t.Errorf("%s: implausible start %d", e.ID, e.T0)
+		case e.T1 < e.T0:
+			t.Errorf("%s: ends before it starts", e.ID)
+		case e.Geo && !validPoint(e.Lat, e.Lon):
+			t.Errorf("%s: bad position %v,%v", e.ID, e.Lat, e.Lon)
+		case math.IsNaN(e.Mag) || math.IsNaN(e.Depth):
+			t.Errorf("%s: magnitude or depth is not a number", e.ID)
+		case e.URL != "" && !strings.HasPrefix(e.URL, "http"):
+			t.Errorf("%s: unsafe link %q", e.ID, e.URL)
+		}
+		ids[e.ID] = true
+	}
+}
+
+func TestParsersAcceptRealFeeds(t *testing.T) {
+	cases := []struct {
+		file  string
+		parse func([]byte, *Env) (*Result, error)
+		min   int
+	}{
+		{"usgs.json", ParseUSGS, 12}, {"emsc.json", ParseEMSC, 1}, {"bmkg_auto.json", ParseBMKG, 1}, {"bmkg_m5.json", ParseBMKG, 10}, {"bmkg_felt.json", ParseBMKG, 10},
+		{"jma.json", ParseJMA, 8}, {"ptwc.xml", ParseTsunami("ptwc"), 1}, {"eonet.json", ParseEONET, 5}, {"gdacs.json", ParseGDACS, 10}, {"gvp.xml", ParseGVP, 3}, {"vhp.json", ParseHANS, 1},
+		{"nws.json", ParseNWS, 5}, {"wmo.json", ParseWMO, 5}, {"bmkgcap.xml", ParseBMKGWarn, 8}, {"donki_gst.json", ParseDONKI, 3}, {"cad.json", ParseCAD, 0}, {"fireball.json", ParseFireballs, 15}, {"who.json", ParseWHO, 3},
+	}
+	for _, c := range cases {
+		t.Run(c.file, func(t *testing.T) {
+			r, err := c.parse(fixture(t, c.file), testEnv())
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkEvents(t, r.Events, c.min)
+		})
+	}
+}
+
+func TestParsersRejectGarbage(t *testing.T) {
+	for name, parse := range map[string]func([]byte, *Env) (*Result, error){
+		"usgs": ParseUSGS, "emsc": ParseEMSC, "bmkg": ParseBMKG, "jma": ParseJMA, "eonet": ParseEONET, "gdacs": ParseGDACS, "hans": ParseHANS, "nws": ParseNWS, "wmo": ParseWMO, "donki": ParseDONKI, "who": ParseWHO,
+	} {
+		if _, err := parse([]byte("<html>502 Bad Gateway</html>"), testEnv()); err == nil {
+			t.Errorf("%s accepted an error page as data", name)
+		}
+	}
+}
+
+func TestBMKGIsTranslated(t *testing.T) {
+	r, err := ParseBMKG(fixture(t, "bmkg_auto.json"), testEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := r.Events[0]
+	if e.Place != "114 km NW of Pulaukaratung, Sulut" || e.Mag != 5.6 || e.Depth != 53 || e.Lat != 5.62 || e.Lon != 126.52 {
+		t.Errorf("got %q mag %v depth %v at %v,%v", e.Place, e.Mag, e.Depth, e.Lat, e.Lon)
+	}
+	if e.Props["bmkgTsunami"] != false {
+		t.Error(`"Tidak berpotensi tsunami" means no tsunami potential`)
+	}
+	if want := time.Date(2026, 12, 24, 14, 37, 10, 0, time.UTC).Unix(); e.T0 != want {
+		t.Errorf("time %d, want %d", e.T0, want)
+	}
+}
+
+func TestBMKGWarningTimesAreConvertedToUTC(t *testing.T) {
+	r, err := ParseBMKGWarn(fixture(t, "bmkgcap.xml"), testEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range r.Events {
+		if e.Place == "Southeast Sulawesi" {
+			// 25 December 02:30 WITA is 24 December 18:30 UTC.
+			if want := time.Date(2026, 12, 24, 18, 30, 0, 0, time.UTC).Unix(); e.T0 != want {
+				t.Errorf("start %d, want %d", e.T0, want)
+			}
+			if !strings.HasPrefix(e.Title, "Heavy rain with lightning") {
+				t.Errorf("title %q", e.Title)
+			}
+			return
+		}
+	}
+	t.Error("Southeast Sulawesi warning missing")
+}
+
+func TestJMADepthIsKilometres(t *testing.T) {
+	r, _ := ParseJMA(fixture(t, "jma.json"), testEnv())
+	for _, e := range r.Events {
+		if e.ID == "jma:20261224194533" {
+			if e.Depth != 60 || e.Lat != 38.2 || e.Lon != 141.6 || e.Mag != 3.5 {
+				t.Errorf("got depth %v at %v,%v mag %v", e.Depth, e.Lat, e.Lon, e.Mag)
+			}
+			return
+		}
+	}
+	t.Error("Miyagi earthquake missing")
+}
+
+func TestTsunamiBulletinNamesItsQuake(t *testing.T) {
+	r, _ := ParseTsunami("ptwc")(fixture(t, "ptwc.xml"), testEnv())
+	e := r.Events[0]
+	if e.Props["qmag"] != 5.6 || e.Props["qlat"] != 17.34 || e.Props["category"] != "Information" || !strings.HasSuffix(e.URL, ".txt") {
+		t.Errorf("got %+v %s", e.Props, e.URL)
+	}
+}
+
+func TestDONKIKeepsAnalystLinks(t *testing.T) {
+	r, _ := ParseDONKI(fixture(t, "donki_gst.json"), testEnv())
+	for _, e := range r.Events {
+		if e.Props["sub"] == "geomag" {
+			if l, _ := e.Props["linked"].([]string); len(l) != 2 || e.Mag != 5.67 || e.Title != "Geomagnetic storm, G2" {
+				t.Errorf("got %q %v linked %v", e.Title, e.Mag, e.Props["linked"])
+			}
+			return
+		}
+	}
+	t.Error("storm missing")
+}
+
+func TestWMOSkipsCountriesWithRicherFeeds(t *testing.T) {
+	r, _ := ParseWMO(fixture(t, "wmo.json"), testEnv())
+	for _, e := range r.Events {
+		if e.ISO3 == "USA" || e.ISO3 == "IDN" {
+			t.Errorf("%s should come from its national feed", e.Title)
+		}
+	}
+}
+
+func TestGDELT(t *testing.T) {
+	rows, err := ParseGDELT(fixture(t, "gdelt.zip"), world)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1448 {
+		t.Errorf("read %d rows, want 1448", len(rows))
+	}
+	known := 0
+	for _, r := range rows {
+		if r.ISO3 != "" {
+			known++
+		}
+	}
+	if known < len(rows)*85/100 {
+		t.Errorf("only %d of %d rows matched a country", known, len(rows))
+	}
+	checkEvents(t, Unrest(rows), 0)
+}
+
+func TestUnrestNeedsThreeOutlets(t *testing.T) {
+	row := CodedEvent{Root: "14", GeoType: 4, Place: "Bandung, Jawa Barat, Indonesia", ISO3: "IDN", Lat: -6.9, Lon: 107.6, T: captured.Unix()}
+	var rows []CodedEvent
+	for _, d := range []string{"a.com", "a.com", "b.com"} {
+		row.Domain, row.URL = d, "https://"+d+"/"+string(rune('a'+len(rows)))
+		rows = append(rows, row)
+	}
+	if n := len(Unrest(rows)); n != 0 {
+		t.Errorf("two outlets produced %d events", n)
+	}
+	row.Domain, row.URL = "c.com", "https://c.com/x"
+	ev := Unrest(append(rows, row))
+	if len(ev) != 1 || ev[0].Title != "Protest reports, Bandung, Indonesia" {
+		t.Errorf("three outlets produced %v", ev)
+	}
+}
+
+func TestHeadlines(t *testing.T) {
+	for _, id := range []string{"bbc", "dw", "guardian", "antara", "un"} {
+		for _, o := range outlets {
+			if o.id != id {
+				continue
+			}
+			ev, err := ParseHeadlines(fixture(t, "rss_"+id+".xml"), o, testEnv())
+			if err != nil {
+				t.Fatalf("%s: %v", id, err)
+			}
+			checkEvents(t, ev, 8)
+		}
+	}
+}
+
+func TestOutagesNeedStrengthOrAgreement(t *testing.T) {
+	s := func(v float64) *float64 { return &v }
+	now := captured.Unix()
+	row := func(src string, start int64, score float64) iodaRow {
+		return iodaRow{Location: "country/PK", Start: start, Duration: 3600, Source: src, Score: s(score)}
+	}
+	if n := len(Outages([]iodaRow{row("bgp", now-7200, 2600)}, now, world)); n != 0 {
+		t.Error("one weak signal should not be an outage")
+	}
+	if n := len(Outages([]iodaRow{row("bgp", now-7200, 9000)}, now, world)); n != 1 {
+		t.Error("one strong signal should be an outage")
+	}
+	ev := Outages([]iodaRow{row("bgp", now-7200, 2600), row("merit-nt", now-7000, 1500)}, now, world)
+	if len(ev) != 1 || ev[0].Props["corroborated"] != true || ev[0].ISO3 != "PAK" {
+		t.Errorf("two agreeing signals: %+v", ev)
+	}
+}
+
+func TestAirEpisodes(t *testing.T) {
+	c := world.Cities[0]
+	pts := make([]store.Point, 240)
+	for i := range pts {
+		pts[i] = store.Point{T: int64(i) * 3600, V: 80}
+	}
+	for i := 100; i < 110; i++ {
+		pts[i].V = 210
+	}
+	pts[50].V = 400 // a single bad hour is a glitch, not an episode
+	ev := AirEpisodes(c, pts)
+	if len(ev) != 1 || ev[0].T0 != 100*3600 || ev[0].T1 != 109*3600 || ev[0].Props["surge"] != true || ev[0].Open {
+		t.Fatalf("got %+v", ev)
+	}
+	for i := range pts {
+		pts[i].V = 190
+	}
+	if ev = AirEpisodes(c, pts); len(ev) != 1 || ev[0].Props["surge"] != false {
+		t.Error("chronically bad air must not count as a surge")
+	}
+}
+
+func TestStormEpisodes(t *testing.T) {
+	kp := []float64{2, 4.33, 4.67, 5.67, 3, 5, 1, 1, 1, 7}
+	pts := make([]store.Point, len(kp))
+	for i, v := range kp {
+		pts[i] = store.Point{T: int64(i+1) * 10800, V: v}
+	}
+	ev := StormEpisodes("swpc", pts)
+	if len(ev) != 2 || ev[0].Title != "Geomagnetic storm, G2" || ev[1].Title != "Geomagnetic storm, G3" {
+		t.Fatalf("got %d: %+v", len(ev), ev)
+	}
+}
+
+func TestFlareClass(t *testing.T) {
+	for flux, want := range map[float64]string{3.2e-6: "C3.2", 1e-4: "X1.0", 2.5e-5: "M2.5", 4.4e-7: "B4.4"} {
+		if got := FlareClass(flux); got != want {
+			t.Errorf("%g is %s, want %s", flux, got, want)
+		}
+	}
+}
+
+func TestFIRMSClustering(t *testing.T) {
+	csv := "latitude,longitude,bright_ti4,scan,track,acq_date,acq_time,satellite,confidence,version,bright_ti5,frp,daynight\n"
+	line := func(lat, lon string, conf, frp string) string {
+		return lat + "," + lon + ",330,0.4,0.4,2026-12-24,0630,N20," + conf + ",2.0NRT,280," + frp + ",D\n"
+	}
+	for i := 0; i < 5; i++ {
+		csv += line("-2.05", "113.0"+string(rune('1'+i)), "nominal", "80")
+	}
+	csv += line("-2.05", "113.09", "low", "900") // sun glint
+	csv += line("40.00", "-100.0", "high", "12") // one small field burn
+	spots, err := ParseFIRMS(strings.NewReader(csv))
+	if err != nil || len(spots) != 6 {
+		t.Fatalf("%d detections, err %v", len(spots), err)
+	}
+	ev := ClusterFires(spots, nil)
+	if len(ev) != 1 || ev[0].Mag != 400 || ev[0].Props["detections"] != 5 {
+		t.Fatalf("got %+v", ev)
+	}
+	mask := map[[2]int]bool{{int(math.Floor(-2.05 / fireCellDeg)), 1130}: true}
+	if n := len(ClusterFires(spots, mask)); n != 0 {
+		t.Error("a permanent heat source should be masked")
+	}
+	if n := len(packFires(spots, captured.Unix())); n != 6*12 {
+		t.Errorf("packed %d bytes", n)
+	}
+}
+
+func TestDODS(t *testing.T) {
+	v, err := parseDODS(fixture(t, "gfs.dods"), 1, 7, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v[0][0]; math.Abs(float64(got)-9.487) > 0.01 { // the same cell read as CSV gave 9.487029
+		t.Errorf("first value %v", got)
+	}
+	if _, err := parseDODS(fixture(t, "gfs.dods")[:300], 1, 7, 12); err == nil {
+		t.Error("accepted a truncated grid")
+	}
+}
+
+func TestOpenSkyKeepsOnlyAirborne(t *testing.T) {
+	f, err := ParseOpenSky(fixture(t, "opensky.json"))
+	if err != nil || len(f.Lat) == 0 || len(f.Lat) != len(f.Call) || len(f.Lat) != len(f.Track) {
+		t.Fatalf("%+v %v", f, err)
+	}
+	for _, a := range f.Age {
+		if a > 60 {
+			t.Error("kept a stale aircraft")
+		}
+	}
+}
+
+func TestEverySourceStaysOnTheAllowlist(t *testing.T) {
+	urls := []string{gdeltURL(captured.Unix()), firmsBase + "24h.csv", swpc}
+	for _, o := range outlets {
+		urls = append(urls, o.url)
+	}
+	for layer := range Layers {
+		u, ok := TileURL(layer, "2026-12-24", 3, 1, 2)
+		if !ok {
+			t.Errorf("no tile address for %s", layer)
+		}
+		urls = append(urls, u)
+	}
+	for _, s := range urls {
+		u, err := url.Parse(s)
+		if err != nil || egress.Check(u) != nil {
+			t.Errorf("%s would be blocked", s)
+		}
+	}
+	for _, bad := range []struct {
+		date      string
+		z, row, c int
+	}{{"../../etc", 3, 1, 1}, {"2026-12-24", 99, 0, 0}, {"2026-12-24", 3, -1, 0}} {
+		if u, ok := TileURL("truecolor", bad.date, bad.z, bad.row, bad.c); ok {
+			t.Errorf("built %s from bad input", u)
+		}
+	}
+}
+
+func TestSafeURL(t *testing.T) {
+	for in, want := range map[string]string{"javascript:alert(1)": "", " https://a.b/c ": "https://a.b/c", "data:text/html,x": "", "": ""} {
+		if got := safeURL(in); got != want {
+			t.Errorf("%q became %q", in, got)
+		}
+	}
+}
