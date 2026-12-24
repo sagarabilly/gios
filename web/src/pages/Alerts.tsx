@@ -65,10 +65,10 @@ export function Alerts() {
 }
 
 export function Row(p: { e: Ev; note?: string }) {
-  // The title of an earthquake and the reason for an outage already give the size.
-  const size = () => (p.e.kind === 'quake' ? `${num(p.e.depth)} km deep` : p.e.kind === 'outage' ? '' : measure(p.e))
+  // The title of an earthquake and the reason for an outage or storm already give the size.
+  const size = () => (p.e.kind === 'quake' ? `${num(p.e.depth)} km deep` : p.e.kind === 'outage' || (p.e.kind === 'storm' && p.e.why?.startsWith('Winds')) ? '' : measure(p.e))
   const why = () => (p.e.kind === 'news' ? p.e.tag : p.e.kind === 'quake' && p.e.why?.startsWith('Magnitude') ? '' : p.e.why)
-  const sub = () => [p.note, size(), why()].filter(Boolean).join('. ')
+  const sub = () => [p.note, size(), why()].filter(Boolean).map((s) => s![0].toUpperCase() + s!.slice(1)).join('. ')
   return (
     <button class={`alert l${p.e.level}`} classList={{ new: p.e.level >= 2 && !isAcked(p.e), seen: isAcked(p.e) }} aria-current={selected() === p.e.id}
       onClick={() => { chooseEvent(p.e.id); if (p.e.level >= 2) acknowledge([p.e]) }}>
@@ -140,7 +140,7 @@ function Detail(p: { a: Answer }) {
       </div>
       <dl class="pairs" style={{ 'margin-top': '10px' }}>
         <dt>When</dt><dd class="mono">{when()}</dd>
-        <Show when={measure(e() as Ev)}><dt>Measured</dt><dd class="mono">{measure(e() as Ev)}{e().kind === 'quake' ? `, ${num(e().depth)} km deep` : ''}</dd></Show>
+        <Show when={measure(e() as Ev)}><dt>Measured</dt><dd class="mono">{measure(e() as Ev)}{e().kind === 'quake' ? `, ${num(e().depth)} km deep` : e().now && e().mag! > e().now! * 1.05 ? `, ${measure({ ...e(), now: undefined } as Ev)}` : ''}</dd></Show>
         <Show when={e().geo}>
           <dt>Where</dt>
           <dd>{e().place && !e().title.includes(e().place!) ? `${e().place}. ` : ''}<span class="mono">{coords(e().lat, e().lon, 2)}</span>{e().iso3 && !e().title.includes(countryName(e().iso3)) ? `, ${countryName(e().iso3)}` : ''}</dd>

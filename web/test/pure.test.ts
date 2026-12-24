@@ -33,12 +33,17 @@ describe('numbers', () => {
   })
   it('names the headline measurement of each kind', () => {
     expect(measure({ kind: 'quake', mag: 5.24 })).toBe('M 5.2')
-    expect(measure({ kind: 'storm', mag: 64.8 })).toBe('65 kt')
-    expect(measure({ kind: 'air', mag: 812 })).toBe('AQI 500+')
+    expect(measure({ kind: 'storm', mag: 64.8, now: 55 })).toBe('55 kt')
+    expect(measure({ kind: 'air', mag: 812, now: 233 })).toBe('AQI 233')
     expect(measure({ kind: 'fire', mag: 3214, unit: 'MW' })).toBe('3,214 MW')
     expect(measure({ kind: 'fire', mag: 5340, unit: 'hectare' })).toBe('5,340 ha')
     expect(measure({ kind: 'outage', mag: 38, unit: '%' })).toBe('−38%')
     expect(measure({ kind: 'volcano' })).toBe('')
+  })
+  it('never passes off a peak as the present', () => {
+    expect(measure({ kind: 'storm', mag: 131 })).toBe('up to 131 kt')
+    expect(measure({ kind: 'air', mag: 812 })).toBe('peak AQI 500+')
+    expect(measure({ kind: 'space', sub: 'geomag', mag: 5.67 })).toBe('peak Kp 5.7')
   })
   it('grades solar flares by their X-ray flux', () => {
     expect([1.2e-5, 3.2e-6, 4.4e-7, 2.1e-4, 1.5e-3, 0].map(xrayClass)).toEqual(['M1.2', 'C3.2', 'B4.4', 'X2.1', 'X15.0', '–'])

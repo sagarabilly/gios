@@ -10,8 +10,11 @@ export interface Ev {
   id: string; src: string; n?: number; kind: Kind; sub?: string; title: string
   t0: number; t1: number; open?: boolean
   geo?: boolean; lat: number; lon: number; r?: number; iso3?: string
-  mag?: number; unit?: string; depth?: number
+  /** For spells such as storms and smog: the strongest reading, and the latest one while it lasts. */
+  mag?: number; now?: number; unit?: string; depth?: number
   level: Level; why?: string; tag?: string; track?: TrackPoint[]
+  /** How it was graded at its strongest, if that differs from today. */
+  worst?: { level: Level; why: string }
 }
 
 /** The same event with everything the server knows about it. */

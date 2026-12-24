@@ -202,6 +202,37 @@ func TestCoverageBooks(t *testing.T) {
 	}
 }
 
+// TestAdvisoriesBecomeATrack: the hurricane centre only gives the current
+// position. The path, the start and the peak have to be remembered here.
+func TestAdvisoriesBecomeATrack(t *testing.T) {
+	r := newRig(t)
+	fix := func(at int64, lat, wind float64) *event {
+		return &event{ID: "nhc:al012027", Src: "nhc", Kind: model.Storm, Title: "Hurricane Ana", T0: at, T1: at, Open: true, Geo: true, Lat: lat, Lon: -60, Mag: wind, Now: wind,
+			Track: []model.TrackPoint{{T: at, Lat: lat, Lon: -60, Wind: wind}}}
+	}
+	r.feed("nhc", true, fix(t0, 15, 70))
+	r.feed("nhc", true, fix(t0+6*3600, 16, 110))
+	r.feed("nhc", true, fix(t0+6*3600, 16.1, 112)) // the same advisory, corrected
+	r.feed("nhc", true, fix(t0+12*3600, 17, 60))
+	r.open() // and it survives a restart
+	r.fold()
+	storms := func() []*event { return r.Events(func(e *event) bool { return e.Kind == model.Storm }) }
+	if l := storms(); len(l) != 1 {
+		t.Fatalf("%d storms", len(l))
+	}
+	e := storms()[0]
+	if len(e.Track) != 3 || e.T0 != t0 || e.Mag != 112 || e.Now != 60 || e.Level != model.Advisory || e.Lat != 17 {
+		t.Errorf("got %d fixes, start %d, peak %v, now %v, %v", len(e.Track), e.T0-t0, e.Mag, e.Now, e.Level)
+	}
+	if x := light(e); x.Worst == nil || x.Worst.Level != model.Warning || x.Now != 60 {
+		t.Errorf("the interface is not told about the peak: %+v", x)
+	}
+	r.feed("nhc", true) // dropped from the list: it is over
+	if e := storms()[0]; e.Open || e.Now != 0 || e.Level != model.Warning {
+		t.Errorf("after the end: %+v", e)
+	}
+}
+
 // TestHealthSurvivesARestart makes sure a restart neither forgets what a feed
 // last reported nor calls a feed healthy that has been silent too long.
 func TestHealthSurvivesARestart(t *testing.T) {

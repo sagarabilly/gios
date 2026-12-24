@@ -58,6 +58,7 @@ func ParseEONET(b []byte, env *Env) (*Result, error) {
 			continue
 		}
 		e := &model.Event{ID: "eonet:" + v.ID, Src: "eonet", Kind: kind, Title: plain(v.Title, 120), Geo: true, Open: v.Closed == nil, Props: map[string]any{}}
+		at := int64(0) // when the size kept so far was measured
 		for _, g := range v.Geometry {
 			var xy []float64
 			t := unix(g.Date)
@@ -66,9 +67,11 @@ func ParseEONET(b []byte, env *Env) (*Result, error) {
 			}
 			p := model.TrackPoint{T: t, Lat: round(xy[1], 3), Lon: round(xy[0], 3)}
 			if g.MagnitudeValue != nil && g.MagnitudeUnit != nil {
-				e.Mag, e.Unit = *g.MagnitudeValue, *g.MagnitudeUnit
-				if e.Unit == "kts" {
-					p.Wind = e.Mag
+				switch m, unit := *g.MagnitudeValue, *g.MagnitudeUnit; {
+				case unit == "kts":
+					p.Wind, e.Mag, e.Unit = m, math.Max(e.Mag, m), unit
+				case t >= at:
+					e.Mag, e.Unit, at = m, unit, t
 				}
 			}
 			e.Track = append(e.Track, p)
@@ -81,6 +84,8 @@ func ParseEONET(b []byte, env *Env) (*Result, error) {
 		e.T0, e.T1, e.Upd, e.Lat, e.Lon = e.Track[0].T, last.T, last.T, last.Lat, last.Lon
 		if v.Closed != nil {
 			e.T1 = max(e.T1, unix(*v.Closed))
+		} else {
+			e.Now = last.Wind
 		}
 		if e.Unit == "acres" { // metric everywhere
 			e.Mag, e.Unit = round(e.Mag*0.40469, 0), "ha"
@@ -323,7 +328,7 @@ func ParseNHC(b []byte, env *Env) (*Result, error) {
 		wind := numOr(s.Intensity, 0)
 		out = append(out, locate(env, &model.Event{
 			ID: "nhc:" + s.ID, Src: "nhc", Kind: model.Storm, Title: c + " " + s.Name, T0: t, T1: t, Upd: t, Open: true, Geo: true,
-			Lat: s.Latitude, Lon: s.Longitude, Mag: wind, Unit: "kts", URL: "https://www.nhc.noaa.gov/",
+			Lat: s.Latitude, Lon: s.Longitude, Mag: wind, Now: wind, Unit: "kts", URL: "https://www.nhc.noaa.gov/",
 			Track: []model.TrackPoint{{T: t, Lat: s.Latitude, Lon: s.Longitude, Wind: wind}},
 			Props: map[string]any{"pressure": numOr(s.Pressure, 0)},
 		}, 300))

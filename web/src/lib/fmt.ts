@@ -71,17 +71,17 @@ export function km(v: number): string {
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 export const compass = (deg: number) => POINTS[Math.round((((deg % 360) + 360) % 360) / 45) % 8]
 
-/** The headline measurement of an event, such as M 6.1 or 95 kt. */
-export function measure(e: Pick<Ev, 'kind' | 'mag' | 'unit' | 'sub'>): string {
+/** The headline measurement of an event, such as M 6.1 or 95 kt. A peak is always called one. */
+export function measure(e: Pick<Ev, 'kind' | 'mag' | 'now' | 'unit' | 'sub'>): string {
   const m = e.mag
   if (!m) return ''
   switch (e.kind) {
     case 'quake': return `M ${m.toFixed(1)}`
-    case 'storm': return `${Math.round(m)} kt`
-    case 'air': return `AQI ${aqi(m)}`
+    case 'storm': return e.now ? `${Math.round(e.now)} kt` : `up to ${Math.round(m)} kt`
+    case 'air': return e.now ? `AQI ${aqi(e.now)}` : `peak AQI ${aqi(m)}`
     case 'fire': return `${num(m)} ${e.unit === 'MW' ? 'MW' : 'ha'}`
     case 'outage': return e.unit === '%' ? `−${Math.round(m)}%` : ''
-    case 'space': return e.sub === 'geomag' ? `Kp ${m.toFixed(1)}` : `${short(m)}${e.unit ? ' ' + e.unit : ''}`
+    case 'space': return e.sub === 'geomag' ? `peak Kp ${m.toFixed(1)}` : `${short(m)}${e.unit ? ' ' + e.unit : ''}`
     default: return `${short(m)}${e.unit ? ' ' + e.unit : ''}`
   }
 }

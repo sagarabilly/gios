@@ -1,5 +1,5 @@
 import type { City, Ev, Theatre } from '../lib/types'
-import { aqi, coords, measure, num, span } from '../lib/fmt'
+import { coords, measure, num, span } from '../lib/fmt'
 import { vec, type V3 } from '../lib/sphere'
 import { alpha, CYAN, DIM, INK, LEVEL_INK } from '../lib/theme'
 import { crewed } from './sats'
@@ -229,7 +229,7 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd
 function tag(e: Ev): string {
   switch (e.kind) {
     case 'quake': return `M ${(e.mag ?? 0).toFixed(1)}`
-    case 'air': return `AQI ${aqi(e.mag)}  ${e.title.replace(/^Unhealthy air, /, '')}`
+    case 'air': return `${measure(e)}  ${e.title.replace(/^Unhealthy air, /, '')}`
     case 'storm': return e.title.replace(/^(Tropical (Cyclone|Storm|Depression)|Typhoon|Hurricane) /, '')
     case 'outage': return `Internet, ${e.title.replace(/^Internet disruption, /, '')}`
     case 'volcano': case 'fire': return e.title.replace(/ volcano\b.*$/, '').replace(/^Wildfire (?!in)/, '')

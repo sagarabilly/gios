@@ -188,6 +188,17 @@ func (h *Hub) adopt(e *event, taken map[string]bool) (keep, archive *event) {
 		if old := pool[e.ID]; old != nil {
 			return fusion.Continue(old, e)
 		}
+	case e.Src == "nhc":
+		// Each advisory gives one position. Strung together they are the track.
+		if old := pool[e.ID]; old != nil && old.T1 <= e.T1 && len(e.Track) > 0 {
+			c := *e
+			c.T0, c.Mag, c.Track = min(old.T0, e.T0), math.Max(old.Mag, e.Mag), slices.Clone(old.Track)
+			if n := len(c.Track); n > 0 && c.Track[n-1].T >= e.Track[0].T {
+				c.Track = c.Track[:n-1]
+			}
+			c.Track = append(c.Track, e.Track...)
+			return &c, nil
+		}
 	case spells[e.Src]:
 		if old := pool[h.latest[e.Src+"|"+e.Title]]; old != nil && old.ID != e.ID && gap(old, e) <= 6*3600 {
 			return join(old), nil
@@ -394,17 +405,30 @@ type Light struct {
 	R     float64            `json:"r,omitempty"`
 	ISO3  string             `json:"iso3,omitempty"`
 	Mag   float64            `json:"mag,omitempty"`
+	Now   float64            `json:"now,omitempty"`
 	Unit  string             `json:"unit,omitempty"`
 	Depth float64            `json:"depth,omitempty"`
 	Level model.Level        `json:"level"`
 	Why   string             `json:"why,omitempty"`
+	Worst *Worst             `json:"worst,omitempty"`
 	Tag   string             `json:"tag,omitempty"` // newsroom or issuing centre
 	Track []model.TrackPoint `json:"track,omitempty"`
 }
 
+// Worst is how an ongoing event was graded at its strongest, where that differs.
+type Worst struct {
+	Level model.Level `json:"level"`
+	Why   string      `json:"why"`
+}
+
 func light(e *event) Light {
 	l := Light{ID: e.ID, Src: e.Src, Kind: e.Kind, Title: e.Title, T0: e.T0, T1: e.T1, Open: e.Open, Geo: e.Geo, Lat: e.Lat, Lon: e.Lon, R: e.Radius, ISO3: e.ISO3,
-		Mag: e.Mag, Unit: e.Unit, Depth: e.Depth, Level: e.Level, Why: e.Why, Track: e.Track}
+		Mag: e.Mag, Now: e.Now, Unit: e.Unit, Depth: e.Depth, Level: e.Level, Why: e.Why, Track: e.Track}
+	if e.Now > 0 {
+		if level, why := fusion.AtWorst(e); level != e.Level || why != e.Why {
+			l.Worst = &Worst{level, why}
+		}
+	}
 	if len(e.Reports) > 1 {
 		l.N = len(e.Reports)
 	}

@@ -8,6 +8,15 @@ import (
 	"gios/internal/model"
 )
 
+// AtWorst grades an ongoing event by its strongest reading instead of its
+// latest. Replays use it, because yesterday's storm was not yet today's.
+func AtWorst(e *event) (model.Level, string) {
+	c := *e
+	c.Now = 0
+	Grade(&c, nil)
+	return c.Level, c.Why
+}
+
 // Grade sets an event's level and says in plain words what set it. An
 // authority's own assessment outranks a rule of thumb, and anything coded by
 // software from news text never counts for more than an advisory.
@@ -82,14 +91,21 @@ func Grade(e *event, g *geo.DB) {
 		}
 		raise(model.Advisory, "Active in the latest volcanic activity report")
 
-	case model.Storm:
+	case model.Storm: // while it lasts, how it stands counts, not its worst day
+		wind, of, peak := e.Mag, "up to", ""
+		if e.Now > 0 {
+			wind, of = e.Now, "of"
+			if e.Mag >= e.Now+10 {
+				peak = fmt.Sprintf(". Peaked at %.0f kt", e.Mag)
+			}
+		}
 		switch {
-		case e.Mag >= 96:
-			raise(model.Warning, "Winds of %.0f kt, category 3 or stronger", e.Mag)
-		case e.Mag >= 64:
-			raise(model.Caution, "Winds of %.0f kt, hurricane strength", e.Mag)
-		case e.Mag >= 34:
-			raise(model.Advisory, "Winds of %.0f kt, storm strength", e.Mag)
+		case wind >= 96:
+			raise(model.Warning, "Winds %s %.0f kt, category 3 or stronger%s", of, wind, peak)
+		case wind >= 64:
+			raise(model.Caution, "Winds %s %.0f kt, hurricane strength%s", of, wind, peak)
+		case wind >= 34:
+			raise(model.Advisory, "Winds %s %.0f kt, storm strength%s", of, wind, peak)
 		}
 
 	case model.Flood, model.Weather:
@@ -131,17 +147,29 @@ func Grade(e *event, g *geo.DB) {
 	case model.Air:
 		// Weeks of bad air are a standing condition. A sudden turn is news.
 		chronic := e.Props["surge"] == false || e.T1-e.T0 > 14*86400
+		aqi, peak := e.Mag, ""
+		if e.Now > 0 {
+			aqi = e.Now
+			chronic = chronic || e.Now < 1.5*val("norm")
+			if e.Mag > 500 && e.Now <= 500 {
+				peak = ". Peaked at 500+"
+			} else if e.Mag >= 1.2*e.Now && e.Now <= 500 {
+				peak = fmt.Sprintf(". Peaked at %.0f", e.Mag)
+			}
+		}
 		switch {
-		case e.Mag > 300 && !chronic:
-			raise(model.Warning, "Hazardous, and well above normal here")
-		case e.Mag > 300:
-			raise(model.Caution, "Hazardous, though not unusual here")
-		case e.Mag > 200 && !chronic:
-			raise(model.Caution, "Very unhealthy, and well above normal here")
-		case e.Mag > 200:
-			raise(model.Advisory, "Very unhealthy, though not unusual here")
+		case aqi > 300 && !chronic:
+			raise(model.Warning, "Hazardous, and well above normal here%s", peak)
+		case aqi > 300:
+			raise(model.Caution, "Hazardous, though not unusual here%s", peak)
+		case aqi > 200 && !chronic:
+			raise(model.Caution, "Very unhealthy, and well above normal here%s", peak)
+		case aqi > 200:
+			raise(model.Advisory, "Very unhealthy, though not unusual here%s", peak)
+		case aqi > 150:
+			raise(model.Advisory, "Unhealthy for everyone%s", peak)
 		default:
-			raise(model.Advisory, "Unhealthy for everyone")
+			raise(model.Advisory, "Easing%s", peak)
 		}
 
 	case model.Drought:

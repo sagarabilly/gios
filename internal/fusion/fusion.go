@@ -342,6 +342,7 @@ func (m matcher) fuse(kind model.Kind, l []*event) *event {
 			}
 		}
 	case model.Storm:
+		e.Now = winds(l)
 		for _, r := range l {
 			e.Mag = math.Max(e.Mag, r.Mag)
 		}
@@ -349,7 +350,33 @@ func (m matcher) fuse(kind model.Kind, l []*event) *event {
 	for _, r := range l {
 		e.T0, e.T1, e.Open = min(e.T0, r.T0), max(e.T1, r.T1), e.Open || r.Open
 	}
+	if !e.Open {
+		e.Now = 0
+	}
 	return &e
+}
+
+// winds finds how strong a storm is now: the newest fix that carries a wind.
+// It returns 0 when that cannot be told, because the fix is old, or because
+// another agency reports stronger winds than the whole track shows, so the
+// storm may have grown since.
+func winds(l []*event) float64 {
+	var now, top, claimed float64
+	var fix, last int64
+	official := false
+	for _, r := range l {
+		claimed, last = math.Max(claimed, r.Mag), max(last, r.T1)
+		if n := len(r.Track); n > 0 && r.Track[n-1].Wind > 0 && r.Track[n-1].T > fix {
+			fix, now, top, official = r.Track[n-1].T, r.Track[n-1].Wind, 0, r.Src == "nhc"
+			for _, p := range r.Track {
+				top = math.Max(top, p.Wind)
+			}
+		}
+	}
+	if last-fix > 36*3600 || !official && claimed > top+5 {
+		return 0
+	}
+	return now
 }
 
 func tsunamiRank(category string) int {

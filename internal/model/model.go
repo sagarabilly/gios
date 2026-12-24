@@ -84,7 +84,8 @@ type Event struct {
 	Radius float64 `json:"r,omitempty"` // footprint or uncertainty, km
 	ISO3   string  `json:"iso3,omitempty"`
 	Place  string  `json:"place,omitempty"`
-	Mag    float64 `json:"mag,omitempty"`
+	Mag    float64 `json:"mag,omitempty"` // for spells such as storms and smog, the strongest reading
+	Now    float64 `json:"now,omitempty"` // and the latest one, while it lasts
 	Unit   string  `json:"unit,omitempty"`
 	Depth  float64 `json:"depth,omitempty"` // km, earthquakes only
 	Level  Level   `json:"level"`

@@ -298,11 +298,37 @@ func TestAirEpisodes(t *testing.T) {
 	if len(ev) != 1 || ev[0].T0 != 100*3600 || ev[0].T1 != 109*3600 || ev[0].Props["surge"] != true || ev[0].Open {
 		t.Fatalf("got %+v", ev)
 	}
+	for i := 230; i < 240; i++ { // still going, but past its worst
+		pts[i].V = 500 - 30*float64(i-230)
+	}
+	if ev = AirEpisodes(c, pts); len(ev) != 2 || !ev[1].Open || ev[1].Mag != 500 || ev[1].Now != 230 || ev[0].Now != 0 {
+		t.Errorf("an ongoing spell: %+v", ev)
+	}
 	for i := range pts {
 		pts[i].V = 190
 	}
 	if ev = AirEpisodes(c, pts); len(ev) != 1 || ev[0].Props["surge"] != false {
 		t.Error("chronically bad air must not count as a surge")
+	}
+}
+
+// TestStormsKeepPeakAndPresent: the list gives one wind per position. The
+// strongest and the latest are different things.
+func TestStormsKeepPeakAndPresent(t *testing.T) {
+	const doc = `{"events":[
+	 {"id":"A","title":"Tropical Cyclone Zita","closed":null,"categories":[{"id":"severeStorms"}],"sources":[],"geometry":[
+	  {"date":"2026-12-23T00:00:00Z","type":"Point","coordinates":[-149,-13],"magnitudeValue":65,"magnitudeUnit":"kts"},
+	  {"date":"2026-12-24T00:00:00Z","type":"Point","coordinates":[-149,-14],"magnitudeValue":55,"magnitudeUnit":"kts"},
+	  {"date":"2026-12-22T00:00:00Z","type":"Point","coordinates":[-149,-12],"magnitudeValue":40,"magnitudeUnit":"kts"}]},
+	 {"id":"B","title":"Tropical Cyclone Yani","closed":"2026-12-21T00:00:00Z","categories":[{"id":"severeStorms"}],"sources":[],"geometry":[
+	  {"date":"2026-12-20T00:00:00Z","type":"Point","coordinates":[-165,-11],"magnitudeValue":85,"magnitudeUnit":"kts"},
+	  {"date":"2026-12-21T00:00:00Z","type":"Point","coordinates":[-165,-10],"magnitudeValue":35,"magnitudeUnit":"kts"}]}]}`
+	r, err := ParseEONET([]byte(doc), &Env{Geo: world})
+	if err != nil || len(r.Events) != 2 {
+		t.Fatal(err, r)
+	}
+	if a, b := r.Events[0], r.Events[1]; a.Mag != 65 || a.Now != 55 || !a.Open || b.Mag != 85 || b.Now != 0 || b.Open {
+		t.Errorf("got %+v and %+v", a, b)
 	}
 }
 

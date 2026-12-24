@@ -571,7 +571,9 @@ func AirEpisodes(c geo.City, pts []store.Point) []*model.Event {
 		}
 	}
 	if cur != nil && len(pts) > 0 {
-		cur.Open = pts[len(pts)-1].T-cur.T1 <= 6*3600
+		if last := pts[len(pts)-1]; last.T-cur.T1 <= 6*3600 {
+			cur.Open, cur.Now = true, last.V
+		}
 	}
 	flush()
 	return out

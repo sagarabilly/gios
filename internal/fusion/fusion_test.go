@@ -225,6 +225,64 @@ func TestGrades(t *testing.T) {
 	}
 }
 
+// TestSpellsAreJudgedByToday: a storm or smog that has eased must not keep
+// alarming with last week's figure, but its peak is still told.
+func TestSpellsAreJudgedByToday(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		e           event
+		want, worst model.Level
+		says        string
+	}{
+		{"storm past its peak", event{Kind: model.Storm, Mag: 131, Now: 45}, model.Advisory, model.Warning, "Winds of 45 kt, storm strength. Peaked at 131 kt"},
+		{"storm at its peak", event{Kind: model.Storm, Mag: 100, Now: 100}, model.Warning, model.Warning, "Winds of 100 kt, category 3 or stronger"},
+		{"storm of unknown strength now", event{Kind: model.Storm, Mag: 100}, model.Warning, model.Warning, "Winds up to 100 kt, category 3 or stronger"},
+		{"smog easing", event{Kind: model.Air, Mag: 653, Now: 233, Props: map[string]any{"surge": true, "norm": 120.0}}, model.Caution, model.Warning, "Very unhealthy, and well above normal here. Peaked at 500+"},
+		{"smog back to its usual level", event{Kind: model.Air, Mag: 480, Now: 233, Props: map[string]any{"surge": true, "norm": 200.0}}, model.Advisory, model.Warning, "Very unhealthy, though not unusual here. Peaked at 480"},
+		{"smog at its worst today", event{Kind: model.Air, Mag: 404, Now: 404, Props: map[string]any{"surge": true, "norm": 210.0}}, model.Warning, model.Warning, "Hazardous, and well above normal here"},
+		{"smog lifting", event{Kind: model.Air, Mag: 190, Now: 120, Props: map[string]any{"surge": true, "norm": 90.0}}, model.Advisory, model.Advisory, "Easing. Peaked at 190"},
+	} {
+		c.e.Open = true
+		Grade(&c.e, world)
+		worst, _ := AtWorst(&c.e)
+		if c.e.Level != c.want || c.e.Why != c.says || worst != c.worst {
+			t.Errorf("%s: %v %q, at worst %v", c.name, c.e.Level, c.e.Why, worst)
+		}
+	}
+}
+
+func TestPresentWinds(t *testing.T) {
+	track := func(end int64, w ...float64) (l []model.TrackPoint) {
+		for i, v := range w {
+			l = append(l, model.TrackPoint{T: end - int64(len(w)-1-i)*6*3600, Wind: v})
+		}
+		return l
+	}
+	end := t0 + 5*day
+	storm := func(src string, mag float64, tr []model.TrackPoint) *event {
+		return &event{ID: src, Src: src, Kind: model.Storm, T0: t0, T1: end, Open: true, Mag: mag, Track: tr}
+	}
+	for name, c := range map[string]struct {
+		l    []*event
+		want float64
+	}{
+		"weakening, both agree on the peak":        {[]*event{storm("gdacs", 65, nil), storm("eonet", 65, track(end-12*3600, 50, 65, 60, 55))}, 55},
+		"another agency has seen stronger winds":   {[]*event{storm("gdacs", 120, nil), storm("eonet", 90, track(end-12*3600, 60, 75, 90))}, 0},
+		"the hurricane centre's word is final":     {[]*event{storm("nhc", 80, track(end, 80)), storm("gdacs", 120, nil)}, 80},
+		"the last fix is two days old":             {[]*event{storm("gdacs", 65, nil), storm("eonet", 65, track(end-2*day, 65, 60))}, 0},
+		"no agency gives the wind along the track": {[]*event{storm("gdacs", 65, nil)}, 0},
+	} {
+		if got := winds(c.l); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+	over := storm("eonet", 65, track(end, 65, 30))
+	over.Now, over.Open = 30, false
+	if e := Merge(model.Storm, []*event{over})[0]; e.Now != 0 {
+		t.Error("a storm that is over has no present wind")
+	}
+}
+
 func BenchmarkMergeQuakes(b *testing.B) {
 	var l []*event
 	for i := range int64(9000) {

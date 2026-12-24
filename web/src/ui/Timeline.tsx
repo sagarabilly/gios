@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount, Show, untrack } from 'solid-js'
-import type { Ev, Kind } from '../lib/types'
+import type { Ev, Kind, Level } from '../lib/types'
 import { measure, plural, span, stamp } from '../lib/fmt'
 import { KIND_ORDER } from '../lib/glyph'
 import { AMBER, CYAN, DIM, INK, LEVEL_INK } from '../lib/theme'
@@ -15,6 +15,9 @@ const RECORD: Partial<Record<Kind, string>> = { quake: 'usgs', tsunami: 'tsu', s
 const GUTTER = 42
 const FOOT = 17
 const TOP = 3
+
+/** The record keeps every event at its most serious, even after it has eased. */
+const worst = (e: Ev) => Math.max(e.level, e.worst?.level ?? 0) as Level
 
 /** Everything that happened, one lane per kind. Drag to replay any moment. */
 export function Timeline() {
@@ -55,7 +58,7 @@ export function Timeline() {
     const l = minLevel()
     const out: Ev[] = []
     for (const e of events.values()) if (e.kind !== 'news' && (e.open || Math.max(e.t0, e.t1) >= a) && e.level >= l && kindOn(e.kind) && inScope(e)) out.push(e)
-    return out.sort((x, y) => x.level - y.level)
+    return out.sort((x, y) => worst(x) - worst(y))
   })
 
   createEffect(() => {
@@ -100,7 +103,7 @@ export function Timeline() {
     // Minor events as density, serious ones as individual marks on top.
     const W = Math.ceil((w - GUTTER) / 3)
     const bins = LANES.map(() => new Uint16Array(W))
-    for (const e of list) if (e.level === 0) {
+    for (const e of list) if (worst(e) === 0) {
       const i = Math.floor((X(e.t0) - GUTTER) / 3)
       if (i >= 0 && i < W) bins[LANES.indexOf(e.kind)][i]++
     }
@@ -117,10 +120,10 @@ export function Timeline() {
     const P = Math.ceil(w - GUTTER)
     const state = LANES.map(() => new Uint8Array(P))
     for (const e of list) {
-      if (e.level === 0) continue
+      if (worst(e) === 0) continue
       const lane = state[LANES.indexOf(e.kind)]
       const a0 = Math.max(0, Math.floor(X(e.t0) - GUTTER)), a1 = Math.min(P - 1, Math.floor(X(e.open ? beat() : Math.max(e.t0, e.t1)) - GUTTER))
-      for (let x = a0; x <= a1; x++) if (lane[x] < e.level) lane[x] = e.level
+      for (let x = a0; x <= a1; x++) if (lane[x] < worst(e)) lane[x] = worst(e)
     }
     const STATE = ['', '#33434f', '#7a5a1c', '#8a2b23']
     state.forEach((lane, i) => {
@@ -133,10 +136,10 @@ export function Timeline() {
       }
     })
     for (const e of list) {
-      if (e.level === 0 || X(e.t0) < GUTTER) continue
-      const tall = [0, 0.5, 0.72, 0.94][e.level] * (lh - 2)
-      g.fillStyle = LEVEL_INK[e.level]
-      g.globalAlpha = e.level === 1 ? 0.7 : 1
+      if (worst(e) === 0 || X(e.t0) < GUTTER) continue
+      const tall = [0, 0.5, 0.72, 0.94][worst(e)] * (lh - 2)
+      g.fillStyle = LEVEL_INK[worst(e)]
+      g.globalAlpha = worst(e) === 1 ? 0.7 : 1
       g.fillRect(Math.round(X(e.t0)), (LANES.indexOf(e.kind) + 1) * lh - 1 - tall, 2, tall)
     }
     g.globalAlpha = 1

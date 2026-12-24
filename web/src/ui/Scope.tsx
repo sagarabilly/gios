@@ -8,7 +8,7 @@ import { calm } from '../lib/theme'
 import { FIELDS, Globe, type Target } from '../globe/globe'
 import { Hud } from '../globe/hud'
 import {
-  activeAll, alerts, binary, boot, chooseCity, chooseEvent, chooseTheatre, city, cityMap, cityNow, countryName, data, dataAt, drawn, event, events, get, hours, inScope, kindInfo, kindOn,
+  beat, activeAll, alerts, binary, boot, chooseCity, chooseEvent, chooseTheatre, city, cityMap, cityNow, countryName, data, dataAt, drawn, event, events, get, hours, inScope, kindInfo, kindOn,
   kinds, layers, live, minLevel, now, playhead, relation, rev, selected, setCityMap, setHours, setKinds, setLayer, setMinLevel, setPlayhead, theatre, theatreInfo, time, toggleKind, wall, WINDOWS, type Layers,
 } from '../state'
 import { Choice, Glyph, Key, kindName } from './bits'
@@ -71,7 +71,7 @@ export function Scope() {
       theatre()
       city()
       // Live, only the longest window matters. Replay needs the whole record.
-      const floor = live() ? now() - 7.2 * 86400 : 0
+      const floor = live() ? beat() - 7.2 * 86400 : 0
       const pool: Ev[] = []
       for (const e of events.values()) if (e.open || Math.max(e.t0, e.t1) >= floor) pool.push(e)
       untrack(() => g.setEvents(pool, inScope))

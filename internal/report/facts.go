@@ -256,10 +256,22 @@ func (p *pack) seismic() {
 	}
 }
 
+func winds(e *event) string {
+	switch {
+	case e.Now > 0 && e.Mag >= e.Now+10:
+		return fmt.Sprintf("has winds of %.0f knots, after a peak of %.0f", e.Now, e.Mag)
+	case e.Now > 0:
+		return fmt.Sprintf("has winds of %.0f knots", e.Now)
+	case e.Open:
+		return fmt.Sprintf("has had winds of up to %.0f knots", e.Mag)
+	}
+	return fmt.Sprintf("had winds of up to %.0f knots", e.Mag)
+}
+
 func (p *pack) storms() {
 	cyc := p.events(model.Storm, p.from, func(e *event) bool { return e.Open || e.T1 > p.from })
 	for _, e := range cyc[:min(5, len(cyc))] {
-		p.add("storms", e.Level, true, e.ID, srcsOf(e), "%s %s winds of %.0f knots. It was last reported at %s, %s.", e.Title, pick(e.Open, "has", "had"), e.Mag, p.at(min(p.now, max(e.T1, e.T0))), p.near(e.Lat, e.Lon))
+		p.add("storms", e.Level, true, e.ID, srcsOf(e), "%s %s. It was last reported at %s, %s.", e.Title, winds(e), p.at(min(p.now, max(e.T1, e.T0))), p.near(e.Lat, e.Lon))
 	}
 	if len(cyc) == 0 {
 		p.add("storms", model.Info, false, "", []string{"GDACS", "NOAA NHC"}, "No active tropical cyclone is listed.")
@@ -431,7 +443,19 @@ func (p *pack) fires(ctx context.Context) {
 		}
 	}
 	if len(worst) > 0 {
-		p.add("fire", model.Caution, val(cities[0].AQI) > 300, "", []string{"Copernicus CAMS"}, "The highest modelled US AQI %s in %s.", pick(len(worst) == 1, "value is", "values are"), join(worst))
+		p.add("fire", model.Caution, val(cities[0].AQI) > 300, "", []string{"Copernicus CAMS"}, "At the time of writing, the highest modelled US AQI %s in %s.", pick(len(worst) == 1, "value is", "values are"), join(worst))
+	}
+	var odd []string
+	level := model.Info
+	for _, e := range p.events(model.Air, p.from, func(e *event) bool { return e.Now > 200 && e.Level >= model.Caution }) {
+		norm, _ := e.Props["norm"].(float64)
+		if c := p.env.Geo.ByISO3(e.ISO3); c != nil && norm > 0 && e.Now >= 1.5*norm && len(odd) < 5 {
+			odd = append(odd, fmt.Sprintf("%s, %s (%.0f against %.0f)", e.Place, c.Name, e.Now, norm))
+			level = max(level, e.Level)
+		}
+	}
+	if len(odd) > 0 {
+		p.add("fire", level, true, "", []string{"Copernicus CAMS"}, "The air is well above the city's own 30-day norm in %s.", join(odd))
 	}
 	hot := append([]*sources.CityNow(nil), cities...)
 	sort.Slice(hot, func(i, j int) bool { return math.Abs(anomaly(hot[i])) > math.Abs(anomaly(hot[j])) })
@@ -610,7 +634,7 @@ func (p *pack) ahead() {
 			}
 		}
 	}
-	for _, e := range p.events(model.Storm, p.now-86400, func(e *event) bool { return e.Open && e.Mag >= 34 }) {
+	for _, e := range p.events(model.Storm, p.now-86400, func(e *event) bool { return e.Open && (e.Now >= 34 || e.Now == 0 && e.Mag >= 34) }) {
 		p.add("ahead", e.Level, false, e.ID, srcsOf(e), "%s remains active. Follow the responsible warning centre for its forecast track.", e.Title)
 	}
 }

@@ -94,7 +94,7 @@ function World() {
     for (const e of events.values()) {
       if (e.t0 > t) continue
       if (e.kind === 'quake' && e.t0 > t - 86400 && (e.mag ?? 0) > (q?.mag ?? 0)) q = e
-      if (e.kind === 'storm' && (e.open || e.t1 > t - 86400) && (e.mag ?? 0) > (s?.mag ?? 0)) s = e
+      if (e.kind === 'storm' && (e.open || e.t1 > t - 86400) && (e.now ?? e.mag ?? 0) > (s?.now ?? s?.mag ?? 0)) s = e
       if (e.kind === 'fire' && e.unit === 'MW' && e.t1 > t - 86400 && (e.mag ?? 0) > (f?.mag ?? 0)) f = e
     }
     return [['Top quake', q], ['Top storm', s], ['Top fire', f]] as const

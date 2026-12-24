@@ -55,6 +55,16 @@ describe('what is shown', () => {
     load(ev({ id: 'old', level: 3, t0: T - 9000, t1: T - 9000 }), ev({ id: 'new', level: 2, t0: T - 60, t1: T - 60 }), ev({ id: 'newer', level: 3, t0: T - 30, t1: T - 30 }), ev({ id: 'quiet', level: 0 }))
     expect(s.alerts().map((e) => e.id)).toEqual(['newer', 'old', 'new'])
   })
+  it('replays an event at its strongest and returns to how it stands now', () => {
+    load(ev({ id: 'storm', kind: 'storm', level: 1, why: 'Winds of 45 kt', mag: 131, now: 45, open: true, t0: T - 5 * 86400, t1: T, worst: { level: 3, why: 'Winds up to 131 kt' } }), ev({ id: 'quake', level: 2 }))
+    expect(s.alerts().map((e) => [e.id, e.level])).toEqual([['quake', 2], ['storm', 1]])
+    s.setPlayhead(T - 2 * 86400)
+    expect(s.alerts().map((e) => [e.id, e.level, e.why, e.now])).toEqual([['storm', 3, 'Winds up to 131 kt', undefined]])
+    s.setPlayhead((p) => p! + 3600)
+    expect(s.alerts()[0].level).toBe(3)
+    s.setPlayhead(null)
+    expect(s.event('storm')).toMatchObject({ level: 1, now: 45, why: 'Winds of 45 kt' })
+  })
   it('never lists headlines as alerts', () => {
     load(ev({ kind: 'news', level: 3 }))
     expect(s.alerts()).toHaveLength(0)

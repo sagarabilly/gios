@@ -3,7 +3,7 @@
  * picture once and then only changes. Filtering, scrubbing through time and
  * ranking all happen here, so they answer at once.
  */
-import { batch, createMemo, createRoot, createSignal, type Accessor } from 'solid-js'
+import { batch, createMemo, createRoot, createSignal, untrack, type Accessor } from 'solid-js'
 import { createStore, reconcile } from 'solid-js/store'
 import type { Analysis, Boot, City, CityNow, Desk, Ev, Feed, Kind, Level, Relation, Stats, Theatre } from './lib/types'
 import { distance } from './lib/sphere'
@@ -24,7 +24,8 @@ export const [now, setNow] = createSignal(wall())
 /** Changes every 20 seconds, for work too heavy to repeat each second. */
 export const [beat, setBeat] = createSignal(wall())
 /** A moment in the past being replayed, or null while live. */
-export const [playhead, setPlayhead] = createSignal<number | null>(null)
+const [playhead, movePlayhead] = createSignal<number | null>(null)
+export { playhead }
 export const time = () => playhead() ?? now()
 export const live = () => playhead() === null
 
@@ -39,6 +40,26 @@ setInterval(() => {
 export const events = new Map<string, Ev>()
 /** Goes up by one whenever the event map changes. */
 export const [rev, setRev] = createSignal(0)
+/**
+ * Live, an event is judged by how it stands now. A replay shows it at its
+ * strongest instead, because today's figures say nothing about back then.
+ */
+const today = new WeakMap<Ev, Ev>()
+function seen(e: Ev): Ev {
+  if (live() || !e.worst) return e
+  const past = { ...e, ...e.worst, now: undefined }
+  today.set(past, e)
+  return past
+}
+export function setPlayhead(to: number | null | ((p: number | null) => number | null)) {
+  untrack(() => batch(() => {
+    const was = live()
+    movePlayhead(to as number | null)
+    if (live() === was) return
+    for (const [id, e] of events) if (e.worst) events.set(id, seen(today.get(e) ?? e))
+    setRev(rev() + 1)
+  }))
+}
 export const event = (id: string | null | undefined) => (rev(), id ? events.get(id) : undefined)
 
 export interface Notice { ev: Ev; at: number; raised: boolean }
@@ -55,7 +76,7 @@ function resync(): Promise<void> {
     try {
       const s = await get<{ seq: number; events: Ev[] }>('/api/snapshot')
       events.clear()
-      for (const e of s.events) events.set(e.id, e)
+      for (const e of s.events) events.set(e.id, seen(e))
       seq = s.seq
       setRev(rev() + 1)
     } finally {
@@ -72,8 +93,9 @@ function apply(d: { seq: number; up?: Ev[]; gone?: string[] }) {
   const t = wall()
   for (const id of d.gone ?? []) events.delete(id)
   for (const e of d.up ?? []) {
-    const old = events.get(e.id)
-    events.set(e.id, e)
+    const shown = events.get(e.id)
+    const old = shown && (today.get(shown) ?? shown)
+    events.set(e.id, seen(e))
     const recent = Math.max(e.t0, e.t1) > t - 6 * 3600
     if (recent && e.kind !== 'news' && (old ? e.level > old.level && e.level >= 2 : e.level >= 1)) fresh.push({ ev: e, at: t, raised: !!old })
   }
