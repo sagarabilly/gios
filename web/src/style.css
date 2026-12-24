@@ -301,6 +301,7 @@ button.gauge:hover { background: var(--raise); }
   body { overflow: auto; }
   .right { height: 78dvh; }
   .lamps { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .lamp { flex-direction: row; gap: 6px; } /* two rows of lamps leave no room for two lines each */
   .clocks, .search { display: none; }
 }
 @media (max-height: 760px) { .time { height: 178px; } .theatres li button { height: 20px; } }

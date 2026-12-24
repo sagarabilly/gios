@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -140,6 +142,13 @@ func TestNoConnectionCostsNothing(t *testing.T) {
 	}
 	if Unreached(errors.New("HTTP 500")) || Unreached(&net.OpError{Op: "read", Err: errors.New("reset")}) {
 		t.Error("a host that answered badly was reached")
+	}
+	// A server that is not the one asked for, as on hotel Wi-Fi before login.
+	portal := httptest.NewTLSServer(http.NotFoundHandler())
+	defer portal.Close()
+	portal.Config.ErrorLog = log.New(io.Discard, "", 0)
+	if _, err := http.Get(portal.URL); err == nil || !Unreached(err) {
+		t.Errorf("a stranger's answer counted as reached: %v", err)
 	}
 }
 

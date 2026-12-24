@@ -10,6 +10,7 @@ package egress
 import (
 	"compress/gzip"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -242,10 +243,12 @@ type Resp struct {
 	NotModified bool
 }
 
-// Unreached tells a missing connection from a host that answered badly.
+// Unreached tells a missing connection from a host that answered badly. The
+// login page of a public network, which answers in place of every host and
+// cannot prove to be any of them, counts as no connection too.
 func Unreached(err error) bool {
-	op := (*net.OpError)(nil)
-	return errors.As(err, &op) && op.Op == "dial"
+	op, stranger := (*net.OpError)(nil), (*tls.CertificateVerificationError)(nil)
+	return errors.As(err, &op) && op.Op == "dial" || errors.As(err, &stranger)
 }
 
 // Get fetches a URL, waiting its turn for the host.
