@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"gios/internal/egress"
@@ -240,6 +241,9 @@ func ParseGVP(b []byte, env *Env) (*Result, error) {
 			T0: t - 7*86400, T1: t, Upd: t, Open: true, Geo: true, Lat: num(xy[0]), Lon: num(xy[1]),
 			URL: "https://volcano.si.edu/volcano.cfm?vn=" + id[1], Props: map[string]any{"activity": sentence(m[3]), "volcano": geo.Fold(m[1])},
 		}
+		if !strings.Contains(strings.ToLower(m[3]), "new") {
+			e.Props["onset"] = "unknown" // it was already erupting when this report was written
+		}
 		if c := aviation.FindAllStringSubmatch(it.Desc, -1); c != nil {
 			e.Props["color"] = strings.ToLower(c[len(c)-1][1])
 		}
@@ -274,6 +278,8 @@ func ParseHANS(b []byte, env *Env) (*Result, error) {
 		}
 		if t := unix(v.AlertDate); t > 0 {
 			e.T0 = t
+		} else {
+			e.Props["onset"] = "unknown"
 		}
 		if v.NoticeSynopsis != nil {
 			e.Note = plain(*v.NoticeSynopsis, 420)
@@ -549,6 +555,7 @@ const firmsBase = "https://firms.modaps.eosdis.nasa.gov/data/active_fire/noaa-20
 
 // newFIRMS keeps the static heat mask between fetches of the daily file.
 func newFIRMS() (daily, weekly func(context.Context, *Env) (*Result, error)) {
+	var again atomic.Bool // the mask changed, so read the daily file afresh
 	loadMask := func(env *Env) map[[2]int]bool {
 		mask := map[[2]int]bool{}
 		if b, _, _ := env.Store.GetKV("firms.static"); b != nil {
@@ -562,7 +569,7 @@ func newFIRMS() (daily, weekly func(context.Context, *Env) (*Result, error)) {
 		return mask
 	}
 	daily = func(ctx context.Context, env *Env) (*Result, error) {
-		r, err := env.HTTP.Get(ctx, egress.Req{URL: firmsBase + "24h.csv", Timeout: 150 * time.Second})
+		r, err := env.HTTP.Get(ctx, egress.Req{URL: firmsBase + "24h.csv", Timeout: 150 * time.Second, Fresh: again.Swap(false)})
 		if err != nil {
 			return nil, err
 		}
@@ -574,8 +581,14 @@ func newFIRMS() (daily, weekly func(context.Context, *Env) (*Result, error)) {
 			return nil, err
 		}
 		now := env.Now().Unix()
+		var events []*model.Event
+		// Until the weekly file has shown which heat never goes out, every gas
+		// flare would pass for a wildfire. The detections are still drawn.
+		if mask := loadMask(env); len(mask) > 0 {
+			events = finishFires(env, ClusterFires(spots, mask))
+		}
 		return &Result{
-			Events: finishFires(env, ClusterFires(spots, loadMask(env))), Count: len(spots),
+			Events: events, Count: len(spots),
 			Blobs:   map[string]Blob{"fires": {"application/octet-stream", packFires(spots, now), now}},
 			Samples: []model.Sample{{Series: "fires.detections", T: now / 3600 * 3600, V: float64(len(spots))}},
 		}, nil
@@ -600,6 +613,7 @@ func newFIRMS() (daily, weekly func(context.Context, *Env) (*Result, error)) {
 			if err := env.Store.SetKV("firms.static", env.Now().Unix(), b); err != nil {
 				return nil, err
 			}
+			again.Store(true)
 		}
 		byDay := map[int64][]Hotspot{}
 		for _, h := range spots {

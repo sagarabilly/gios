@@ -1,0 +1,317 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"strings"
+	"sync"
+	"time"
+
+	"gios/internal/egress"
+	"gios/internal/sources"
+)
+
+// Health is how one feed is doing.
+type Health struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Org   string `json:"org"`
+	Class string `json:"class"`
+	Home  string `json:"home"`
+	Terms string `json:"terms"`
+	Every int64  `json:"every"` // seconds; 0 for one-off history
+	State string `json:"state"` // waiting, running, ok, failing, idle, resting or done
+	Last  int64  `json:"last"`  // last success
+	Next  int64  `json:"next"`
+	Took  int64  `json:"took"` // ms
+	Count int    `json:"count"`
+	Fails int    `json:"fails"`
+	Err   string `json:"err,omitempty"`
+	Note  string `json:"note,omitempty"`
+}
+
+func (h *Hub) start(ctx context.Context, wg *sync.WaitGroup) {
+	list := sources.All()
+	h.mu.Lock()
+	for _, s := range list {
+		h.order = append(h.order, s.ID)
+		h.wake[s.ID] = make(chan struct{}, 1)
+		h.health[s.ID] = &Health{ID: s.ID, Name: s.Name, Org: s.Org, Class: s.Class, Home: s.Home, Terms: s.Terms, Every: int64(s.Every.Seconds()), State: "waiting", Last: h.runs[s.ID]}
+		if s.ID == "emsc" {
+			h.order = append(h.order, "emsc-live")
+		}
+	}
+	h.health["emsc-live"] = &Health{ID: "emsc-live", Name: "EMSC earthquakes, live", Org: "European-Mediterranean Seismological Centre", Class: "academic", Home: "https://www.seismicportal.eu/", Terms: "CC BY 4.0", State: "waiting"}
+	h.mu.Unlock()
+
+	// Two lanes, so a slow history download never delays a live alert.
+	live, back := make(chan struct{}, 8), make(chan struct{}, 2)
+	for _, s := range list {
+		lane := live
+		if s.Once {
+			lane = back
+		}
+		wg.Go(func() { h.loop(ctx, &s, lane) })
+	}
+	wg.Go(func() {
+		sources.StreamEMSC(ctx, h.env, func(r *sources.Result) {
+			h.ingest(&sources.Source{ID: "emsc"}, r)
+			h.note("emsc-live", func(x *Health) { x.Last, x.Count = h.now(), x.Count+1 })
+		}, func(up bool, note string) {
+			h.note("emsc-live", func(x *Health) {
+				if x.State, x.Err = "ok", ""; !up {
+					x.State, x.Err = "failing", clip(note)
+				}
+			})
+		})
+	})
+}
+
+func (h *Hub) note(id string, f func(*Health)) {
+	h.mu.Lock()
+	x := h.health[id]
+	f(x)
+	c := *x
+	h.mu.Unlock()
+	h.push("health", c)
+}
+
+// Health lists every feed in display order.
+func (h *Hub) Health() []Health {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	out := make([]Health, 0, len(h.order))
+	for _, id := range h.order {
+		out = append(out, *h.health[id])
+	}
+	return out
+}
+
+func (h *Hub) lastRun(id string) int64 {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.runs[id]
+}
+
+func (h *Hub) watched() bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.viewers > 0
+}
+
+func (h *Hub) wakeIdle() {
+	for id, x := range h.wake {
+		h.mu.RLock()
+		idle := h.health[id].State == "idle"
+		h.mu.RUnlock()
+		if idle {
+			poke(x)
+		}
+	}
+}
+
+func poke(c chan struct{}) {
+	select {
+	case c <- struct{}{}:
+	default:
+	}
+}
+
+// sleep waits until a wall-clock time. Checking in short steps means a laptop
+// waking from sleep catches up at once.
+func sleep(ctx context.Context, until time.Time, wake <-chan struct{}) bool {
+	for {
+		left := time.Until(until)
+		if left <= 0 {
+			return ctx.Err() == nil
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-wake:
+			return true
+		case <-time.After(min(left, 15*time.Second)):
+		}
+	}
+}
+
+func (h *Hub) loop(ctx context.Context, s *sources.Source, lane chan struct{}) {
+	wake := h.wake[s.ID]
+	next := time.Now()
+	if last := h.lastRun(s.ID); last > 0 && !s.Once {
+		next = time.Unix(last, 0).Add(s.Every) // resume the rhythm across restarts
+	}
+	if s.Once {
+		if !sleep(ctx, time.Now().Add(3*time.Second), nil) {
+			return
+		}
+	}
+	for {
+		if s.Once && !h.hole(s) {
+			h.note(s.ID, func(x *Health) { x.State, x.Next = "done", 0 })
+			if !sleep(ctx, time.Now().Add(10*time.Minute), wake) {
+				return
+			}
+			continue
+		}
+		h.note(s.ID, func(x *Health) { x.Next = next.Unix() })
+		if !sleep(ctx, next, wake) {
+			return
+		}
+		if s.Demand && !h.watched() {
+			h.note(s.ID, func(x *Health) { x.State, x.Next = "idle", 0 })
+			select {
+			case <-wake:
+			case <-ctx.Done():
+				return
+			}
+			next = time.Now()
+			if last := h.lastRun(s.ID); last > 0 {
+				next = time.Unix(last, 0).Add(s.Every)
+			}
+			h.note(s.ID, func(x *Health) { x.State = "waiting" })
+			continue
+		}
+		select {
+		case lane <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		fails := h.fetch(ctx, s)
+		<-lane
+		if ctx.Err() != nil {
+			return
+		}
+		// Spread requests out a little, and back off when a service struggles.
+		wait := time.Duration(float64(s.Every) * (0.97 + 0.06*rand.Float64()))
+		if fails > 0 {
+			wait = min(max(s.Every, time.Hour), time.Minute<<min(fails, 10))
+		} else if s.Once {
+			wait = 0
+		}
+		next = time.Now().Add(wait)
+	}
+}
+
+func clip(s string) string {
+	if len(s) > 180 {
+		return s[:180] + "…"
+	}
+	return s
+}
+
+func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int) {
+	h.note(s.ID, func(x *Health) { x.State = "running" })
+	began := time.Now()
+	r, err := func() (r *sources.Result, err error) {
+		defer func() { // a feed that changes shape must not take the system down
+			if p := recover(); p != nil {
+				err = fmt.Errorf("parser failed: %v", p)
+			}
+		}()
+		return s.Fetch(ctx, h.env)
+	}()
+	if ctx.Err() != nil {
+		return 0
+	}
+	took := time.Since(began).Milliseconds()
+	if err != nil {
+		state := "failing"
+		if errors.Is(err, egress.ErrBudget) {
+			state = "resting"
+		}
+		h.note(s.ID, func(x *Health) {
+			x.Fails++
+			x.State, x.Err, x.Took, fails = state, clip(err.Error()), took, x.Fails
+		})
+		h.log("%s: %v", s.ID, err)
+		return fails
+	}
+	h.ingest(s, r)
+	h.succeeded(s)
+	h.note(s.ID, func(x *Health) {
+		x.State, x.Err, x.Fails, x.Took, x.Last = "ok", "", 0, took, h.now()
+		if s.Once {
+			x.State = "done"
+		}
+		if !r.Same {
+			x.Count, x.Note = r.Count, r.Note
+		}
+	})
+	if s.Then != "" {
+		poke(h.wake[s.Then])
+	}
+	return 0
+}
+
+// succeeded keeps the books on how far back each feed's record is complete.
+// Statistics may only use stretches with no holes, because a gap in coverage
+// looks exactly like a quiet spell.
+func (h *Hub) succeeded(s *sources.Source) {
+	now := h.now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	last := h.runs[s.ID]
+	from := now - int64(s.Look.Seconds())
+	for _, f := range s.Feeds {
+		at, known := h.since[f]
+		switch {
+		case s.Once: // a backfill reaches back from now without holes
+			if !known || from < at {
+				h.since[f] = from
+			}
+		case !known || last == 0 || now-last > int64((s.Look+3*s.Every).Seconds()):
+			h.since[f] = from
+		}
+	}
+	h.runs[s.ID] = now
+}
+
+// hole reports whether a history download is needed: never done, or the live
+// feed was off for longer than it can look back.
+func (h *Hub) hole(s *sources.Source) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	last := h.runs[s.ID]
+	if last == 0 {
+		return true
+	}
+	for _, f := range s.Feeds {
+		if at, ok := h.since[f]; ok && at > last {
+			return true // the live feed had to start its record afresh
+		}
+	}
+	return false
+}
+
+// persist saves the bookkeeping that must survive a restart.
+func (h *Hub) persist() {
+	h.mu.RLock()
+	runs, since := map[string]int64{}, map[string]int64{}
+	for k, v := range h.runs {
+		runs[k] = v
+	}
+	for k, v := range h.since {
+		since[k] = v
+	}
+	h.mu.RUnlock()
+	h.save("runs", runs)
+	h.save("since", since)
+	spent := map[string]egress.Usage{}
+	for _, u := range h.env.HTTP.Usage() {
+		if u.Requests > 0 {
+			spent[u.Host] = u
+		}
+	}
+	h.save("egress:"+strings.Split(h.env.Now().UTC().Format(time.RFC3339), "T")[0], spent)
+}
+
+// RestoreBudget reloads today's spending.
+func (h *Hub) RestoreBudget() {
+	today := h.env.Now().UTC().Format(time.DateOnly)
+	spent := map[string]egress.Usage{}
+	h.restore("egress:"+today, &spent)
+	h.env.HTTP.Restore(today, spent)
+}

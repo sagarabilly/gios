@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gios/internal/egress"
@@ -27,7 +28,8 @@ import (
 // software reading the news, so a row means "someone reported this", not
 // "this happened".
 type CodedEvent struct {
-	Root     string // CAMEO root code
+	Root     string // CAMEO root code: 14 protest, 19 fight, 20 mass violence
+	Base     string // CAMEO base code: 183 is a bombing
 	Mentions int
 	Sources  int
 	Articles int
@@ -39,10 +41,6 @@ type CodedEvent struct {
 	T        int64
 	URL      string
 	Domain   string
-}
-
-var cameo = map[string]string{
-	"14": "Protest", "15": "Show of force", "17": "Coercion", "18": "Assault", "19": "Armed clash", "20": "Mass violence",
 }
 
 // ParseGDELT unzips and reads one fifteen-minute export file.
@@ -71,7 +69,7 @@ func ParseGDELT(b []byte, g *geo.DB) ([]CodedEvent, error) {
 			continue
 		}
 		e := CodedEvent{
-			Root: c[28], Mentions: int(numOr(c[31], 0)), Sources: int(numOr(c[32], 0)), Articles: int(numOr(c[33], 0)), Tone: numOr(c[34], 0),
+			Root: c[28], Base: c[27], Mentions: int(numOr(c[31], 0)), Sources: int(numOr(c[32], 0)), Articles: int(numOr(c[33], 0)), Tone: numOr(c[34], 0),
 			GeoType: int(numOr(c[51], 0)), Place: plain(c[52], 80), Lat: num(c[56]), Lon: num(c[57]), T: at.Unix(), URL: safeURL(strings.TrimSpace(c[60])),
 		}
 		if ct := g.ByFIPS(c[53]); ct != nil {
@@ -90,8 +88,7 @@ type unrestCell struct {
 	lat, lon           float64
 	t0, t1             int64
 	domains            map[string]bool
-	urls               map[string]bool
-	articles           int
+	stories            map[string]bool
 	link               string
 	best               int
 }
@@ -102,43 +99,38 @@ type unrestCell struct {
 func Unrest(rows []CodedEvent) []*model.Event {
 	cells := map[string]*unrestCell{}
 	for _, r := range rows {
-		label := cameo[r.Root]
-		if label == "" || r.Root == "15" || r.Root == "17" || r.GeoType < 2 || !validPoint(r.Lat, r.Lon) || r.Domain == "" {
+		if !isConflict(r) {
 			continue
 		}
-		if r.Root == "18" || r.Root == "19" || r.Root == "20" {
-			label = "Armed violence"
-		}
-		if r.GeoType == 2 || r.GeoType == 5 { // a whole state is too vague to pin
-			continue
+		label := "Armed violence"
+		if r.Root == "14" {
+			label = "Protest"
 		}
 		k := fmt.Sprintf("%s|%.1f|%.1f|%d", label, r.Lat, r.Lon, r.T/86400)
 		c := cells[k]
 		if c == nil {
-			c = &unrestCell{label: label, place: r.Place, iso3: r.ISO3, lat: r.Lat, lon: r.Lon, t0: r.T, t1: r.T, domains: map[string]bool{}, urls: map[string]bool{}}
+			c = &unrestCell{label: label, place: r.Place, iso3: r.ISO3, lat: r.Lat, lon: r.Lon, t0: r.T, t1: r.T, domains: map[string]bool{}, stories: map[string]bool{}}
 			cells[k] = c
 		}
 		c.t0, c.t1 = min(c.t0, r.T), max(c.t1, r.T)
 		c.domains[r.Domain] = true
-		if !c.urls[r.URL] {
-			c.urls[r.URL] = true
-			c.articles++
-		}
+		c.stories[slug(r.URL)] = true
 		if r.Mentions > c.best {
 			c.best, c.link = r.Mentions, r.URL
 		}
 	}
 	var out []*model.Event
 	for k, c := range cells {
-		if len(c.domains) < 3 {
+		n := min(len(c.domains), len(c.stories))
+		if n < 3 {
 			continue
 		}
 		short := strings.SplitN(c.place, ",", 2)[0]
 		country := c.place[strings.LastIndex(c.place, ",")+1:]
 		out = append(out, &model.Event{
 			ID: "gdelt:" + hash(k), Src: "gdelt", Kind: model.Unrest, Title: fmt.Sprintf("%s reports, %s, %s", c.label, short, strings.TrimSpace(country)), Place: c.place,
-			T0: c.t0, T1: c.t1, Upd: c.t1, Geo: true, Lat: round(c.lat, 3), Lon: round(c.lon, 3), ISO3: c.iso3, Mag: float64(len(c.domains)), Unit: "outlets", URL: c.link,
-			Props: map[string]any{"articles": c.articles, "coded": true, "type": c.label},
+			T0: c.t0, T1: c.t1, Upd: c.t1, Geo: true, Lat: round(c.lat, 3), Lon: round(c.lon, 3), ISO3: c.iso3, Mag: float64(n), Unit: "outlets", URL: c.link,
+			Props: map[string]any{"articles": len(c.stories), "coded": true, "type": c.label},
 		})
 	}
 	return out
@@ -154,12 +146,16 @@ func gdeltURL(t int64) string {
 // gathering reports from file to file.
 func newGDELT(history time.Duration) func(context.Context, *Env) (*Result, error) {
 	var window []CodedEvent
-	var last int64
+	var last, saved int64
 	return func(ctx context.Context, env *Env) (*Result, error) {
 		now := env.Now().Unix()
 		if last == 0 {
-			last = now - int64(history.Seconds())
-			last -= last % gdeltStep
+			var old gdeltState
+			if b, _, _ := env.Store.GetKV("gdelt.window"); b != nil && json.Unmarshal(b, &old) == nil {
+				window, last = old.Rows, old.Last
+			}
+			first := now - int64(history.Seconds())
+			last = max(last, first-first%gdeltStep)
 		}
 		res := &Result{}
 		var failed error
@@ -189,7 +185,7 @@ func newGDELT(history time.Duration) func(context.Context, *Env) (*Result, error
 			res.Count += len(rows)
 			res.Samples = append(res.Samples, newsVolume(rows, t)...)
 			for _, row := range rows {
-				if row.Root == "14" || row.Root == "18" || row.Root == "19" || row.Root == "20" {
+				if isConflict(row) {
 					window = append(window, row)
 				}
 			}
@@ -209,7 +205,97 @@ func newGDELT(history time.Duration) func(context.Context, *Env) (*Result, error
 		res.Same = res.Count == 0
 		if !res.Same {
 			res.Events = Unrest(window)
+			if b, err := json.Marshal(gdeltState{last, window}); err == nil && now-saved > 3600 {
+				if env.Store.SetKV("gdelt.window", now, b) == nil {
+					saved = now
+				}
+			}
 		}
+		return res, nil
+	}
+}
+
+type gdeltState struct {
+	Last int64
+	Rows []CodedEvent
+}
+
+// isConflict keeps protest, fighting and bombing reports pinned to an actual
+// town. Assault codes are left out because they are mostly everyday crime, and
+// a whole country or state is too vague to put on a map.
+func isConflict(r CodedEvent) bool {
+	return (r.Root == "14" || r.Root == "19" || r.Root == "20" || r.Base == "183") &&
+		(r.GeoType == 3 || r.GeoType == 4) && validPoint(r.Lat, r.Lon) && r.Domain != ""
+}
+
+// slug is the last part of an article's address. Syndicated copies on a
+// hundred station websites share it, and count as one report.
+func slug(link string) string {
+	u, err := url.Parse(link)
+	if err != nil {
+		return link
+	}
+	p := strings.Trim(u.Path, "/")
+	if s := p[strings.LastIndex(p, "/")+1:]; len(s) >= 12 {
+		return s
+	}
+	return u.Host + p
+}
+
+// gdeltHistory reads past files a few at a time.
+func gdeltHistory(span time.Duration) func(context.Context, *Env) (*Result, error) {
+	return func(ctx context.Context, env *Env) (*Result, error) {
+		now := env.Now().Unix()
+		from := now - int64(span.Seconds())
+		from -= from % gdeltStep
+		var slots []int64
+		for t := from; t < now-3600; t += gdeltStep {
+			slots = append(slots, t)
+		}
+		res := &Result{}
+		var rows []CodedEvent
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		missing := 0
+		queue := make(chan int64)
+		for range 4 {
+			wg.Go(func() {
+				for t := range queue {
+					r, err := env.HTTP.Get(ctx, egress.Req{URL: gdeltURL(t), Fresh: true, Timeout: 40 * time.Second})
+					var got []CodedEvent
+					if err == nil {
+						got, err = ParseGDELT(r.Body, env.Geo)
+					}
+					mu.Lock()
+					if err != nil {
+						missing++
+					}
+					res.Count += len(got)
+					res.Samples = append(res.Samples, newsVolume(got, t)...)
+					for _, g := range got {
+						if isConflict(g) {
+							rows = append(rows, g)
+						}
+					}
+					mu.Unlock()
+				}
+			})
+		}
+		for _, t := range slots {
+			select {
+			case queue <- t:
+			case <-ctx.Done():
+			}
+		}
+		close(queue)
+		wg.Wait()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if missing > len(slots)/10 { // GDELT skips the odd slot; more than that is a real gap
+			return nil, fmt.Errorf("%d of %d history files unavailable", missing, len(slots))
+		}
+		res.Events = Unrest(rows)
 		return res, nil
 	}
 }
@@ -391,14 +477,13 @@ type iodaRow struct {
 // Outages merges overlapping alarms from IODA's independent signals: routing
 // tables (BGP), active probing and background traffic. One signal alone needs
 // a strong score; two that agree need much less.
-func Outages(rows []iodaRow, now int64, g *geo.DB) []*model.Event {
+func Outages(rows []iodaRow, now int64, g *geo.DB) (out []*model.Event, faults int) {
 	by := map[string][]iodaRow{}
 	for _, r := range rows {
 		if strings.HasPrefix(r.Location, "country/") && r.Score != nil {
 			by[r.Location[8:]] = append(by[r.Location[8:]], r)
 		}
 	}
-	var out []*model.Event
 	for cc, list := range by {
 		c := g.ByISO2(cc)
 		if c == nil {
@@ -435,7 +520,29 @@ func Outages(rows []iodaRow, now int64, g *geo.DB) []*model.Event {
 			})
 		}
 	}
-	return out
+	return setAsideFaults(out)
+}
+
+// setAsideFaults removes drops that a broken instrument explains better than
+// broken networks do. When six or more unconnected countries fall silent
+// within minutes of each other, on one signal only, it is the listener that
+// failed. Drops confirmed by a second, independent signal always stay.
+func setAsideFaults(all []*model.Event) (kept []*model.Event, faults int) {
+	single := func(e *model.Event) bool { return e.Props["corroborated"] != true }
+	for _, e := range all {
+		together := 0
+		for _, o := range all {
+			if d := o.T0 - e.T0; single(o) && d <= 1200 && d >= -1200 {
+				together++
+			}
+		}
+		if single(e) && together >= 6 {
+			faults++
+			continue
+		}
+		kept = append(kept, e)
+	}
+	return kept, faults
 }
 
 func fetchIODA(days int) func(context.Context, *Env) (*Result, error) {
@@ -455,7 +562,12 @@ func fetchIODA(days int) func(context.Context, *Env) (*Result, error) {
 			}
 			rows = append(rows, d.Data...)
 		}
-		return &Result{Events: Outages(rows, now, env.Geo), Count: len(rows)}, nil
+		events, faults := Outages(rows, now, env.Geo)
+		res := &Result{Events: events, Count: len(rows)}
+		if faults > 0 {
+			res.Note = fmt.Sprintf("%d drops began at the same moment in many countries on one signal. That points to a fault in the monitoring, so they are not shown.", faults)
+		}
+		return res, nil
 	}
 }
 
@@ -475,10 +587,11 @@ type Fact struct {
 	Year int     `json:"y"`
 }
 
-// CountryStats is a theatre's statistical profile.
+// CountryStats is a country's statistical profile. The population history is
+// kept for the monitored twelve.
 type CountryStats struct {
 	Facts   map[string]Fact `json:"facts"`
-	History [][2]float64    `json:"history"` // year, population
+	History [][2]float64    `json:"history,omitempty"` // year, population
 }
 
 type wbRow struct {
@@ -500,14 +613,13 @@ func parseWB(b []byte) ([]wbRow, error) {
 }
 
 func fetchWorldBank(ctx context.Context, env *Env) (*Result, error) {
-	who := strings.Join(geo.Theatres, ";")
 	stats := map[string]*CountryStats{}
-	for _, iso := range geo.Theatres {
-		stats[iso] = &CountryStats{Facts: map[string]Fact{}}
+	for _, c := range env.Geo.Countries {
+		stats[c.ISO3] = &CountryStats{Facts: map[string]Fact{}}
 	}
 	res := &Result{}
 	for _, in := range indicators {
-		r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, URL: fmt.Sprintf("https://api.worldbank.org/v2/country/%s/indicator/%s?format=json&mrnev=1&per_page=60", who, in.code)})
+		r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, URL: fmt.Sprintf("https://api.worldbank.org/v2/country/all/indicator/%s?format=json&mrnev=1&per_page=400", in.code)})
 		if err != nil {
 			return nil, err
 		}
@@ -523,21 +635,27 @@ func fetchWorldBank(ctx context.Context, env *Env) (*Result, error) {
 			}
 		}
 	}
-	r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, URL: fmt.Sprintf("https://api.worldbank.org/v2/country/%s/indicator/SP.POP.TOTL?format=json&date=1960:%d&per_page=2000", who, env.Now().Year())})
-	if err != nil {
-		return nil, err
-	}
-	rows, err := parseWB(r.Body)
-	if err != nil {
-		return nil, err
-	}
-	for _, w := range rows {
-		if s := stats[w.ISO3]; s != nil && w.Value != nil {
-			s.History = append(s.History, [2]float64{num(w.Date), *w.Value})
+	for _, iso := range geo.Theatres {
+		r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, URL: fmt.Sprintf("https://api.worldbank.org/v2/country/%s/indicator/SP.POP.TOTL?format=json&date=1960:%d&per_page=100", iso, env.Now().Year())})
+		if err != nil {
+			return nil, err
 		}
-	}
-	for _, s := range stats {
+		rows, err := parseWB(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		s := stats[iso]
+		for _, w := range rows {
+			if w.Value != nil {
+				s.History = append(s.History, [2]float64{num(w.Date), *w.Value})
+			}
+		}
 		sort.Slice(s.History, func(i, j int) bool { return s.History[i][0] < s.History[j][0] })
+	}
+	for iso, s := range stats {
+		if len(s.Facts) == 0 {
+			delete(stats, iso)
+		}
 	}
 	b, err := json.Marshal(stats)
 	res.Blobs = map[string]Blob{"stats": {"application/json", b, env.Now().Unix()}}

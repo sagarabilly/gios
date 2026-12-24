@@ -665,6 +665,27 @@ func fetchGFS(ctx context.Context, env *Env) (*Result, error) {
 	return &Result{Grid: g, Count: rows * cols, Blobs: map[string]Blob{"gfs": {"application/octet-stream", g.pack(), g.T}}}, nil
 }
 
+// UnpackGrid rebuilds the wind layers of a packed grid; nil when malformed.
+func UnpackGrid(b []byte) *Grid {
+	if len(b) < 8 {
+		return nil
+	}
+	g := &Grid{T: int64(binary.LittleEndian.Uint32(b)), Rows: int(binary.LittleEndian.Uint16(b[4:])), Cols: int(binary.LittleEndian.Uint16(b[6:]))}
+	n := g.Rows * g.Cols
+	if n == 0 || len(b) != 8+n*10 {
+		return nil
+	}
+	layer := func(k int) []float32 {
+		out := make([]float32, n)
+		for i := range out {
+			out[i] = float32(int16(binary.LittleEndian.Uint16(b[8+(k*n+i)*2:]))) / 100
+		}
+		return out
+	}
+	g.U, g.V = layer(0), layer(1)
+	return g
+}
+
 // pack quantises the grid to int16 layers: wind in cm/s, temperature in
 // hundredths of a degree C, pressure in tenths of hPa above 1000, rain in
 // hundredths of mm/h. Header: uint32 time, uint16 rows, uint16 cols.

@@ -1,0 +1,237 @@
+package report
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"sync"
+	"time"
+
+	"gios/internal/correlate"
+	"gios/internal/fusion"
+	"gios/internal/hub"
+	"gios/internal/model"
+	"gios/internal/sources"
+)
+
+type agency = fusion.Agency
+
+// Report is one day's situation report.
+type Report struct {
+	Day      string      `json:"day"`
+	At       int64       `json:"at"`
+	From     int64       `json:"from"`
+	Final    bool        `json:"final"`  // covers the whole day
+	Writer   string      `json:"writer"` // rules or local-ai
+	Model    string      `json:"model,omitempty"`
+	Seconds  float64     `json:"seconds"`
+	Level    model.Level `json:"level"`
+	Summary  []Line      `json:"summary"`
+	Sections []Section   `json:"sections"`
+	Facts    []Fact      `json:"facts"`
+	Kept     int         `json:"kept"`    // AI sentences that passed the checks
+	Dropped  []Reject    `json:"dropped"` // and those that did not
+}
+
+// Section is one topic.
+type Section struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Writer string `json:"writer"`
+	Lines  []Line `json:"lines"`
+}
+
+// Reject is an AI sentence the checks refused, kept for transparency.
+type Reject struct {
+	Text string `json:"text"`
+	Why  string `json:"why"`
+}
+
+// Status is what the desk is doing.
+type Status struct {
+	Busy  bool   `json:"busy"`
+	Phase string `json:"phase"`
+	AI    bool   `json:"ai"`
+	Model string `json:"model,omitempty"`
+	Err   string `json:"err,omitempty"`
+}
+
+// Desk writes reports on schedule and on request.
+type Desk struct {
+	hub  *hub.Hub
+	env  *sources.Env
+	ai   *local
+	log  func(string, ...any)
+	ask  chan struct{}
+	mu   sync.Mutex
+	stat Status
+}
+
+// NewDesk prepares the desk. dir may hold a local model; without one the
+// rule-based writer does all the work.
+func NewDesk(h *hub.Hub, env *sources.Env, dir string, logf func(string, ...any)) *Desk {
+	d := &Desk{hub: h, env: env, ai: findLocal(dir, logf), log: logf, ask: make(chan struct{}, 1)}
+	if d.ai != nil {
+		d.stat.AI, d.stat.Model = true, d.ai.name
+	}
+	return d
+}
+
+// Status reports progress to the interface.
+func (d *Desk) Status() Status {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.stat
+}
+
+func (d *Desk) phase(busy bool, s string, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.stat.Busy, d.stat.Phase = busy, s
+	if d.stat.Err = ""; err != nil {
+		d.stat.Err = err.Error()
+	}
+}
+
+// Request asks for a fresh report now; false if one is already on the way.
+func (d *Desk) Request() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.stat.Busy {
+		return false
+	}
+	select {
+	case d.ask <- struct{}{}:
+		d.stat.Busy, d.stat.Phase = true, "Gathering facts"
+	default:
+		return false
+	}
+	return true
+}
+
+// Run writes one report shortly after launch if today has none, and closes
+// each day just after midnight UTC.
+func (d *Desk) Run(ctx context.Context) {
+	launch := time.Now()
+	tick := time.NewTicker(20 * time.Second)
+	defer tick.Stop()
+	opened := false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-d.ask:
+			d.make(ctx, false)
+		case <-tick.C:
+			now := d.env.Now().UTC()
+			yesterday := now.AddDate(0, 0, -1).Format(time.DateOnly)
+			if now.Hour() == 0 && now.Minute() >= 3 && !d.final(yesterday) && time.Since(launch) > 3*time.Minute {
+				d.make(ctx, true)
+			}
+			if !opened && time.Since(launch) > 3*time.Minute && d.hub.Analysis() != nil {
+				opened = true
+				if b, _ := d.env.Store.Report(now.Format(time.DateOnly)); b == nil {
+					d.make(ctx, false)
+				}
+			}
+		}
+	}
+}
+
+func (d *Desk) final(day string) bool {
+	b, _ := d.env.Store.Report(day)
+	var r Report
+	return b != nil && json.Unmarshal(b, &r) == nil && r.Final
+}
+
+// Stop ends the local model if one is running.
+func (d *Desk) Stop() {
+	if d.ai != nil {
+		d.ai.stop()
+	}
+}
+
+func (d *Desk) make(ctx context.Context, closing bool) {
+	began := time.Now()
+	d.phase(true, "Gathering facts", nil)
+	now := d.env.Now().UTC()
+	day := now
+	if closing {
+		day = now.AddDate(0, 0, -1)
+	}
+	facts := gather(ctx, d.hub, d.env, now.Unix())
+	r := Compose(facts)
+	r.Day, r.At, r.From, r.Final = day.Format(time.DateOnly), now.Unix(), now.Unix()-86400, closing
+	var failed error
+	if d.ai != nil {
+		if failed = d.ai.rewrite(ctx, r, func(s string) { d.phase(true, s, nil) }); failed != nil {
+			d.log("local AI writer: %v; the rule-based text stands", failed)
+		}
+	}
+	r.Seconds = time.Since(began).Seconds()
+	b, err := json.Marshal(r)
+	if err == nil {
+		err = d.env.Store.PutReport(r.Day, r.At, b)
+	}
+	if err != nil {
+		failed = err
+		d.log("filing the report: %v", err)
+	}
+	d.phase(false, "", failed)
+	d.hub.Push("report", map[string]any{"day": r.Day, "at": r.At})
+}
+
+// Compose writes the report from facts alone.
+func Compose(facts []Fact) *Report {
+	r := &Report{Writer: "rules", Facts: facts, Dropped: []Reject{}, Summary: []Line{}}
+	by := map[string][]Fact{}
+	for _, f := range facts {
+		by[f.Topic] = append(by[f.Topic], f)
+	}
+	for _, t := range Topics {
+		s := Section{ID: t.ID, Title: t.Title, Writer: "rules", Lines: []Line{}}
+		for _, f := range by[t.ID] {
+			s.Lines = append(s.Lines, Line{f.Text, []string{f.ID}})
+		}
+		if len(s.Lines) > 0 {
+			r.Sections = append(r.Sections, s)
+		}
+	}
+	for _, f := range lead(facts, 6) {
+		r.Level = max(r.Level, f.Level)
+		r.Summary = append(r.Summary, Line{f.Text, []string{f.ID}})
+	}
+	return r
+}
+
+// lead picks the facts that belong at the top: the most serious first, but
+// never more than two from one topic, so one busy field cannot hide the rest.
+func lead(facts []Fact, n int) []Fact {
+	var keys []Fact
+	for _, f := range facts {
+		if f.key {
+			keys = append(keys, f)
+		}
+	}
+	sort.SliceStable(keys, func(i, j int) bool { return keys[i].Level > keys[j].Level })
+	used := map[string]int{}
+	var out []Fact
+	for _, f := range keys {
+		if len(out) < n && used[f.Topic] < 2 {
+			used[f.Topic]++
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// checkFacts makes sure the evidence itself respects the causation rule.
+func checkFacts(facts []Fact) error {
+	for _, f := range facts {
+		if err := correlate.CheckLanguage(f.Text); err != nil {
+			return fmt.Errorf("%s: %w", f.ID, err)
+		}
+	}
+	return nil
+}

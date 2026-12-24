@@ -45,8 +45,9 @@ type Result struct {
 	Events  []*model.Event
 	Samples []model.Sample
 	Blobs   map[string]Blob
-	Count   int  // items the source delivered
-	Same    bool // the source says nothing has changed
+	Count   int    // items the source delivered
+	Same    bool   // the source says nothing has changed
+	Note    string // something the reader should know about this data
 	Grid    *Grid
 }
 
@@ -60,8 +61,14 @@ type Source struct {
 	Terms  string
 	Every  time.Duration
 	Demand bool // only runs while someone has the interface open
-	Once   bool // history backfill: runs until it succeeds once
-	Fetch  func(ctx context.Context, env *Env) (*Result, error)
+	Once   bool // history backfill: runs once, and again if a gap opens
+
+	// What the correlation engine may rely on.
+	Feeds    []string      // event id prefixes this source keeps complete
+	Look     time.Duration // how far back one fetch reaches without holes
+	Snapshot bool          // the full list of what is in force: absence means ended
+	Then     string        // source to rerun after this one succeeds
+	Fetch    func(ctx context.Context, env *Env) (*Result, error)
 }
 
 func (env *Env) get(ctx context.Context, url string) (*egress.Resp, error) {

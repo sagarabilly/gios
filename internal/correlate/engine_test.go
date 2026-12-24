@@ -460,6 +460,32 @@ func TestNewFeedsAreNotOutbreaks(t *testing.T) {
 	}
 }
 
+// TestEverydayEventsExplainNothing puts daily violence in one country and a
+// single rare outage after it. Some report always precedes the outage, so no
+// link may be drawn. This is what live data got wrong first.
+func TestEverydayEventsExplainNothing(t *testing.T) {
+	t.Parallel()
+	s := nullWorld(31)
+	for h := int64(0); h < 60*24; h += 5 {
+		s.add(model.Unrest, "gdelt", simNow-h*3600, 39.9, -75.1, "TTT", 9, nil)
+	}
+	for i := range int64(3) {
+		s.add(model.Outage, "ioda", simNow-(3+4*i)*day, 38, -97, "TTT", 40000, outageFill)
+	}
+	n := 0
+	for _, r := range analyse(s).Relations {
+		if r.Rule == "unrest-outage" && r.T > simNow-12*day && r.Grade == Consistent {
+			t.Fatalf("read meaning into everyday events: %v", r.For)
+		}
+		if r.Rule == "unrest-outage" && r.Grade == Chance {
+			n++
+		}
+	}
+	if n == 0 {
+		t.Error("the overlap was not even considered")
+	}
+}
+
 // TestRiggedControlsBreakTrust fakes an impossible link and checks that the
 // engine reacts by doubting itself.
 func TestRiggedControlsBreakTrust(t *testing.T) {

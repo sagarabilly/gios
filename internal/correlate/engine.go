@@ -261,6 +261,7 @@ type pairTest struct {
 	a        *E
 	bs       []*E
 	expected float64
+	usual    float64 // chance of finding such an A before B on any day
 	p, q     float64
 	verdict  int
 }
@@ -282,8 +283,11 @@ func (en *engine) hypotheses(out *Analysis) (tests []pairTest, placebo []float64
 				bs = append(bs, b)
 			}
 		}
-		var counted, fresh []*E
+		var counted, fresh, everyA []*E
 		for _, a := range en.pick(h.A, h.PickA) {
+			if inRecord(a, feedsA) {
+				everyA = append(everyA, a)
+			}
 			// An aftershock is not fresh evidence; only its mainshock counts.
 			if a.T0 < startB || en.after[a.ID] != "" || a.Props["onset"] == "unknown" {
 				continue
@@ -354,12 +358,41 @@ func (en *engine) hypotheses(out *Analysis) (tests []pairTest, placebo []float64
 			}
 			return float64(len(bs)) * math.Min(1, share) / float64(span)
 		}
-		// Count inside w, and measure the normal rate from everything outside it.
 		score := func(j int, w window) (n int, exp, p float64) {
 			w.from, w.to = max(w.from, startB), min(w.to, en.Now)
 			n = countIn(times[j], w)
-			p, exp = surprise(n, len(times[j])-n, float64(span-(w.to-w.from)), float64(w.to-w.from), prior(places[j]))
+			p, exp = en.unusual(times[j], w, n, startB, prior(places[j]))
 			return n, exp, p
+		}
+
+		// The other direction: were A events rare there too? Where they happen
+		// every day, one is always found before whatever comes next, and the
+		// match means nothing. Both sides must be unusual.
+		startA := en.since(feedsA)
+		rarity := func(b *E, extra int) float64 {
+			look := window{b.T0 - int64(h.Hours[1]*3600), b.T0 - int64(h.Hours[0]*3600)}
+			n := extra
+			share, widest := 1.0, 0.0
+			var ts []int64
+			for _, a := range everyA { // in time order
+				if !h.covers(a, b) {
+					continue
+				}
+				widest = math.Max(widest, h.footprint(a))
+				ts = append(ts, a.T0)
+				if inside(look, a.T0) || (a.T1 > look.from && a.T0 <= look.to) {
+					n++
+				}
+			}
+			switch h.Reach {
+			case Radius:
+				share = geo.CapShare(math.Max(widest, h.Km))
+			case Country:
+				share = 1.0 / 200
+			}
+			look.from = max(look.from, startA)
+			p, _ := en.unusual(ts, look, max(1, n), startA, math.Max(1, float64(len(everyA)))*share/float64(max(86400, en.Now-startA)))
+			return p
 		}
 
 		// Placebo: the same places on random dates. A sound test flags about
@@ -372,9 +405,17 @@ func (en *engine) hypotheses(out *Analysis) (tests []pairTest, placebo []float64
 			if at <= wins[j].to && at+length >= wins[j].from {
 				continue
 			}
-			n, _, p := score(j, window{at, at + length})
+			w := window{at, at + length}
+			n, _, p := score(j, w)
 			if n == 0 {
 				p = 1
+			} else if p < 0.2 { // the pretend anchor counts as one more A
+				for _, b := range near[j] {
+					if inside(w, b.T0) {
+						p = math.Max(p, rarity(b, 1))
+						break
+					}
+				}
 			}
 			mine = append(mine, p)
 		}
@@ -387,19 +428,23 @@ func (en *engine) hypotheses(out *Analysis) (tests []pairTest, placebo []float64
 
 		for j := len(counted); j < len(places); j++ {
 			_, exp, p := score(j, wins[j])
-			if len(mine) >= 100 {
-				below := sort.SearchFloat64s(mine, p+1e-12)
-				p = math.Max(p, float64(below+1)/float64(len(mine)+1))
-			}
-			pt := pairTest{h: h, a: places[j], expected: exp, p: p, verdict: len(out.Verdicts)}
+			pt := pairTest{h: h, a: places[j], expected: exp, verdict: len(out.Verdicts)}
 			for _, b := range near[j] {
 				if inside(wins[j], b.T0) {
 					pt.bs = append(pt.bs, b)
 				}
 			}
 			if len(pt.bs) == 0 {
-				pt.p = 1 // looked and found nothing, which still counts as a look
+				p = 1 // looked and found nothing, which still counts as a look
+			} else {
+				pt.usual = rarity(pt.bs[0], 0)
+				p = math.Max(p, pt.usual)
 			}
+			if len(mine) >= 100 {
+				below := sort.SearchFloat64s(mine, p+1e-12)
+				p = math.Max(p, float64(below+1)/float64(len(mine)+1))
+			}
+			pt.p = p
 			tests = append(tests, pt)
 		}
 		out.Verdicts = append(out.Verdicts, v)
@@ -445,6 +490,30 @@ func (en *engine) hypotheses(out *Analysis) (tests []pairTest, placebo []float64
 	}
 	out.Audit.Tests = len(tests)
 	return tests, placebo
+}
+
+// unusual is the chance of n or more events in a window at one place. The
+// normal rate comes from everything outside the window. Where the surrounding
+// two months were busier than the record as a whole, as in a storm season or
+// a crisis, that local rate is the fair comparison.
+func (en *engine) unusual(times []int64, w window, n int, start int64, prior float64) (p, expected float64) {
+	length := float64(w.to - w.from)
+	if length <= 0 {
+		return 1, 0
+	}
+	outside := func(b window) (int, float64) {
+		return countIn(times, b) - countIn(times, w), math.Max(86400, float64(b.to-b.from)-length)
+	}
+	k, exposure := outside(window{start, en.Now})
+	p, expected = surprise(n, k, exposure, length, prior)
+	const around = 30 * 86400
+	near, nearby := outside(window{max(start, w.from-around), min(en.Now, w.to+around)})
+	if float64(near)/nearby > float64(k)/exposure {
+		if q, x := surprise(n, near, nearby, length, prior); q > p {
+			return q, x
+		}
+	}
+	return p, expected
 }
 
 // since is when the record made of these feeds became complete: the latest
@@ -520,6 +589,8 @@ func (en *engine) audit(out *Analysis, placebo []float64) {
 
 func (en *engine) grade(out *Analysis, tests []pairTest) []Relation {
 	var rels []Relation
+	shownFor := map[string]int{}
+	sort.SliceStable(tests, func(i, j int) bool { return tests[i].a.T0 > tests[j].a.T0 })
 	for i := range tests {
 		t := &tests[i]
 		if len(t.bs) == 0 {
@@ -529,6 +600,11 @@ func (en *engine) grade(out *Analysis, tests []pairTest) []Relation {
 		sort.Slice(t.bs, func(i, j int) bool { return t.bs[i].T0 < t.bs[j].T0 })
 		shown := t.bs[:min(3, len(t.bs))]
 		for _, b := range shown {
+			if k := t.h.ID + "|" + b.ID; shownFor[k] >= 3 {
+				continue
+			} else {
+				shownFor[k]++
+			}
 			r := Relation{ID: t.h.ID + "|" + t.a.ID + "|" + b.ID, A: t.a.ID, B: b.ID, Rule: t.h.ID, Lag: b.T0 - t.a.T0, Km: -1, T: b.T0,
 				Seen: len(t.bs), Expected: t.expected, P: t.p, Q: t.q, For: []string{}, Against: []string{}}
 			if t.h.Reach == Radius {
@@ -577,6 +653,8 @@ func (en *engine) explain(r *Relation, t *pairTest, v *Verdict, b *E, rare bool)
 	r.For = append(r.For, t.h.Mechanism+" ("+t.h.Ref.Title+")")
 	if rare {
 		r.For = append(r.For, fmt.Sprintf("%d seen where %s would be expected by chance (q = %s).", r.Seen, exp, prob(r.Q)))
+	} else if t.usual > 0.2 {
+		r.Against = append(r.Against, fmt.Sprintf("Events like the first are so frequent here that one precedes any later event %.0f%% of the time.", t.usual*100))
 	} else {
 		r.Against = append(r.Against, fmt.Sprintf("%d seen where %s would be expected by chance, which is not unusual once every other pair checked is counted (q = %s).", r.Seen, exp, prob(r.Q)))
 	}
@@ -876,7 +954,12 @@ func (en *engine) situations(rels []Relation) []Situation {
 			continue
 		}
 		sort.Slice(g, func(i, j int) bool { return g[i].T0 < g[j].T0 || (g[i].T0 == g[j].T0 && g[i].ID < g[j].ID) })
-		s := Situation{ID: "sit:" + lead.ID, Title: lead.Title, Level: lead.Level, T0: g[0].T0, ISO3: lead.ISO3}
+		s := Situation{ID: "sit:" + lead.ID, Title: lead.Title, T0: g[0].T0, ISO3: lead.ISO3}
+		for _, e := range g {
+			if max(e.T0, e.T1) >= en.Now-3*86400 {
+				s.Level = max(s.Level, e.Level)
+			}
+		}
 		seen := map[model.Kind]bool{}
 		for _, e := range g {
 			s.Events = append(s.Events, e.ID)
@@ -893,8 +976,8 @@ func (en *engine) situations(rels []Relation) []Situation {
 		if a.Level != b.Level {
 			return a.Level > b.Level
 		}
-		if len(a.Events) != len(b.Events) {
-			return len(a.Events) > len(b.Events)
+		if a.T1 != b.T1 {
+			return a.T1 > b.T1
 		}
 		return a.ID < b.ID
 	})

@@ -233,13 +233,14 @@ func TestOutagesNeedStrengthOrAgreement(t *testing.T) {
 	row := func(src string, start int64, score float64) iodaRow {
 		return iodaRow{Location: "country/PK", Start: start, Duration: 3600, Source: src, Score: s(score)}
 	}
-	if n := len(Outages([]iodaRow{row("bgp", now-7200, 2600)}, now, world)); n != 0 {
+	outs := func(rows ...iodaRow) []*model.Event { ev, _ := Outages(rows, now, world); return ev }
+	if n := len(outs(row("bgp", now-7200, 2600))); n != 0 {
 		t.Error("one weak signal should not be an outage")
 	}
-	if n := len(Outages([]iodaRow{row("bgp", now-7200, 9000)}, now, world)); n != 1 {
+	if n := len(outs(row("bgp", now-7200, 9000))); n != 1 {
 		t.Error("one strong signal should be an outage")
 	}
-	ev := Outages([]iodaRow{row("bgp", now-7200, 2600), row("merit-nt", now-7000, 1500)}, now, world)
+	ev := outs(row("bgp", now-7200, 2600), row("merit-nt", now-7000, 1500))
 	if len(ev) != 1 || ev[0].Props["corroborated"] != true || ev[0].ISO3 != "PAK" {
 		t.Errorf("two agreeing signals: %+v", ev)
 	}
@@ -372,5 +373,46 @@ func TestSafeURL(t *testing.T) {
 		if got := safeURL(in); got != want {
 			t.Errorf("%q became %q", in, got)
 		}
+	}
+}
+
+// TestMonitoringFaultIsNotAGlobalBlackout replays what live data showed: many
+// countries "failing" at the same minute on one signal. Only the one with a
+// second, independent signal is believed.
+func TestMonitoringFaultIsNotAGlobalBlackout(t *testing.T) {
+	now := captured.Unix()
+	score := func(v float64) *float64 { return &v }
+	var rows []iodaRow
+	for i, cc := range []string{"AD", "BB", "BT", "BZ", "BI", "BN", "FJ", "LS", "SR"} {
+		rows = append(rows, iodaRow{Location: "country/" + cc, Start: now - 7200 + int64(i)*30, Duration: 3600, Source: "merit-nt", Score: score(9000)})
+	}
+	rows = append(rows, iodaRow{Location: "country/FJ", Start: now - 7100, Duration: 3600, Source: "bgp", Score: score(5000)},
+		iodaRow{Location: "country/IR", Start: now - 40000, Duration: 3600, Source: "merit-nt", Score: score(9000)})
+	ev, faults := Outages(rows, now, world)
+	if faults != 8 || len(ev) != 2 {
+		t.Fatalf("%d faults, %d outages kept", faults, len(ev))
+	}
+	for _, e := range ev {
+		if e.ISO3 != "FJI" && e.ISO3 != "IRN" {
+			t.Errorf("kept %s", e.Title)
+		}
+	}
+}
+
+func TestSyndicatedStoryCountsOnce(t *testing.T) {
+	row := func(link string) CodedEvent {
+		u := strings.Split(link, "/")
+		return CodedEvent{Root: "19", GeoType: 3, Place: "Springfield, Ohio, United States", ISO3: "USA", Lat: 39.9, Lon: -83.8, T: captured.Unix(), Domain: u[2], URL: link}
+	}
+	var copies []CodedEvent
+	for _, d := range []string{"wabc.example", "kiss.example", "rock.example", "talk.example", "news.example"} {
+		copies = append(copies, row("https://"+d+"/featured/content/2026-12-24-shots-fired-downtown/"))
+	}
+	if n := len(Unrest(copies)); n != 0 {
+		t.Error("five copies of one article passed for five reports")
+	}
+	copies = append(copies, row("https://one.example/local/police-respond-downtown-springfield"), row("https://two.example/world/clashes-in-ohio-continue"))
+	if ev := Unrest(copies); len(ev) != 1 || ev[0].Mag != 3 {
+		t.Errorf("three independent stories gave %+v", ev)
 	}
 }
