@@ -1,6 +1,6 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Ev, Series } from '../lib/types'
-import { aqi, aqiBand, num, plural, span } from '../lib/fmt'
+import { airInk, aqi, aqiBand, num, plural, span } from '../lib/fmt'
 import { distance } from '../lib/sphere'
 import { MAGENTA } from '../lib/theme'
 import { beat, binary, boot, chooseCity, chooseEvent, city, cityNow, countryName, events, get, inScope, now, rev, selected, theatre, theatreInfo } from '../state'
@@ -102,8 +102,8 @@ export function Fire() {
             <thead><tr><th>City</th><th class="n fit">{NAMES[by()][0]}</th><th>Band</th><th class="n fit">PM2.5</th><th class="n fit" title="Average of the past month">Month</th></tr></thead>
             <tbody><For each={cities().slice(0, 18)}>{({ c, v, n }) => (
               <tr class="go" onClick={() => chooseCity(c)}>
-                <td class="cut"><button style={{ color: 'var(--cyan)' }}>{c.name}</button> <span class="dim">{c.iso3}</span></td><td class={`n fit ${by() === 'aqi' ? `l${Math.max(1, aqiBand(v).level)}` : ''}`}>{by() === 'aqi' ? aqi(v) : num(v)}</td>
-                <td class="cut dim">{aqiBand(n?.aqi).name}</td><td class="n fit">{num(n?.pm25)}</td><td class="n fit dim">{aqi(n?.aqNorm)}</td>
+                <td class="cut"><button style={{ color: 'var(--cyan)' }}>{c.name}</button> <span class="dim">{c.iso3}</span></td><td class={`n fit ${by() === 'aqi' ? airInk(v) : 'calc'}`}>{by() === 'aqi' ? aqi(v) : num(v)}</td>
+                <td class="cut dim">{aqiBand(n?.aqi).name}</td><td class="n fit calc">{num(n?.pm25)}</td><td class="n fit dim">{aqi(n?.aqNorm)}</td>
               </tr>
             )}</For></tbody>
           </table>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Ev } from '../src/lib/types'
-import { aqi, aqiBand, compass, coords, describeAge, measure, num, short, signed, span, stormScale, xrayClass } from '../src/lib/fmt'
+import { aqi, aqiBand, compass, coords, describeAge, figure, measure, num, short, signed, span, stormScale, xrayClass } from '../src/lib/fmt'
 import { bearing, distance, greatCircle, latlon, subsolar, sunAltitude, travel, vec, wrap } from '../src/lib/sphere'
 import { lasts, levelAt } from '../src/lib/spell'
 import { latOf, lonOf, pxPerKm, worldX, worldY } from '../src/city/streets'
@@ -58,6 +58,12 @@ describe('numbers', () => {
     expect(measure({ kind: 'fire', mag: 3214, unit: 'MW' })).toBe('3,214 MW')
     expect(measure({ kind: 'fire', mag: 5340, unit: 'hectare' })).toBe('5,340 ha')
     expect(measure({ kind: 'outage', mag: 38, unit: '%' })).toBe('−38%')
+    expect(measure({ kind: 'space', sub: 'flare', mag: 5.3e-5, unit: 'W/m2' })).toBe('class M5.3')
+    expect(measure({ kind: 'object', sub: 'bolide', mag: 0.18, unit: 'kt' })).toBe('0.18 kilotons')
+    expect(measure({ kind: 'object', sub: 'approach', mag: 0.19, unit: 'LD' })).toBe('0.19 lunar distances')
+  })
+  it('says which figures come from a model', () => {
+    expect([figure({ kind: 'air' }), figure({ kind: 'quake' }), figure({ kind: 'object', unit: 'LD' })]).toEqual([['Modelled', true], ['Magnitude', false], ['Closest', true]])
     expect(measure({ kind: 'volcano' })).toBe('')
   })
   it('never passes off a peak as the present', () => {

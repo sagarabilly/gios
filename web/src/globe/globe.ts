@@ -41,6 +41,8 @@ export class Globe {
   readonly sats: Sats
   peaks: { lat: number; lon: number; p: number; high: boolean }[] = []
   chosen: string | null = null
+  /** Both ends of the chosen link. */
+  ends: string[] = []
   hovered: Target | null = null
   pickedPlane = -1
   show: Show
@@ -343,7 +345,7 @@ export class Globe {
       const p = (this.units[i] = vec(e.lat, e.lon))
       pos.set(p, i * 3)
       when.set([e.t0 / 3600 - this.epoch, e.open ? 1e7 : Math.max(e.t0, e.t1) / 3600 - this.epoch, e.level, KIND_ORDER.indexOf(e.kind) + (lasts(e) ? 32 : 0)], i * 4)
-      look.set([size(e), (i * 0.618) % 1, inScope(e) ? 1 : 0, e.id === this.chosen ? 1 : 0], i * 4)
+      look.set([size(e), (i * 0.618) % 1, inScope(e) ? 1 : 0, this.lit(e) ? 1 : 0], i * 4)
     })
     this.instances(this.marks, n, { aPos: [pos, 3], aWhen: [when, 4], aLook: [look, 4] })
     this.setRings()
@@ -376,7 +378,18 @@ export class Globe {
     }
     this.dirty = true
   }
+  /** Being looked at, so it is drawn whatever the filters and the clock say. */
+  private lit = (e: Ev) => e.id === this.chosen || this.ends.includes(e.id)
+  private light() {
+    const look = this.marks.geometry.getAttribute('aLook') as T.BufferAttribute | undefined
+    if (look) {
+      this.events.forEach((e, i) => look.setW(i, this.lit(e) ? 1 : 0))
+      look.needsUpdate = true
+    }
+    this.setTracks()
+  }
   shown(e: Ev): boolean {
+    if (this.lit(e)) return true
     const f = this.filter
     const level = this.levelOf(e)
     if (e.kind === 'fire' && level === 0 && this.embers.visible) return false
@@ -430,16 +443,18 @@ export class Globe {
       })
     }
     this.stroke(this.ribbons.links, out)
+    const r = list.find((x) => x.id === chosen)
+    const ends = r ? [r.a, r.b] : []
+    if (ends.join() !== this.ends.join()) {
+      this.ends = ends
+      this.light()
+    }
   }
 
   /** The chosen event's footprint, and its line in the marks buffer. */
   choose(e: Ev | null) {
     this.chosen = e?.id ?? null
-    const look = this.marks.geometry.getAttribute('aLook') as T.BufferAttribute | undefined
-    if (look) {
-      this.events.forEach((x, i) => look.setW(i, x.id === this.chosen ? 1 : 0))
-      look.needsUpdate = true
-    }
+    this.light()
     const out: Stroke[] = []
     if (e?.geo && e.r && e.r > 15) out.push({ pts: circle(e.lat, e.lon, Math.min(4000, e.r)), color: rgb(LEVEL_INK[this.levelOf(e)]), a: 0.7, width: 1.2, dash: 50 })
     this.stroke(this.ribbons.focus, out)

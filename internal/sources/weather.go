@@ -491,6 +491,8 @@ func fetchCityAir(ctx context.Context, env *Env) (*Result, error) {
 func cityHistory(ctx context.Context, env *Env) (*Result, error) {
 	res := &Result{}
 	now := env.Now().Unix()
+	air := map[int][]store.Point{}
+	changes := map[int]func(*CityNow){}
 	read := func(field, prefix string, keep func(geo.City, []store.Point)) func(geo.City, json.RawMessage) {
 		return func(c geo.City, raw json.RawMessage) {
 			var d struct{ Hourly map[string][]*float64 }
@@ -506,21 +508,45 @@ func cityHistory(ctx context.Context, env *Env) (*Result, error) {
 				pts = append(pts, store.Point{T: int64(*times[i]), V: *v})
 				res.Samples = append(res.Samples, model.Sample{Series: fmt.Sprintf("%s.%d", prefix, c.ID), T: int64(*times[i]), V: *v})
 			}
-			if keep != nil {
-				keep(c, pts)
-			}
+			keep(c, pts)
 			res.Count += len(pts)
 		}
 	}
 	const days = 31.0 / 14 // Open-Meteo prices history per two weeks
 	if err := eachBatch(ctx, env, "https://air-quality-api.open-meteo.com/v1/air-quality?timeformat=unixtime&hourly=us_aqi&past_days=30&forecast_days=1", days,
-		read("us_aqi", "aqi", func(c geo.City, p []store.Point) { res.Events = append(res.Events, AirEpisodes(c, p)...) })); err != nil {
+		read("us_aqi", "aqi", func(c geo.City, p []store.Point) {
+			air[c.ID] = p
+			res.Events = append(res.Events, AirEpisodes(c, p)...)
+		})); err != nil {
 		return nil, err
 	}
-	if err := eachBatch(ctx, env, "https://api.open-meteo.com/v1/forecast?timeformat=unixtime&hourly=temperature_2m&past_days=30&forecast_days=1", days, read("temperature_2m", "temp", nil)); err != nil {
+	if err := eachBatch(ctx, env, "https://api.open-meteo.com/v1/forecast?timeformat=unixtime&hourly=temperature_2m&past_days=30&forecast_days=1", days,
+		read("temperature_2m", "temp", func(c geo.City, p []store.Point) {
+			changes[c.ID] = func(n *CityNow) { n.compare(p, air[c.ID]) }
+		})); err != nil {
 		return nil, err
 	}
-	return res, nil
+	b, err := mergeCities(env, changes)
+	res.Blobs = map[string]Blob{"cities": b}
+	return res, err
+}
+
+// compare fills in what is normal for a city when its first reading came in
+// before the month that it is held against.
+func (n *CityNow) compare(temp, air []store.Point) {
+	if n.Norm == nil && n.T > 0 {
+		hour := n.T / 3600 * 3600
+		past := make([]store.Point, 0, len(temp))
+		for _, p := range temp {
+			if p.T < hour {
+				past = append(past, p)
+			}
+		}
+		n.Norm = sameHourMean(past, hour)
+	}
+	if m := median(air); n.AQNorm == nil && !math.IsNaN(m) {
+		n.AQNorm = &m
+	}
 }
 
 func median(p []store.Point) float64 {

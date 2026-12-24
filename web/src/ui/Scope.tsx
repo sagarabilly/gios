@@ -67,14 +67,21 @@ export function Scope() {
       const day = playhead() === null ? '' : isoDay(Math.min(playhead()!, now() - 86400))
       g.apply({ ...layers }, day)
     })
+    // Live, only the longest window matters. Replay needs the whole record.
+    const floor = () => (live() ? beat() - 7.2 * 86400 : 0)
+    const recent = (e: Ev) => e.open || Math.max(e.t0, e.t1) >= floor()
+    /** What is being looked at stays on the globe, however old it is. */
+    const old = createMemo(() => {
+      const r = drawn().find((x) => x.id === relation())
+      return [selected(), r?.a, r?.b].filter((id, i, l) => l.indexOf(id) === i && event(id) && !recent(event(id)!)).join('\n')
+    })
     createEffect(() => {
       rev()
       theatre()
       city()
-      // Live, only the longest window matters. Replay needs the whole record.
-      const floor = live() ? beat() - 7.2 * 86400 : 0
+      const from = floor(), kept = new Set(old().split('\n'))
       const pool: Ev[] = []
-      for (const e of events.values()) if (e.open || Math.max(e.t0, e.t1) >= floor) pool.push(e)
+      for (const e of events.values()) if (e.open || Math.max(e.t0, e.t1) >= from || kept.has(e.id)) pool.push(e)
       untrack(() => g.setEvents(pool, inScope))
     }, { defer: true })
     createEffect(() => g.setFilter({ hours: hours(), minLevel: minLevel(), kinds: kinds() }))

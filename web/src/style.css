@@ -169,6 +169,7 @@ th { font-weight: 400; color: var(--dim); text-align: left; }
 .readout { position: absolute; pointer-events: none; font: 11px/1.5 var(--num); color: var(--dim); text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .readout b { color: var(--ink); font-weight: 400; }
 .corner { right: 12px; top: 10px; text-align: right; }
+.corner b.calc { color: var(--magenta); }
 .credit { left: 12px; bottom: 8px; max-width: calc(50% - 26px); pointer-events: auto; font-size: 10.5px; }
 @container scope (max-width: 620px) { .corner { top: 76px; } .credit { max-width: calc(100% - 180px); } }
 .dock { position: absolute; left: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }

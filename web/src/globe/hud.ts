@@ -2,7 +2,7 @@ import type { City, Ev, Theatre } from '../lib/types'
 import { coords, measure, num, span } from '../lib/fmt'
 import { cover, type Box } from '../lib/cover'
 import { vec, type V3 } from '../lib/sphere'
-import { alpha, CYAN, DIM, INK, LEVEL_INK } from '../lib/theme'
+import { alpha, CYAN, DIM, INK, LEVEL_INK, MAGENTA } from '../lib/theme'
 import { crewed } from './sats'
 import type { Globe } from './globe'
 
@@ -55,6 +55,10 @@ export class Hud {
 
     const pick = g.chosen ? g.events.findIndex((e) => e.id === g.chosen) : -1
     if (pick >= 0) this.bracket(g.events[pick], g.unit(pick))
+    for (const id of g.ends) {
+      const i = id === g.chosen ? -1 : g.events.findIndex((e) => e.id === id)
+      if (i >= 0) this.end(g.events[i], g.unit(i))
+    }
     this.cities(alt)
     if (g.show.labels) {
       this.events(alt)
@@ -74,6 +78,30 @@ export class Hud {
     this.c.beginPath()
     this.c.arc(s[0], s[1], 15, 0, 7)
     this.c.stroke()
+  }
+
+  /** One end of the chosen link. Both look alike: neither is marked as a cause. */
+  private end(e: Ev, p: V3) {
+    const s = this.g.project(p)
+    if (!s) return
+    this.ring(p, MAGENTA)
+    this.taken.push([s[0] - 14, s[1] - 14, 28, 28])
+    this.c.font = `700 12px ${FONT}`
+    this.c.textAlign = 'left'
+    this.label(clip(e.title, 44), s, INK, 22)
+  }
+
+  /** Letters a point where there is room: right of it, left, above or below. */
+  private label(words: string, [x, y]: readonly number[], ink: string, gap = 14): boolean {
+    const w = this.c.measureText(words).width
+    for (const [dx, dy] of [[gap, 0], [-gap - w, 0], [-w / 2, -gap - 3], [-w / 2, gap + 3]]) {
+      const box: Box = [x + dx - 3, y + dy - 7, w + 6, 14]
+      if (!this.free(box)) continue
+      this.taken.push(box)
+      this.text(words, x + dx, y + dy, ink)
+      return true
+    }
+    return false
   }
 
   private bracket(e: Ev, p: V3) {
@@ -118,19 +146,10 @@ export class Hud {
         if (e.level < 1) break
         continue
       }
-      if (e.id === g.chosen || !g.shown(e) || !g.scopeOf(e) || e.kind === 'news') continue
+      if (e.id === g.chosen || g.ends.includes(e.id) || !g.shown(e) || !g.scopeOf(e) || e.kind === 'news') continue
       const s = g.project(g.unit(i))
       if (!s || s[0] < 0 || s[1] < 0 || s[0] > g.width || s[1] > g.height) continue
-      const label = clip(tag(e), 34)
-      const w = c.measureText(label).width
-      for (const [dx, dy] of [[14, 0], [-14 - w, 0], [-w / 2, -17], [-w / 2, 17]]) {
-        const box: Box = [s[0] + dx - 3, s[1] + dy - 7, w + 6, 14]
-        if (!this.free(box)) continue
-        this.taken.push(box)
-        this.text(label, s[0] + dx, s[1] + dy, LEVEL_INK[Math.max(1, level)])
-        n++
-        break
-      }
+      if (this.label(clip(tag(e), 34), s, LEVEL_INK[Math.max(1, level)])) n++
     }
   }
 

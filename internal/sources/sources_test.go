@@ -600,3 +600,31 @@ func TestWindWeek(t *testing.T) {
 		t.Error("an error page is not data")
 	}
 }
+
+// TestFirstReadingIsCompared: on the very first launch the weather is there a
+// few seconds before the month it is held against.
+func TestFirstReadingIsCompared(t *testing.T) {
+	const now = 1798148700 // 21:45 UTC
+	hour := int64(now / 3600 * 3600)
+	var temp, air []store.Point
+	for h := int64(720); h >= 0; h-- {
+		at := hour - h*3600
+		temp = append(temp, store.Point{T: at, V: 10 + float64((at/3600)%24)}) // 31 degrees at 21:00, every day
+		air = append(air, store.Point{T: at, V: 80})
+	}
+	temp[len(temp)-1].V = 99 // the present hour is what is compared, not part of the normal
+	n := CityNow{T: now}
+	n.compare(temp, air)
+	if n.Norm == nil || *n.Norm != 31 || n.AQNorm == nil || *n.AQNorm != 80 {
+		t.Errorf("normal %v and %v", n.Norm, n.AQNorm)
+	}
+	own := 12.5
+	n = CityNow{T: now, Norm: &own}
+	if n.compare(temp, nil); *n.Norm != 12.5 || n.AQNorm != nil {
+		t.Error("a normal that is already known must stay, and none must be made up")
+	}
+	n = CityNow{}
+	if n.compare(temp, air); n.Norm != nil {
+		t.Error("nothing to compare without a reading")
+	}
+}

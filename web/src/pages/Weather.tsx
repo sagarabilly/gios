@@ -74,8 +74,8 @@ export function Weather() {
             <thead><tr><th>City</th><th class="n fit">°C</th><th class="n fit" title="Against the past 30 days at this hour">vs month</th><th>Sky</th><th class="n fit">Wind, kt</th><th class="n fit">Rain, mm/h</th></tr></thead>
             <tbody><For each={cities()}>{({ c, n }) => (
               <tr class="go" onClick={() => chooseCity(c)}>
-                <td class="cut"><button style={{ color: 'var(--cyan)' }}>{c.name}</button></td><td class="n fit">{num(n.temp, 1)}</td><td class="n fit calc">{n.norm == null ? '–' : signed(n.temp! - n.norm, 1)}</td>
-                <td class="cut dim">{sky(n.code)}</td><td class="n fit">{num(n.wind)} <span class="dim">{n.dir == null ? '' : compass(n.dir)}</span></td><td class="n fit">{num(n.rain, 1)}</td>
+                <td class="cut"><button style={{ color: 'var(--cyan)' }}>{c.name}</button></td><td class="n fit calc">{num(n.temp, 1)}</td><td class="n fit calc">{n.norm == null ? '–' : signed(n.temp! - n.norm, 1)}</td>
+                <td class="cut dim">{sky(n.code)}</td><td class="n fit calc">{num(n.wind)} <span class="dim">{n.dir == null ? '' : compass(n.dir)}</span></td><td class="n fit calc">{num(n.rain, 1)}</td>
               </tr>
             )}</For></tbody>
           </table>

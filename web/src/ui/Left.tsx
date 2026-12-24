@@ -1,6 +1,6 @@
 import { createMemo, createResource, For, Show } from 'solid-js'
 import type { City, Ev, Kind, Series, Theatre } from '../lib/types'
-import { aqi, aqiBand, clock, measure, num, plural, short, signed, sky } from '../lib/fmt'
+import { airInk, aqi, aqiBand, clock, measure, num, plural, short, signed, sky } from '../lib/fmt'
 import { daily, population, rank, worldPopulation } from '../lib/people'
 import { MAGENTA } from '../lib/theme'
 import { KIND_ORDER } from '../lib/glyph'
@@ -119,7 +119,7 @@ function World() {
       <div class="sub"><h3>Extremes among 144 cities{live() ? '' : ', now'}</h3></div>
       <table class="rows"><tbody>
         <For each={records()}>{([name, r, f]) => (
-          <Show when={r}>{(x) => <tr class="go" onClick={() => chooseCity(x().c)}><td class="dim fit">{name}</td><td class="cut">{x().c.name}</td><td class="n fit">{f(x().v)}</td></tr>}</Show>
+          <Show when={r}>{(x) => <tr class="go" onClick={() => chooseCity(x().c)}><td class="dim fit">{name}</td><td class="cut">{x().c.name}</td><td class="n fit calc">{f(x().v)}</td></tr>}</Show>
         )}</For>
       </tbody></table>
     </div>
@@ -231,8 +231,8 @@ function Cities(p: { t: Theatre }) {
               <td><button class="cut" style={{ width: '100%', color: 'var(--cyan)' }}>{c.name}</button></td>
               <td class="n fit dim">{clock(beat(), c.tz)}</td>
               <td class="fit">{waiting() && !n() ? '' : sky(n()?.code)}</td>
-              <td class="n fit" title={off() !== null ? `${signed(off()!, 1)}° against the last 30 days at this hour` : undefined}>{num(n()?.temp)}<Show when={off() !== null && Math.abs(off()!) >= 4}><span class="calc">{off()! > 0 ? '↑' : '↓'}</span></Show></td>
-              <td class={`n fit ${aqiBand(n()?.aqi).level ? `l${aqiBand(n()?.aqi).level}` : ''}`} title={aqiBand(n()?.aqi).name}>{aqi(n()?.aqi)}</td>
+              <td class="n fit calc" title={off() !== null ? `${signed(off()!, 1)}° against the last 30 days at this hour` : undefined}>{num(n()?.temp)}<Show when={off() !== null && Math.abs(off()!) >= 4}>{off()! > 0 ? '↑' : '↓'}</Show></td>
+              <td class={`n fit ${airInk(n()?.aqi)}`} title={aqiBand(n()?.aqi).name}>{aqi(n()?.aqi)}</td>
             </tr>
           )
         }}</For>

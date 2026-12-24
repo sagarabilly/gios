@@ -264,8 +264,9 @@ void main() {
   if (uEmbers > 0.5 && kind == 6 && level < 0.5) on = false; // the embers already show it
   float f = facing(aPos);
   if ((!on && aLook.w < 0.5) || f <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  vA = smoothstep(0.0, 0.14, f) * mix(0.30, 1.0, aLook.z);
-  float size = aLook.x * uScale * mix(0.8, 1.0, aLook.z);
+  float here = max(aLook.z, aLook.w);
+  vA = smoothstep(0.0, 0.14, f) * mix(0.30, 1.0, here);
+  float size = aLook.x * uScale * mix(0.8, 1.0, here);
   // Just begun: the symbol lands from above over a few animation frames.
   vec4 c = projectionMatrix * viewMatrix * vec4(aPos * 1.001, 1.0);
   c.xy += position.xy * size * uRatio / uRes * 2.0 * c.w;

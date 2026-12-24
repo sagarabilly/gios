@@ -1,6 +1,6 @@
 import { createMemo, createResource, For, Show } from 'solid-js'
 import type { City, CityNow, Series } from '../lib/types'
-import { aqi, aqiBand, clock, compass, num, signed, sky, span } from '../lib/fmt'
+import { airInk, aqi, aqiBand, clock, compass, num, signed, sky } from '../lib/fmt'
 import { distance, sunAltitude } from '../lib/sphere'
 import { AMBER, MAGENTA } from '../lib/theme'
 import { activeAll, beat, chooseCity, chooseEvent, cityNow, countryName, get, near, now, serious } from '../state'
@@ -28,7 +28,7 @@ export function CityDeck(p: { c: City }) {
         <div style={{ display: 'flex', 'align-items': 'baseline', gap: '8px' }}><h3 style={{ 'font-size': '16px', flex: 1 }}>{p.c.name}</h3><Key onPress={() => chooseCity(null)}>Close</Key></div>
         <div class="dim">{p.c.capital ? 'Capital, ' : ''}{p.c.admin && p.c.admin !== p.c.name ? `${p.c.admin}, ` : ''}{countryName(p.c.iso3)}</div>
         <div style={{ display: 'flex', gap: '16px', 'margin-top': '9px', 'align-items': 'end' }}>
-          <div><div class="hero">{num(n()?.temp, 1)}°</div><div class="dim">feels {num(n()?.feels, 1)}°</div></div>
+          <div><div class="hero calc">{num(n()?.temp, 1)}°</div><div class="dim">feels {num(n()?.feels, 1)}°</div></div>
           <div style={{ flex: 1 }}>
             <div>{sky(n()?.code)}, {num(n()?.cloud)}% cloud</div>
             <div class="dim">{num(n()?.wind)} kt from {n()?.dir != null ? compass(n()!.dir!) : '–'}, {num(n()?.rh)}% humid</div>
@@ -39,7 +39,7 @@ export function CityDeck(p: { c: City }) {
       <dl class="facts">
         <div><dt>Local time</dt><dd>{clock(now(), p.c.tz)}</dd></div>
         <div><dt>Sun</dt><dd>{alt() > 0 ? 'Up' : alt() > -6 ? 'Twilight' : 'Down'} <small>{signed(alt())}°</small></dd></div>
-        <div><dt>Pressure</dt><dd>{num(n()?.press)} <small>hPa</small></dd></div>
+        <div><dt>Pressure</dt><dd class="calc">{num(n()?.press)} <small>hPa</small></dd></div>
         <div><dt>Sunrise</dt><dd>{today() >= 0 ? clock(f.latest!.daily.sunrise[today()], p.c.tz) : '–'}</dd></div>
         <div><dt>Sunset</dt><dd>{today() >= 0 ? clock(f.latest!.daily.sunset[today()], p.c.tz) : '–'}</dd></div>
         <div><dt>Population</dt><dd>{num(p.c.pop / 1e6, 1)}M</dd></div>
@@ -47,10 +47,10 @@ export function CityDeck(p: { c: City }) {
 
       <div class="sub"><h3>Air quality</h3><span>Copernicus model</span></div>
       <div class="pad" style={{ 'padding-block': '0 6px' }}>
-        <span class={`hero ${aqiBand(n()?.aqi).level ? `l${aqiBand(n()?.aqi).level}` : ''}`}>{aqi(n()?.aqi)}</span> <span class="dim">US AQI. {aqiBand(n()?.aqi).name}</span>
+        <span class={`hero ${airInk(n()?.aqi)}`}>{aqi(n()?.aqi)}</span> <span class="dim">US AQI. {aqiBand(n()?.aqi).name}</span>
       </div>
       <dl class="facts" style={{ 'grid-template-columns': 'repeat(4, 1fr)' }}>
-        <For each={POLLUTANTS}>{([k, name, unit]) => <div title={unit}><dt>{name}</dt><dd>{num(n()?.[k] as number | null, k === 'uv' ? 1 : 0)}</dd></div>}</For>
+        <For each={POLLUTANTS}>{([k, name, unit]) => <div title={unit}><dt>{name}</dt><dd class="calc">{num(n()?.[k] as number | null, k === 'uv' ? 1 : 0)}</dd></div>}</For>
       </dl>
 
       <div class="pad" style={{ display: 'grid', gap: '10px' }}>
@@ -76,7 +76,7 @@ export function CityDeck(p: { c: City }) {
           <span class={`l${e.level}`}><Glyph kind={e.kind} size={14} /></span><span class="cut">{e.title}</span><span class="n dim">{num(distance(p.c.lat, p.c.lon, e.lat, e.lon))} km</span>
         </button></li>
       )}</For></ul>
-      <p class="note pad" style={{ 'padding-top': 0 }}>Magenta values are forecasts or calculations. The forecast was made {f.latest ? 'by Open-Meteo' : ''} for the grid cell around the city centre, {span(3600)} at a time.</p>
+      <p class="note pad" style={{ 'padding-top': 0 }}>Magenta values come from weather models, not from a thermometer in the street. Open-Meteo works them out for the grid cell around the city centre.</p>
     </div>
   )
 }

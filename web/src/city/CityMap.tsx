@@ -376,7 +376,7 @@ export function CityMap(p: { c: City }) {
       </div>
       <div class="readout corner">
         <div><b>{p.c.name}</b> {coords(p.c.lat, p.c.lon, 2)}</div>
-        <div>elevation <b>{num(p.c.elev)}</b> m{wind()?.wind != null ? <>, wind <b>{String(Math.round((wind()!.dir ?? 0) / 10) * 10 || 360).padStart(3, '0')}°/{num(wind()!.wind)}</b> kt</> : ''}</div>
+        <div>elevation <b>{num(p.c.elev)}</b> m{wind()?.wind != null ? <>, wind <b class="calc">{String(Math.round((wind()!.dir ?? 0) / 10) * 10 || 360).padStart(3, '0')}°/{num(wind()!.wind)}</b> kt</> : ''}</div>
         <div><Show when={live() && traffic()} fallback={away()}>{craft() ? <><b>{craft()!.ac.length}</b> aircraft in range, {span(Math.max(0, now() - craft()!.t))} ago</> : quiet() ? 'no aircraft data right now' : 'asking for aircraft'}</Show></div>
       </div>
       <div class="readout credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, OpenFreeMap. Aircraft: ADSB.lol</div>

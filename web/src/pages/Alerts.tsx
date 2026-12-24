@@ -1,8 +1,8 @@
 import { createMemo, createResource, createSignal, For, Match, Show, Switch } from 'solid-js'
 import type { Ev, FullEvent, Grade, Relation } from '../lib/types'
-import { compass, coords, describeAge, km, LEVELS, measure, num, plural, signed, span, stamp } from '../lib/fmt'
+import { compass, coords, describeAge, figure, km, LEVELS, measure, num, plural, signed, span, stamp } from '../lib/fmt'
 import {
-  acknowledge, activeAll, alerts, chooseEvent, chooseTheatre, city, countryName, event, get, inScope, isAcked, kinds, notices, now, relation, selected, setKinds, setRelation, theatreInfo, time,
+  acknowledge, activeAll, alerts, chooseEvent, chooseRelation, chooseTheatre, city, countryName, event, get, inScope, isAcked, kinds, notices, now, relation, selected, setKinds, theatreInfo, time,
 } from '../state'
 import { isOver } from '../lib/spell'
 import { Badge, Choice, Glyph, Key, kindName, Out } from '../ui/bits'
@@ -142,7 +142,7 @@ function Detail(p: { a: Answer }) {
       </div>
       <dl class="pairs" style={{ 'margin-top': '10px' }}>
         <dt>When</dt><dd class="mono">{when()}</dd>
-        <Show when={measure(e() as Ev)}><dt>Measured</dt><dd class="mono">{measure(e() as Ev)}{e().kind === 'quake' ? `, ${num(e().depth)} km deep` : e().now && e().mag! > e().now! * 1.05 ? `, ${measure({ ...e(), now: undefined } as Ev)}` : ''}</dd></Show>
+        <Show when={measure(e() as Ev)}><dt>{figure(e() as Ev)[0]}</dt><dd class={`mono ${figure(e() as Ev)[1] ? 'calc' : ''}`}>{measure(e() as Ev)}{e().kind === 'quake' ? `, ${num(e().depth)} km deep` : e().now && e().mag! > e().now! * 1.05 ? `, ${measure({ ...e(), now: undefined } as Ev)}` : ''}</dd></Show>
         <Show when={e().geo}>
           <dt>Where</dt>
           <dd>{e().place && !e().title.includes(e().place!) ? `${e().place}. ` : ''}<span class="mono">{coords(e().lat, e().lon, 2)}</span>{e().iso3 && !e().title.includes(countryName(e().iso3)) ? `, ${countryName(e().iso3)}` : ''}</dd>
@@ -193,7 +193,7 @@ export function Link(p: { r: Relation; self?: string; open?: boolean }) {
         <span class={`badge ${p.r.grade === 'stated' ? 'l1' : strong() ? 'calc' : 'dim'}`}>{GRADES[p.r.grade].name}</span>
         <span class="fill" style={{ flex: 1 }} />
         <button class="swap" onClick={() => setOpen(!open())}>{open() ? 'Less' : 'Why'}</button>
-        <Show when={a()?.geo && b()?.geo}><Key on={relation() === p.r.id} onPress={() => setRelation(relation() === p.r.id ? null : p.r.id)}>On globe</Key></Show>
+        <Show when={a()?.geo && b()?.geo}><Key on={relation() === p.r.id} onPress={() => chooseRelation(relation() === p.r.id ? null : p.r.id)}>On globe</Key></Show>
       </div>
       <Show when={p.self} fallback={
         <div style={{ 'margin-top': '6px' }}>

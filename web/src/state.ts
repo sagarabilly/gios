@@ -194,6 +194,14 @@ export function chooseEvent(id: string | null) {
   })
 }
 
+/** Shows a link on the globe, which the city map would hide. */
+export function chooseRelation(id: string | null) {
+  batch(() => {
+    setRelation(id)
+    if (id) setCityMap(false)
+  })
+}
+
 // --------------------------------------------------------------- filters
 
 export const WINDOWS = [6, 24, 72, 168] as const
@@ -281,13 +289,13 @@ export const byCountry = createRoot(() =>
   }),
 )
 
-/** Relations worth drawing: the engine's findings, never its rejects. */
+/** Relations worth drawing: the engine's findings, never its rejects, and always the one being looked at. */
 export const drawn = createRoot(() =>
   createMemo<Relation[]>(() => {
     const a = analysis()
     if (!a) return []
     const t = slowTime()
-    return a.relations.filter((r) => r.grade !== 'chance' && r.t <= t && r.t > t - Math.max(72, hours()) * 3600)
+    return a.relations.filter((r) => r.grade !== 'chance' && (r.id === relation() || (r.t <= t && r.t > t - Math.max(72, hours()) * 3600)))
   }),
 )
 

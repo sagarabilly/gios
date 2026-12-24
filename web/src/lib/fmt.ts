@@ -81,8 +81,22 @@ export function measure(e: Pick<Ev, 'kind' | 'mag' | 'now' | 'unit' | 'sub'>): s
     case 'air': return e.now ? `AQI ${aqi(e.now)}` : `peak AQI ${aqi(m)}`
     case 'fire': return `${num(m)} ${e.unit === 'MW' ? 'MW' : 'ha'}`
     case 'outage': return e.unit === '%' ? `−${Math.round(m)}%` : ''
-    case 'space': return e.sub === 'geomag' ? `peak Kp ${m.toFixed(1)}` : `${short(m)}${e.unit ? ' ' + e.unit : ''}`
+    case 'space': return e.sub === 'geomag' ? `peak Kp ${m.toFixed(1)}` : e.sub === 'flare' ? `class ${xrayClass(m)}` : `${short(m)}${e.unit ? ' ' + e.unit : ''}`
+    case 'object': return `${num(m, 2)} ${e.unit === 'LD' ? 'lunar distances' : 'kilotons'}`
     default: return `${short(m)}${e.unit ? ' ' + e.unit : ''}`
+  }
+}
+/** What that headline figure is, and whether a model worked it out. */
+export function figure(e: Pick<Ev, 'kind' | 'unit' | 'sub'>): [name: string, modelled: boolean] {
+  switch (e.kind) {
+    case 'quake': return ['Magnitude', false]
+    case 'storm': return ['Winds', false]
+    case 'air': return ['Modelled', true]
+    case 'fire': return [e.unit === 'MW' ? 'Radiates' : 'Area', false]
+    case 'outage': return ['Traffic', false]
+    case 'unrest': return ['Coverage', false]
+    case 'object': return e.unit === 'LD' ? ['Closest', true] : ['Energy', false]
+    default: return ['Measured', false]
   }
 }
 /** Solar X-ray flux as a flare class: 1.2e-5 W/m² is M1.2. */
@@ -127,3 +141,5 @@ export function aqiBand(v: number | null | undefined): { name: string; level: 0 
   if (v <= 300) return { name: 'Very unhealthy', level: 2 }
   return { name: 'Hazardous', level: 3 }
 }
+/** Air quality is modelled, so it is magenta, unless it is bad enough to need a status colour. */
+export const airInk = (v: number | null | undefined) => { const l = aqiBand(v).level; return l >= 2 ? `l${l}` : 'calc' }

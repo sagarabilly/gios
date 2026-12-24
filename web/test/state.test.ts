@@ -99,6 +99,17 @@ describe('what is shown', () => {
     expect(s.byCountry().get('IDN')).toEqual([0, 1, 0, 1])
     expect(s.tallies().get('air')).toEqual({ n: 1, top: 3, by: [0, 0, 0, 1] })
   })
+  it('draws recent links, and an old one only while it is being looked at', () => {
+    const r = { id: 'old', a: 'a', b: 'b', grade: 'stated', rule: 'tsunami', lag: 60, km: 5, statement: '', for: [], against: [], t: T - 9 * 86400 }
+    s.setAnalysis({ at: T, relations: [r, { ...r, id: 'new', t: T - 3600 }, { ...r, id: 'luck', grade: 'chance', t: T - 3600 }] } as never)
+    const ids = () => s.drawn().map((x) => x.id)
+    expect(ids()).toEqual(['new'])
+    s.setCityMap(true)
+    s.chooseRelation('old')
+    expect([ids(), s.cityMap()]).toEqual([['old', 'new'], false])
+    s.chooseRelation(null)
+    expect(ids()).toEqual(['new'])
+  })
   it('leaves a city when an event far away is opened', () => {
     load(ev({ id: 'far', iso3: 'JPN', lat: 35.7, lon: 139.7 }), ev({ id: 'close', iso3: 'IDN', lat: -6.9, lon: 107.6 }))
     s.chooseCity(jakarta)

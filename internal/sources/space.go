@@ -639,11 +639,11 @@ func ParseFireballs(b []byte, env *Env) (*Result, error) {
 		}
 		e := locate(env, &model.Event{ID: fmt.Sprintf("bolide:%d", at), Src: "fireball", Kind: model.Object, T0: at, T1: at, Upd: at, Geo: true, Lat: lat, Lon: lon,
 			Mag: kt, Unit: "kt", URL: "https://cneos.jpl.nasa.gov/fireballs/", Props: map[string]any{"sub": "bolide"}}, 300)
-		where := "open ocean"
+		where := "over the open ocean"
 		if c := env.Geo.ByISO3(e.ISO3); c != nil {
-			where = c.Name
+			where = "near " + c.Name
 		}
-		e.Title = fmt.Sprintf("Fireball, %.2g kt, near %s", kt, where)
+		e.Title = fmt.Sprintf("Fireball of %.2g kilotons %s", kt, where) // "kt" means knots everywhere else
 		out = append(out, e)
 	}
 	return eventsResult(out), nil
