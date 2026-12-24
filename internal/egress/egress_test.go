@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"log"
@@ -12,6 +13,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -276,5 +279,84 @@ func TestRequestsRevealNothingPersonal(t *testing.T) {
 	}
 	if f.seen.Get("If-None-Match") != `"v1"` {
 		t.Error("the second request should be conditional")
+	}
+}
+
+// After sleep or a change of network, a connection can be dead without either
+// end having heard of it. It must be found out and replaced.
+func TestDeadConnectionIsReplaced(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, r.Proto) }))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	// A relay that can swallow what its present connections carry.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var mu sync.Mutex
+	var deaf []*atomic.Bool
+	go func() {
+		for {
+			in, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			out, err := net.Dial("tcp", srv.Listener.Addr().String())
+			if err != nil {
+				return
+			}
+			off := &atomic.Bool{}
+			mu.Lock()
+			deaf = append(deaf, off)
+			mu.Unlock()
+			for _, c := range [][2]net.Conn{{in, out}, {out, in}} {
+				go func() {
+					defer c[1].Close()
+					for b := make([]byte, 32<<10); ; {
+						n, err := c[0].Read(b)
+						if err != nil {
+							return
+						}
+						if !off.Load() {
+							c[1].Write(b[:n])
+						}
+					}
+				}()
+			}
+		}
+	}()
+	tr := New().HTTP.Transport.(*http.Transport).Clone()
+	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	tr.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", ln.Addr().String())
+	}
+	if tr.HTTP2 != nil { // a hundred times faster, for the test
+		tr.HTTP2.SendPingTimeout, tr.HTTP2.PingTimeout = tr.HTTP2.SendPingTimeout/100, tr.HTTP2.PingTimeout/100
+	}
+	defer tr.CloseIdleConnections()
+	get := func() (string, error) {
+		r, err := (&http.Client{Transport: tr, Timeout: time.Second}).Get(srv.URL)
+		if err != nil {
+			return "", err
+		}
+		defer r.Body.Close()
+		b, err := io.ReadAll(r.Body)
+		return string(b), err
+	}
+	if s, err := get(); s != "HTTP/2.0" {
+		t.Fatalf("first answer %q, %v", s, err)
+	}
+	mu.Lock()
+	for _, off := range deaf {
+		off.Store(true)
+	}
+	mu.Unlock()
+	if s, err := get(); err == nil {
+		t.Fatalf("the dead connection answered %q", s)
+	}
+	if _, err := get(); err != nil {
+		t.Errorf("still on the dead connection: %v", err)
 	}
 }

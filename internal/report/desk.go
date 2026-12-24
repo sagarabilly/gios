@@ -121,14 +121,13 @@ func (d *Desk) Request() bool {
 	return true
 }
 
-// Run writes one report shortly after launch if today has none, and closes
-// each day just after midnight UTC. Both wait for the feeds: a report made
+// Run writes the reports that are due. They wait for the feeds: a report made
 // without them says nothing, and must not replace one that did.
 func (d *Desk) Run(ctx context.Context) {
-	launch := time.Now()
+	launch, launched := time.Now(), true
+	var waiting time.Time // since when today's report is due
 	tick := time.NewTicker(20 * time.Second)
 	defer tick.Stop()
-	opened := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -142,15 +141,21 @@ func (d *Desk) Run(ctx context.Context) {
 			now := d.env.Now().UTC()
 			asked, heard := answering(d.hub.Health(), now.Unix())
 			most := 4*heard >= 3*asked
-			if most && d.closes(now) {
+			closing, opening := d.due(now, launched)
+			if !opening {
+				waiting = time.Time{}
+			} else if waiting.IsZero() {
+				waiting = time.Now()
+			}
+			switch {
+			case closing && most:
 				d.make(ctx, true)
+			case opening && d.hub.Analysis() != nil && (most || heard > 0 && time.Since(waiting) > 12*time.Minute):
+				d.make(ctx, false)
+			case closing || opening:
+				continue // not yet
 			}
-			if !opened && d.hub.Analysis() != nil && (most || heard > 0 && time.Since(launch) > 15*time.Minute) {
-				opened = true
-				if b, _ := d.env.Store.Report(now.Format(time.DateOnly)); b == nil {
-					d.make(ctx, false)
-				}
-			}
+			launched = false
 		}
 	}
 }
@@ -169,15 +174,24 @@ func answering(feeds []hub.Health, now int64) (asked, heard int) {
 	return asked, heard
 }
 
-// closes says whether it is time to close yesterday. Later than an hour after
-// midnight, "the past 24 hours" would hold too much of the next day.
-func (d *Desk) closes(now time.Time) bool {
-	if now.Hour() != 0 || now.Minute() < 3 {
-		return false
+// due says which report should be written. The first hour of a day (UTC) is
+// there to close yesterday; later, "the past 24 hours" would hold too much of
+// today. Today's report is begun after a launch, or when nobody closed
+// yesterday because the computer was asleep.
+func (d *Desk) due(now time.Time, launched bool) (closing, opening bool) {
+	_, closed := d.filed(now.AddDate(0, 0, -1))
+	if now.Hour() == 0 {
+		return now.Minute() >= 3 && !closed, false
 	}
-	b, _ := d.env.Store.Report(now.AddDate(0, 0, -1).Format(time.DateOnly))
+	begun, _ := d.filed(now)
+	return false, !begun && (launched || !closed)
+}
+
+// filed says whether a day has a report, and whether that is its closing one.
+func (d *Desk) filed(day time.Time) (any, final bool) {
+	b, _ := d.env.Store.Report(day.Format(time.DateOnly))
 	var r Report
-	return b == nil || json.Unmarshal(b, &r) != nil || !r.Final
+	return b != nil, json.Unmarshal(b, &r) == nil && r.Final
 }
 
 // Stop ends the local model if one is running.

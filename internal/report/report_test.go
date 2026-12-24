@@ -335,20 +335,34 @@ func TestTheDayIsClosed(t *testing.T) {
 	if r := read("2026-12-24"); r == nil || r.Final || len(r.Summary) == 0 {
 		t.Fatalf("a report during the day: %+v", r)
 	}
-	for when, want := range map[time.Time]bool{at(24, 23, 59): false, at(25, 0, 2): false, at(25, 0, 3): true, at(25, 0, 59): true, at(25, 1, 0): false, at(25, 12, 3): false} {
-		if d.closes(when) != want {
-			t.Errorf("closing at %s: %v", when.Format("15:04"), !want)
+	due := func(what string, when time.Time, launched, closing, opening bool) {
+		t.Helper()
+		if c, o := d.due(when, launched); c != closing || o != opening {
+			t.Errorf("%s, %s: closing %v, opening %v", what, when.Format("2 Jan 15:04"), c, o)
 		}
 	}
+	due("today has one", at(24, 23, 59), true, false, false)
+	due("feeds may still be sending the last of yesterday", at(25, 0, 2), false, false, false)
+	due("time to close", at(25, 0, 3), false, true, false)
+	due("time to close", at(25, 0, 59), false, true, false)
+	due("one report is enough, also after a launch", at(25, 0, 30), true, true, false)
+	due("slept through the closing", at(25, 1, 0), false, false, true)
+	due("slept until the afternoon", at(25, 14, 0), false, false, true)
+	due("slept for days", at(28, 9, 0), false, false, true)
 	clock = at(25, 0, 3)
 	d.make(context.Background(), true)
 	r := read("2026-12-24")
 	if r == nil || !r.Final || r.At != clock.Unix() || r.From != clock.Unix()-86400 {
 		t.Fatalf("the closing report: %+v", r)
 	}
-	if d.closes(at(25, 0, 10)) || read("2026-12-25") != nil {
-		t.Error("a day is closed once, under its own date")
+	if read("2026-12-25") != nil {
+		t.Error("the closing report belongs to the day it closes")
 	}
+	due("closed already", at(25, 0, 10), false, false, false)
+	due("closed already, also after a launch", at(25, 0, 40), true, false, false)
+	due("the closing report is the latest", at(25, 9, 0), false, false, false)
+	due("a launch later that day", at(25, 9, 0), true, false, true)
+	due("the next midnight", at(26, 0, 3), false, true, false)
 	// With no feed heard, nothing may be called quiet or absent.
 	if len(r.Sections) != 1 || r.Sections[0].ID != "gaps" || r.Level != model.Caution || !strings.HasPrefix(r.Summary[0].Text, "No feed has answered lately") {
 		t.Errorf("a report about nothing: %+v", r)

@@ -197,6 +197,8 @@ func New() *Client {
 				Proxy: http.ProxyFromEnvironment, DialContext: dialer.DialContext, ForceAttemptHTTP2: true,
 				MaxIdleConns: 64, MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second,
 				TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 40 * time.Second,
+				// Finds connections that died while the computer slept or changed networks.
+				HTTP2: &http.HTTP2Config{SendPingTimeout: 20 * time.Second, PingTimeout: 10 * time.Second},
 			},
 			CheckRedirect: func(r *http.Request, via []*http.Request) error {
 				if len(via) > 4 {
