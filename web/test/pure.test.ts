@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Ev } from '../src/lib/types'
-import { aqi, aqiBand, compass, coords, describeAge, measure, num, short, signed, span, xrayClass } from '../src/lib/fmt'
+import { aqi, aqiBand, compass, coords, describeAge, measure, num, short, signed, span, stormScale, xrayClass } from '../src/lib/fmt'
 import { bearing, distance, greatCircle, latlon, subsolar, sunAltitude, travel, vec, wrap } from '../src/lib/sphere'
 import { latOf, lonOf, pxPerKm, worldX, worldY } from '../src/city/streets'
 
@@ -18,6 +18,11 @@ describe('words for time', () => {
     expect(describeAge(ev({ kind: 'storm', t0: t - 90000, t1: t - 7200 }), t)).toBe('ended 2 h ago')
     expect(describeAge(ev({ kind: 'weather', t0: t + 18000, t1: t + 20000, open: true }), t)).toBe('starts in 5 h')
     expect(describeAge(ev({ t0: t - 5, t1: t - 5 }), t)).toBe('now')
+    expect(describeAge(ev({ kind: 'weather', t0: t - 7200, t1: t - 3600 }), t)).toBe('ended 60 min ago')
+  })
+  it('does not call something over that was still going at the moment replayed', () => {
+    const t = 1_000_000
+    expect(describeAge(ev({ kind: 'air', t0: t - 7200, t1: t + 3 * 86400 }), t)).toBe('for 2 h')
   })
 })
 
@@ -47,6 +52,9 @@ describe('numbers', () => {
   })
   it('grades solar flares by their X-ray flux', () => {
     expect([1.2e-5, 3.2e-6, 4.4e-7, 2.1e-4, 1.5e-3, 0].map(xrayClass)).toEqual(['M1.2', 'C3.2', 'B4.4', 'X2.1', 'X15.0', '–'])
+  })
+  it("follows NOAA's storm scale, thirds included", () => {
+    expect([4.33, 4.67, 5, 5.33, 5.67, 6.33, 6.67, 7.67, 8.67, 9].map(stormScale)).toEqual([0, 1, 1, 1, 2, 2, 3, 4, 4, 5])
   })
   it('follows the EPA air quality bands', () => {
     expect([50, 51, 150, 151, 200, 201, 300, 301].map((v) => aqiBand(v).name)).toEqual(['Good', 'Moderate', 'Unhealthy for sensitive groups', 'Unhealthy', 'Unhealthy', 'Very unhealthy', 'Very unhealthy', 'Hazardous'])

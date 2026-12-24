@@ -29,6 +29,12 @@ func Grade(e *event, g *geo.DB) {
 	}
 	str := func(k string) string { s, _ := e.Props[k].(string); return s }
 	val := func(k string) float64 { f, _ := number(e.Props[k]); return f }
+	still := func(going, over string) string {
+		if e.Open {
+			return going
+		}
+		return over
+	}
 
 	if a := str("alert"); a == "red" {
 		raise(model.Warning, "GDACS red alert: severe humanitarian impact expected")
@@ -89,7 +95,7 @@ func Grade(e *event, g *geo.DB) {
 		case "yellow":
 			raise(model.Advisory, "Aviation colour yellow: above background")
 		}
-		raise(model.Advisory, "Active in the latest volcanic activity report")
+		raise(model.Advisory, "%s", still("Active in the latest volcanic activity report", "Active in a weekly volcanic activity report"))
 
 	case model.Storm: // while it lasts, how it stands counts, not its worst day
 		wind, of, peak := e.Mag, "up to", ""
@@ -121,9 +127,9 @@ func Grade(e *event, g *geo.DB) {
 		case sev >= 3:
 			raise(model.Advisory, "Rated severe by the issuing service")
 		case sev > 0 && areas >= 12:
-			raise(model.Advisory, "In force across %.0f areas", areas)
+			raise(model.Advisory, "%s %.0f areas", still("In force across", "Covered"), areas)
 		case sev == 0:
-			raise(model.Advisory, "Listed as an active flood")
+			raise(model.Advisory, "%s", still("Listed as an active flood", "Listed as a flood"))
 		}
 
 	case model.Fire:
@@ -176,7 +182,7 @@ func Grade(e *event, g *geo.DB) {
 		if e.Level > model.Caution {
 			e.Level = model.Caution // it unfolds over months, not minutes
 		}
-		raise(model.Advisory, "Ongoing drought episode")
+		raise(model.Advisory, "%s", still("Ongoing drought episode", "Drought episode"))
 
 	case model.Space:
 		switch str("sub") {

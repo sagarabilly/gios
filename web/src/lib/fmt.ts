@@ -37,8 +37,8 @@ export function span(sec: number): string {
 /** How an event stands in time: for 3 h, ended 2 h ago, 12 min ago, starts in 5 h. */
 export function describeAge(e: Pick<Ev, 't0' | 't1' | 'open' | 'kind'>, t: number): string {
   if (e.t0 > t) return `starts in ${span(e.t0 - t)}`
-  if (e.open && e.kind !== 'quake') return `for ${span(t - e.t0)}`
-  if (e.t1 - e.t0 > 5400) return `ended ${span(t - e.t1)} ago`
+  if ((e.open || e.t1 > t) && e.kind !== 'quake') return `for ${span(t - e.t0)}` // t may lie in the past
+  if (e.t1 - e.t0 > (e.kind === 'weather' ? 0 : 5400)) return `ended ${span(t - e.t1)} ago`
   return t - e.t0 < 45 ? 'now' : `${span(t - e.t0)} ago`
 }
 export const ago = (t: number, now: number) => (now - t < 45 ? 'now' : span(now - t))
@@ -91,6 +91,12 @@ export function xrayClass(flux: number): string {
   const exp = Math.max(-8, Math.min(-4, Math.floor(Math.log10(flux))))
   return `${'ABCMX'[exp + 8]}${(flux / 10 ** exp).toFixed(1)}`
 }
+/**
+ * NOAA's geomagnetic storm scale. Kp comes in thirds, and 5.67 is written
+ * "6 minus", which counts as a 6. Only a 9 minus stays below the top step.
+ */
+export const stormScale = (kp: number) => (kp >= 8.9 ? 5 : kp >= 7.6 ? 4 : kp >= 6.6 ? 3 : kp >= 5.6 ? 2 : kp >= 4.6 ? 1 : 0)
+
 export const LEVELS = ['Information', 'Advisory', 'Caution', 'Warning'] as const
 
 /** WMO weather code in a few words. */

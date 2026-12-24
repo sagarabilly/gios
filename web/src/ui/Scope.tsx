@@ -155,6 +155,7 @@ export function Scope() {
       <canvas ref={canvas} aria-hidden="true" />
       <canvas ref={glass} class="hud" tabindex="0" role="application" aria-label="Globe. Drag or use the arrow keys to turn it, plus and minus to zoom, Enter to select what is in the middle." />
 
+      <Show when={!(cityMap() && city())}>
       <div class="dock">
         <Choice label="Base map" value={layers.base} onPick={(v) => setLayer('base', v)} options={[['tactical', 'Tactical'], ['satellite', 'Satellite'], ['relief', 'Relief']] as const} />
         <div class="keys">
@@ -170,7 +171,7 @@ export function Scope() {
         </Switch>
       </div>
 
-      <div class="readout" style={{ right: '12px', top: '10px', 'text-align': 'right' }}>
+      <div class="readout corner">
         <div><b>{coords(view().lat, view().lon)}</b></div>
         <div>from <b>{num(view().alt * EARTH_KM)}</b> km up</div>
         <Show when={layers.base === 'satellite'}>
@@ -193,6 +194,7 @@ export function Scope() {
         <Key class="icon" label="Zoom in" onPress={() => globe?.zoom(0.7)}>+</Key>
         <Key class="icon" label="Zoom out" onPress={() => globe?.zoom(1.4)}>−</Key>
       </div>
+      </Show>
 
       <Show when={cityMap() && city()}>{(c) => <CityMap c={c()} />}</Show>
 
@@ -295,7 +297,7 @@ function LayerSheet() {
   const at = (name: string) => (dataAt(name) ? utc(dataAt(name)) : '')
   const fleet = data<Fleet>('flights')
   return (
-    <div class="sheet" style={{ position: 'static', width: '262px', padding: '10px 12px' }}>
+    <div class="sheet">
       <h3>Sky and surface</h3>
       <Toggle k="clouds" name="Clouds, infrared" info={at('clouds')} />
       <Toggle k="wind" name="Wind at 10 m" info={at('gfs')} />
@@ -326,7 +328,7 @@ function FilterSheet() {
     return m
   })
   return (
-    <div class="sheet" style={{ position: 'static', width: '262px', padding: '10px 12px' }}>
+    <div class="sheet">
       <h3>Kinds of event</h3>
       <div style={{ columns: 2, 'column-gap': '8px' }}>
         <For each={all}>{(k) => (

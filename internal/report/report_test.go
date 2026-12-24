@@ -1,7 +1,11 @@
 package report
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -213,6 +217,32 @@ func TestReviewLeavesNoLooseEnds(t *testing.T) {
 	all := complete(good, []Fact{day["W1"], day["W2"], day["W4"]})
 	if len(all) != 3 || all[0].AI || all[0].Text != day["W1"].Text || !all[2].AI {
 		t.Errorf("facts went missing: %+v", all)
+	}
+}
+
+func TestModelIsNoticedWithoutARestart(t *testing.T) {
+	dir := t.TempDir()
+	d := NewDesk(nil, nil, dir, t.Logf)
+	if s := d.Status(); s.AI {
+		t.Fatal("found a model in an empty folder")
+	}
+	exe := "llama-server"
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
+	for _, p := range []string{filepath.Join(dir, "llama", exe), filepath.Join(dir, "model", "Tiny-1B.gguf")} {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte("x"), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s := d.Status(); !s.AI || s.Model != "Tiny-1B" {
+		t.Errorf("a new model was not noticed: %+v", s)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "model")); err != nil {
+		t.Fatal(err)
+	}
+	if s := d.Status(); s.AI || s.Model != "" {
+		t.Errorf("a deleted model is still offered: %+v", s)
 	}
 }
 

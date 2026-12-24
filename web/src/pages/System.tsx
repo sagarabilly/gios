@@ -3,6 +3,7 @@ import type { Feed, HostUse } from '../lib/types'
 import { num, plural, span, stamp } from '../lib/fmt'
 import { beat, events, feeds, get, link, now, rev } from '../state'
 import { Choice, Out } from '../ui/bits'
+import { setSound, sound } from '../lib/chime'
 
 const STATE: Record<Feed['state'], [string, string]> = {
   ok: ['Working', 'good'], running: ['Fetching', 'good'], waiting: ['Waiting', 'dim'], idle: ['Asleep', 'dim'], done: ['Complete', 'dim'], resting: ['Paused', 'l2'], failing: ['Failing', 'l2'],
@@ -103,6 +104,10 @@ function About() {
           <dt>White</dt><dd>Measured or reported by a source</dd><dt class="calc">Magenta</dt><dd>Calculated or forecast, by a model or by GIOS</dd><dt style={{ color: 'var(--cyan)' }}>Cyan</dt><dd>Can be selected</dd>
           <dt class="good">Green</dt><dd>Normal</dd><dt class="l2">Amber</dt><dd>Caution: be aware</dd><dt class="l3">Red</dt><dd>Warning: serious now</dd>
         </dl>
+      </section>
+      <section class="prose">
+        <div style={{ display: 'flex', 'align-items': 'center', gap: '10px' }}><h3 style={{ flex: 1 }}>Sound</h3><Choice<'on' | 'off'> label="Sound" value={sound() ? 'on' : 'off'} onPick={(v) => setSound(v === 'on')} options={[['off', 'Off'], ['on', 'On']]} /></div>
+        <p class="note">Two short notes when a new warning, the red level, comes in.</p>
       </section>
       <section class="prose"><h3>What GIOS is not</h3><p class="note">It is not an emergency service. Feeds can be late, wrong or missing, and agencies revise their numbers. When safety is at stake, follow your local authorities.</p></section>
       <section><h3>Thanks to</h3><dl class="pairs" style={{ 'margin-top': '5px' }}><For each={credit}>{([a, b, u]) => <><dt>{a}</dt><dd><Out url={u}>{b}</Out></dd></>}</For></dl></section>

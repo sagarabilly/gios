@@ -1,5 +1,6 @@
 import type { City, Ev, Theatre } from '../lib/types'
 import { coords, measure, num, span } from '../lib/fmt'
+import { cover, type Box } from '../lib/cover'
 import { vec, type V3 } from '../lib/sphere'
 import { alpha, CYAN, DIM, INK, LEVEL_INK } from '../lib/theme'
 import { crewed } from './sats'
@@ -9,12 +10,11 @@ const FONT = '"B612", sans-serif'
 const NUM = FONT // same figure widths as B612 Mono, without its gaps after points
 const CODE = '"B612 Mono", monospace'
 
-type Box = [number, number, number, number]
-
 /** Lettering and brackets drawn over the globe, like symbology on a glass display. */
 export class Hud {
   private readonly c: CanvasRenderingContext2D
   private taken: Box[] = []
+  private readonly covered = cover(() => this.canvas.parentElement!)
   /** Cities drawn in the last frame, which are the ones that can be clicked. */
   dots: City[] = []
   static theatres: Theatre[] = []
@@ -50,8 +50,7 @@ export class Hud {
     c.clearRect(0, 0, g.width, g.height)
     c.lineJoin = 'round'
     c.textBaseline = 'middle'
-    // Keep clear of the controls and readouts laid over the corners.
-    this.taken = [[0, 0, 262, 74], [g.width - 190, 0, 190, 46], [g.width - 256, g.height - 42, 256, 42]]
+    this.taken = [...this.covered()]
     const alt = g.view.alt
 
     const pick = g.chosen ? g.events.findIndex((e) => e.id === g.chosen) : -1

@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from 'solid-js'
 import type { Ev, Fleet, Series } from '../lib/types'
-import { num, short, xrayClass } from '../lib/fmt'
+import { num, short, stormScale, xrayClass } from '../lib/fmt'
 import { calm } from '../lib/theme'
 import { worldPopulation } from '../lib/people'
 import { beat, data, events, feeds, get, live, now, rev, setPage } from '../state'
@@ -30,12 +30,11 @@ export function Strip() {
   })
   const fires = () => feeds.find((f) => f.id === 'firms')?.count || null
   const nowadays = () => (live() ? '' : ', now') // these stay live while the globe replays
-  const scale = (kp?: number) => (kp === undefined ? '' : kp >= 9 ? 'G5' : kp >= 8 ? 'G4' : kp >= 7 ? 'G3' : kp >= 6 ? 'G2' : kp >= 5 ? 'G1' : 'quiet')
   return (
     <footer class="strip">
       <button class="gauge" onClick={() => setPage('space')} title="Planetary geomagnetic index, 0 to 9">
         <span>Geomagnetic Kp{nowadays()}</span>
-        <b classList={{ l2: (last('kp') ?? 0) >= 6.5 }}>{last('kp')?.toFixed(1) ?? '–'}<small>{scale(last('kp'))}</small></b>
+        <b classList={{ l2: (last('kp') ?? 0) >= 6.5 }}>{last('kp')?.toFixed(1) ?? '–'}<small>{last('kp') === undefined ? '' : stormScale(last('kp')!) ? `G${stormScale(last('kp')!)}` : 'quiet'}</small></b>
         <KpBars pts={pts('kp').slice(-8)} />
       </button>
       <button class="gauge" onClick={() => setPage('space')} title="Speed of the solar wind reaching Earth">

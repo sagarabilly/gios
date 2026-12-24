@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, ErrorBoundary, For, onCleanup, onMount, Show, type JSX } from 'solid-js'
 import { Dynamic } from 'solid-js/web'
 import { analysis, alerts, boot, chooseEvent, chooseCity, chooseTheatre, city, connect, desk, feeds, isAcked, link, page, selected, setPage, setPlayhead, setRelation, playhead, relation, rev, stats, theatre, type Page } from './state'
+import './lib/chime'
 import { calm } from './lib/theme'
 import { Bar } from './ui/Bar'
 import { Goto, PAGES } from './ui/Goto'

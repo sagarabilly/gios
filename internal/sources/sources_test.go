@@ -344,6 +344,14 @@ func TestStormEpisodes(t *testing.T) {
 	}
 }
 
+func TestGScale(t *testing.T) { // from NOAA's own table: "Kp = 8, including a 9-" is G4
+	for kp, want := range map[float64]int{4.33: 0, 4.67: 1, 5.33: 1, 5.67: 2, 6.67: 3, 7.67: 4, 8.67: 4, 9: 5} {
+		if got := GScale(kp); got != want {
+			t.Errorf("Kp %v is G%d, want G%d", kp, got, want)
+		}
+	}
+}
+
 func TestFlareClass(t *testing.T) {
 	for flux, want := range map[float64]string{3.2e-6: "C3.2", 1e-4: "X1.0", 2.5e-5: "M2.5", 4.4e-7: "B4.4"} {
 		if got := FlareClass(flux); got != want {

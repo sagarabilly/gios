@@ -19,7 +19,23 @@ import (
 const swpc = "https://services.swpc.noaa.gov/"
 
 // GScale converts a Kp index to NOAA's geomagnetic storm scale.
-func GScale(kp float64) int { return max(0, min(5, int(math.Round(kp))-4)) }
+// Kp comes in thirds: 5.67 is "6 minus" and counts as a 6. Only "9 minus"
+// stays one step below the top.
+func GScale(kp float64) int {
+	switch {
+	case kp >= 8.9:
+		return 5
+	case kp >= 7.6:
+		return 4
+	case kp >= 6.6:
+		return 3
+	case kp >= 5.6:
+		return 2
+	case kp >= 4.6:
+		return 1
+	}
+	return 0
+}
 
 // StormEpisodes finds spells of storm-level geomagnetic activity (Kp 5 or
 // more) in a three-hourly Kp record.

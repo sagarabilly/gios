@@ -61,6 +61,7 @@ type Status struct {
 type Desk struct {
 	hub  *hub.Hub
 	env  *sources.Env
+	dir  string // where a local model may be
 	ai   *local
 	log  func(string, ...any)
 	ask  chan struct{}
@@ -71,18 +72,28 @@ type Desk struct {
 // NewDesk prepares the desk. dir may hold a local model; without one the
 // rule-based writer does all the work.
 func NewDesk(h *hub.Hub, env *sources.Env, dir string, logf func(string, ...any)) *Desk {
-	d := &Desk{hub: h, env: env, ai: findLocal(dir, logf), log: logf, ask: make(chan struct{}, 1)}
-	if d.ai != nil {
-		d.stat.AI, d.stat.Model = true, d.ai.name
-	}
-	return d
+	return &Desk{hub: h, env: env, dir: dir, log: logf, ask: make(chan struct{}, 1)}
 }
 
 // Status reports progress to the interface.
 func (d *Desk) Status() Status {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if !d.stat.Busy {
+		d.look()
+	}
 	return d.stat
+}
+
+// look notices when a model has been added or deleted, so neither needs a
+// restart. The caller holds the lock.
+func (d *Desk) look() {
+	found := findLocal(d.dir, d.log)
+	if found == nil {
+		d.ai, d.stat.AI, d.stat.Model = nil, false, ""
+	} else if d.ai == nil || d.ai.model != found.model {
+		d.ai, d.stat.AI, d.stat.Model = found, true, found.name
+	}
 }
 
 func (d *Desk) phase(busy bool, s string, err error) {
@@ -147,14 +158,21 @@ func (d *Desk) final(day string) bool {
 
 // Stop ends the local model if one is running.
 func (d *Desk) Stop() {
-	if d.ai != nil {
-		d.ai.stop()
+	d.mu.Lock()
+	ai := d.ai
+	d.mu.Unlock()
+	if ai != nil {
+		ai.stop()
 	}
 }
 
 func (d *Desk) make(ctx context.Context, closing bool) {
 	began := time.Now()
 	d.phase(true, "Gathering facts", nil)
+	d.mu.Lock()
+	d.look()
+	ai := d.ai
+	d.mu.Unlock()
 	now := d.env.Now().UTC()
 	day := now
 	if closing {
@@ -164,8 +182,8 @@ func (d *Desk) make(ctx context.Context, closing bool) {
 	r := Compose(facts)
 	r.Day, r.At, r.From, r.Final = day.Format(time.DateOnly), now.Unix(), now.Unix()-86400, closing
 	var failed error
-	if d.ai != nil {
-		if failed = d.ai.rewrite(ctx, r, func(s string) { d.phase(true, s, nil) }); failed != nil {
+	if ai != nil {
+		if failed = ai.rewrite(ctx, r, func(s string) { d.phase(true, s, nil) }); failed != nil {
 			d.log("local AI writer: %v; the rule-based text stands", failed)
 		}
 	}

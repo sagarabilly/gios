@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js'
 import type { City, Ev } from '../lib/types'
 import { coords, describeAge, measure, num, span } from '../lib/fmt'
+import { cover, type Box } from '../lib/cover'
 import { bearing, distance, subsolar, sunAltitude, travel } from '../lib/sphere'
 import { GLYPHS } from '../lib/glyph'
 import { alpha, CYAN, DIM, INK, LEVEL_INK } from '../lib/theme'
@@ -92,7 +93,8 @@ export function CityMap(p: { c: City }) {
     if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) (c.width = Math.round(w * r)), (c.height = Math.round(h * r))
     return r
   }
-  const taken: [number, number, number, number][] = []
+  const taken: Box[] = []
+  const covered = cover(() => box)
   const free = (x: number, y: number, w: number, h: number) => {
     if (x < 4 || y < 4 || x + w > size().w - 4 || y + h > size().h - 4 || taken.some((t) => x < t[0] + t[2] && t[0] < x + w && y < t[1] + t[3] && t[1] < y + h)) return false
     taken.push([x, y, w, h])
@@ -142,7 +144,7 @@ export function CityMap(p: { c: City }) {
     c.textBaseline = 'middle'
     c.lineJoin = 'round'
     taken.length = 0
-    taken.push([0, 0, 330, 74], [w - 236, 0, 236, 74], [0, h - 30, 330, 30], [w - 200, h - 42, 200, 42])
+    taken.push(...covered())
     const [cx, cy] = put(p.c.lat, p.c.lon)
     const k = pxPerKm(view().zoom, p.c.lat)
 
@@ -159,7 +161,7 @@ export function CityMap(p: { c: City }) {
     }
     c.setLineDash([])
     for (const f of [0.5, 1]) {
-      const y = cy + R * f * k
+      const y = cy + R * f * k - 9
       const label = `${num(R * f, R * f < 1 ? 1 : R * f % 1 ? 1 : 0)} km`
       if (free(cx - 22, y - 8, 44, 15)) (c.textAlign = 'center'), text(c, label, cx, y, DIM)
     }
@@ -171,7 +173,16 @@ export function CityMap(p: { c: City }) {
       c.moveTo(cx + s * o, cy + q * o)
       c.lineTo(cx + s * (o + len), cy + q * (o + len))
       c.stroke()
-      if (a % 30 === 0) (c.textAlign = 'center'), (c.font = a % 90 ? '10.5px "B612"' : '700 12px "B612"'), text(c, a % 90 ? String(a / 10) : 'NESW'[a / 90], cx + s * (o + 20), cy + q * (o + 20), a % 90 ? DIM : INK), taken.push([cx + s * (o + 20) - 9, cy + q * (o + 20) - 9, 18, 18])
+      if (a % 30) continue
+      // The four letters move inside the ring where something covers them. The numbers just give way.
+      for (const out of a % 90 ? [20] : [20, -16]) {
+        const x = cx + s * (o + out), y = cy + q * (o + out)
+        if (!free(x - 9, y - 9, 18, 18)) continue
+        c.textAlign = 'center'
+        c.font = a % 90 ? '10.5px "B612"' : '700 12px "B612"'
+        text(c, a % 90 ? String(a / 10) : 'NESW'[a / 90], x, y, a % 90 ? DIM : INK)
+        break
+      }
     }
     const alt = sunAltitude(p.c.lat, p.c.lon, time())
     if (alt > -6) { // where the sun stands
@@ -363,12 +374,12 @@ export function CityMap(p: { c: City }) {
         <div class="keys"><Key onPress={() => setCityMap(false)}>Globe</Key><Key on onPress={() => home()}>City map</Key><Key on={traffic()} onPress={() => setTraffic(!traffic())}>Aircraft</Key></div>
         <Choice<number> label="Range" value={range()} onPick={(r) => home(r)} options={RANGES.slice(0, 5).map((r) => [r, `${r} km`] as const)} />
       </div>
-      <div class="readout" style={{ right: '12px', top: '10px', 'text-align': 'right' }}>
+      <div class="readout corner">
         <div><b>{p.c.name}</b> {coords(p.c.lat, p.c.lon, 2)}</div>
         <div>elevation <b>{num(p.c.elev)}</b> m{wind()?.wind != null ? <>, wind <b>{String(Math.round((wind()!.dir ?? 0) / 10) * 10 || 360).padStart(3, '0')}°/{num(wind()!.wind)}</b> kt</> : ''}</div>
         <div><Show when={live() && traffic()} fallback={away()}>{craft() ? <><b>{craft()!.ac.length}</b> aircraft in range, {span(Math.max(0, now() - craft()!.t))} ago</> : quiet() ? 'no aircraft data right now' : 'asking for aircraft'}</Show></div>
       </div>
-      <div class="readout" style={{ left: '12px', bottom: '8px', 'pointer-events': 'auto', 'font-size': '10.5px' }}>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, OpenFreeMap. Aircraft: ADSB.lol</div>
+      <div class="readout credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, OpenFreeMap. Aircraft: ADSB.lol</div>
       <div class="keys" style={{ position: 'absolute', right: '10px', bottom: '10px' }}>
         <Key onPress={() => home()}>Centre</Key><Key class="icon" label="Zoom in" onPress={() => zoomBy(0.6)}>+</Key><Key class="icon" label="Zoom out" onPress={() => zoomBy(-0.6)}>−</Key>
       </div>
