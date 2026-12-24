@@ -267,7 +267,8 @@ func gdeltHistory(span time.Duration) func(context.Context, *Env) (*Result, erro
 		var rows []CodedEvent
 		var mu sync.Mutex
 		var wg sync.WaitGroup
-		missing := 0
+		var last error
+		had, lost := 0, 0 // files that arrived, and tries since then that reached nobody
 		queue := make(chan int64)
 		for range 4 {
 			wg.Go(func() {
@@ -278,8 +279,10 @@ func gdeltHistory(span time.Duration) func(context.Context, *Env) (*Result, erro
 						got, err = ParseGDELT(r.Body, env.Geo)
 					}
 					mu.Lock()
-					if err != nil {
-						missing++
+					if err == nil {
+						had, lost = had+1, 0
+					} else if last = err; egress.Unreached(err) {
+						lost++
 					}
 					res.Count += len(got)
 					res.Samples = append(res.Samples, newsVolume(got, t)...)
@@ -293,6 +296,12 @@ func gdeltHistory(span time.Duration) func(context.Context, *Env) (*Result, erro
 			})
 		}
 		for _, t := range slots {
+			mu.Lock()
+			gone := lost >= 8
+			mu.Unlock()
+			if gone { // without a connection, the other hundreds would fail as well
+				break
+			}
 			select {
 			case queue <- t:
 			case <-ctx.Done():
@@ -303,8 +312,8 @@ func gdeltHistory(span time.Duration) func(context.Context, *Env) (*Result, erro
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if missing > len(slots)/10 { // GDELT skips the odd slot; more than that is a real gap
-			return nil, fmt.Errorf("%d of %d history files unavailable", missing, len(slots))
+		if missing := len(slots) - had; missing > len(slots)/10 { // GDELT skips the odd slot; more than that is a real gap
+			return nil, fmt.Errorf("%d of %d history files unavailable: %w", missing, len(slots), last)
 		}
 		res.Events = Unrest(rows, env.Geo)
 		return res, nil
@@ -905,8 +914,8 @@ func fetchWorldBank(ctx context.Context, env *Env) (*Result, error) {
 			var r *egress.Resp
 			var err error
 			for range t.tries {
-				if r, err = env.HTTP.Get(ctx, egress.Req{Fresh: true, Timeout: 9 * time.Second, URL: "https://api.worldbank.org/v2/country/" + t.path}); err == nil || ctx.Err() != nil {
-					break
+				if r, err = env.HTTP.Get(ctx, egress.Req{Fresh: true, Timeout: 9 * time.Second, URL: "https://api.worldbank.org/v2/country/" + t.path}); err == nil || ctx.Err() != nil || egress.Unreached(err) {
+					break // asking again helps against a slow answer, not against a missing connection
 				}
 			}
 			mu.Lock()

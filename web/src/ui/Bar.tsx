@@ -1,7 +1,7 @@
 import { createMemo, For } from 'solid-js'
 import type { Level } from '../lib/types'
 import { clock, plural, utc } from '../lib/fmt'
-import { acknowledge, alerts, blind, boot, city, feeds, hushed, inScope, isAcked, kinds, link, now, setPage, soloKind, tallies, theatreInfo } from '../state'
+import { acknowledge, alerts, blind, boot, city, feeds, hushed, inScope, isAcked, kinds, link, live, now, setPage, soloKind, tallies, theatreInfo } from '../state'
 
 /** The warning lights along the top. Dark means nothing to worry about, hatched means that GIOS cannot tell. */
 export function Bar(p: { test: boolean; onSearch: () => void }) {
@@ -57,11 +57,12 @@ export function Bar(p: { test: boolean; onSearch: () => void }) {
 function Master(p: { level: Level; name: string }) {
   const all = createMemo(() => alerts().filter((e) => e.level === p.level && inScope(e)))
   const fresh = createMemo(() => all().filter((e) => !isAcked(e)))
+  const hush = () => (live() ? hushed() : null) // a replay shows what the record holds
   return (
     <button class={`master l${p.level}`} classList={{ lit: fresh().length > 0 }} style={{ color: fresh().length || !all().length ? undefined : `var(--l${p.level})` }}
-      title={fresh().length ? `Acknowledge ${plural(fresh().length, 'new ' + p.name.toLowerCase())}` : hushed() && !all().length ? 'Not known: no feed has answered yet or lately' : `All ${p.name.toLowerCase()}s acknowledged`}
+      title={fresh().length ? `Acknowledge ${plural(fresh().length, 'new ' + p.name.toLowerCase())}` : hush() && !all().length ? 'Not known: no feed has answered yet or lately' : `All ${p.name.toLowerCase()}s acknowledged`}
       onClick={() => { setPage('alerts'); acknowledge(fresh()) }}>
-      <b>{all().length || (hushed() === 'waiting' ? '…' : hushed() ? '?' : 0)}</b>{p.name}
+      <b>{all().length || (hush() === 'waiting' ? '…' : hush() ? '?' : 0)}</b>{p.name}
     </button>
   )
 }

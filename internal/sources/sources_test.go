@@ -4,9 +4,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -696,4 +699,26 @@ func TestLargeFilesOnlyFillGaps(t *testing.T) {
 	run("nothing new for hours", "week")
 	clock = clock.Add(5 * time.Minute)
 	run("still nothing", "hour")
+}
+
+type trip func(*http.Request) (*http.Response, error)
+
+func (f trip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Without a connection a week of history is hundreds of requests to nobody. It
+// must give up early, and say why, or GIOS would take the failure for an answer.
+func TestHistoryWithoutConnection(t *testing.T) {
+	asked := atomic.Int32{}
+	env := testEnv()
+	env.HTTP = egress.New()
+	env.HTTP.HTTP = &http.Client{Transport: trip(func(*http.Request) (*http.Response, error) {
+		asked.Add(1)
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("no route to host")}
+	})}
+	if _, err := gdeltHistory(7*24*time.Hour)(context.Background(), env); !egress.Unreached(err) {
+		t.Errorf("the reason was lost: %v", err)
+	}
+	if n := asked.Load(); n < 8 || n > 16 {
+		t.Errorf("asked %d times", n)
+	}
 }
