@@ -2,6 +2,7 @@ package sources
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -55,13 +56,11 @@ func ParseGDELT(b []byte, g *geo.DB) ([]CodedEvent, error) {
 		return nil, err
 	}
 	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, 64<<20))
-	if err != nil {
-		return nil, err
-	}
 	var out []CodedEvent
-	for _, line := range strings.Split(string(raw), "\n") {
-		c := strings.Split(line, "\t")
+	lines := bufio.NewScanner(io.LimitReader(f, 64<<20))
+	lines.Buffer(make([]byte, 64<<10), 1<<20)
+	for lines.Scan() {
+		c := strings.Split(lines.Text(), "\t")
 		if len(c) < 61 {
 			continue
 		}
@@ -79,9 +78,13 @@ func ParseGDELT(b []byte, g *geo.DB) ([]CodedEvent, error) {
 		if u, err := url.Parse(e.URL); err == nil {
 			e.Domain = strings.TrimPrefix(u.Hostname(), "www.")
 		}
+		// A piece of a line keeps the whole line in memory, so copy what stays.
+		for _, s := range []*string{&e.Root, &e.Base, &e.Place, &e.URL, &e.Domain} {
+			*s = strings.Clone(*s)
+		}
 		out = append(out, e)
 	}
-	return out, nil
+	return out, lines.Err()
 }
 
 type unrestCell struct {
@@ -536,7 +539,7 @@ func Outages(rows []iodaRow, now int64, g *geo.DB) (out []*model.Event, faults i
 			out = append(out, &model.Event{
 				ID: fmt.Sprintf("ioda:%s:%d", cc, t0), Src: "ioda", Kind: model.Outage, Title: "Internet disruption, " + c.Name, Place: c.Name, T0: t0, T1: min(t1, now), Upd: min(t1, now),
 				Open: t1 >= now-1800, Geo: true, Lat: c.Lat, Lon: c.Lon, ISO3: c.ISO3, Mag: math.Round(deep), Unit: "%", URL: "https://ioda.inetintel.cc.gatech.edu/country/" + cc,
-				Props: map[string]any{"signals": names, "corroborated": share >= 0.25, "raw": down, "unclosed": unclosed},
+				Props: map[string]any{"signals": names, "corroborated": share >= 0.25, "raw": list, "unclosed": unclosed},
 			})
 		}
 	}
@@ -574,9 +577,18 @@ func together(rows []iodaRow, t0, t1 int64) (down []string, share float64) {
 	return down, float64(both) / float64(max(1, t1-t0))
 }
 
-// stillLow compares a raw signal with its level in the day before the drop:
-// when it was last low, by how much on average, and whether it still is.
-func stillLow(v []*float64, from, step, t0 int64, need float64) (last int64, depth float64, low, known bool) {
+// stretch is a time during which a raw signal stayed low.
+type stretch struct {
+	src      string
+	from, to int64
+	depth    float64 // average drop in percent
+}
+
+// lows compares a raw signal with its level in the day before an alarm and
+// lists when it has been low since. A full day back at a normal level ends a
+// stretch, so a later drop is a new one. It also tells whether the signal is
+// low now, and whether there were enough samples to say anything.
+func lows(v []*float64, from, step, t0 int64, need float64) (out []stretch, low, known bool) {
 	var before, after []float64
 	for i, x := range v {
 		if t := from + int64(i)*step; x == nil {
@@ -589,10 +601,11 @@ func stillLow(v []*float64, from, step, t0 int64, need float64) (last int64, dep
 	}
 	normal := middle(before)
 	if len(before) < 6 || len(after) < 3 || normal <= 0 {
-		return 0, 0, false, false
+		return nil, false, false
 	}
 	line := normal * (1 - need/200)
-	n, run := 0, 0
+	var cur *stretch
+	n, run, good := 0.0, 0, int64(0)
 	for i, x := range v {
 		t := from + int64(i)*step
 		if t < t0-900 || x == nil {
@@ -600,18 +613,23 @@ func stillLow(v []*float64, from, step, t0 int64, need float64) (last int64, dep
 		}
 		if *x >= line {
 			run = 0
+			if good += step; good >= 86400 {
+				cur = nil
+			}
 			continue
 		}
-		if run++; run >= 2 { // one stray sample is noise
-			last = t + step
-			depth += 100 * (1 - *x/normal)
-			n++
+		if run++; run < 2 { // one stray sample is noise
+			continue
 		}
+		if good = 0; cur == nil {
+			out = append(out, stretch{from: max(t0, t-step)})
+			cur, n = &out[len(out)-1], 0
+		}
+		n++
+		cur.to = t + step
+		cur.depth += (100*(1-*x/normal) - cur.depth) / n
 	}
-	if n > 0 {
-		depth /= float64(n)
-	}
-	return last, depth, middle(after[max(0, len(after)-6):]) < line, true
+	return out, cur != nil && middle(after[max(0, len(after)-6):]) < line, true
 }
 
 func middle(v []float64) float64 {
@@ -624,18 +642,28 @@ func middle(v []float64) float64 {
 }
 
 // settle checks a drop that IODA has not closed against the raw signals. Some
-// alarms are never closed and would otherwise look worse every day. It
-// reports whether anything is left of the event.
-func settle(ctx context.Context, env *Env, e *model.Event, now int64) bool {
+// alarms are never closed and would otherwise look worse every day. It returns
+// what is left of the event: nothing, one drop, or several in a row.
+func settle(ctx context.Context, env *Env, e *model.Event, now int64) []*model.Event {
 	cc := strings.Split(e.ID, ":")[1]
-	var end int64
-	deep, low, answered, known := 0.0, false, false, false
-	for _, src := range e.Props["raw"].([]string) {
-		if !iodaSignals[src].alone {
+	var found []stretch
+	var rows []iodaRow
+	low, answered, known := false, false, false
+	asked := map[string]bool{}
+	for _, a := range e.Props["raw"].([]iodaRow) {
+		if a.Start >= e.T1 || a.Start+a.Duration <= e.T0 {
 			continue
 		}
+		if !iodaSignals[a.Source].alone {
+			rows = append(rows, a)
+			continue
+		}
+		if asked[a.Source] {
+			continue
+		}
+		asked[a.Source] = true
 		r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, Timeout: 30 * time.Second, URL: fmt.Sprintf(
-			"https://api.ioda.inetintel.cc.gatech.edu/v2/signals/raw/country/%s?from=%d&until=%d&datasource=%s", cc, e.T0-86400, now, src)})
+			"https://api.ioda.inetintel.cc.gatech.edu/v2/signals/raw/country/%s?from=%d&until=%d&datasource=%s", cc, e.T0-86400, now, a.Source)})
 		var d struct {
 			Data [][]struct {
 				From, Step int64
@@ -647,23 +675,54 @@ func settle(ctx context.Context, env *Env, e *model.Event, now int64) bool {
 		}
 		answered = true
 		x := d.Data[0][0]
-		if last, depth, still, ok := stillLow(x.Values, x.From, x.Step, e.T0, iodaSignals[src].need); ok {
+		if l, still, ok := lows(x.Values, x.From, x.Step, e.T0, iodaSignals[a.Source].need); ok {
 			known, low = true, low || still
-			end, deep = max(end, last), math.Max(deep, depth)
+			for _, s := range l {
+				s.src = a.Source
+				found = append(found, s)
+				rows = append(rows, iodaRow{Source: s.src, Start: s.from, Duration: s.to - s.from})
+			}
 		}
 	}
 	if !known {
-		// Without samples from the day before, the alarm began when the
-		// monitoring itself came back. If IODA did not answer, it stands.
-		return !answered
+		if answered { // without samples from the day before, the alarm began when the monitoring itself came back
+			return nil
+		}
+		return []*model.Event{e} // IODA did not say, so its alarm stands
 	}
-	e.Open = low
-	if e.T1 = min(end, now); low {
-		e.T1 = now
+	return drops(e, found, rows, low, now)
+}
+
+// drops turns the stretches found behind one alarm into events. The first
+// keeps the alarm's identity, the later ones began on their own.
+func drops(e *model.Event, found []stretch, rows []iodaRow, low bool, now int64) (out []*model.Event) {
+	sort.Slice(found, func(i, j int) bool { return found[i].from < found[j].from })
+	for i := 0; i < len(found); {
+		t0, t1, deep := found[i].from, found[i].from, 0.0
+		for ; i < len(found) && found[i].from <= t1+1800; i++ {
+			t1, deep = max(t1, found[i].to), math.Max(deep, found[i].depth)
+		}
+		open := low && i == len(found)
+		if t1 <= t0+600 && !open {
+			continue
+		}
+		down, share := together(rows, t0, t1)
+		names := make([]string, len(down))
+		for k, s := range down {
+			names[k] = iodaSignals[s].name
+		}
+		c := *e
+		c.Props = map[string]any{"signals": names, "corroborated": share >= 0.25}
+		if len(out) > 0 {
+			c.ID, c.T0 = e.ID[:strings.LastIndex(e.ID, ":")+1]+fmt.Sprint(t0), t0
+		}
+		if c.T1 = min(t1, now); open {
+			c.T1 = now
+		}
+		c.Open, c.Upd, c.Mag = open, c.T1, math.Round(deep)
+		out = append(out, &c)
 	}
-	e.Upd = e.T1
-	e.Mag = math.Round(deep)
-	return end > e.T0+600
+	return out
 }
 
 // setAsideFaults removes drops that a broken instrument explains better than
@@ -722,19 +781,17 @@ func fetchIODA(days int) func(context.Context, *Env) (*Result, error) {
 		res := &Result{Count: count}
 		stale := 0
 		for _, e := range events {
+			left := []*model.Event{e}
 			if e.Props["unclosed"] == true && ctx.Err() == nil {
-				open := e.Open
-				if !settle(ctx, env, e, now) {
-					stale++
-					continue
-				}
-				if open && !e.Open {
+				if left = settle(ctx, env, e, now); e.Open && (len(left) == 0 || !left[len(left)-1].Open) {
 					stale++
 				}
 			}
-			delete(e.Props, "raw")
-			delete(e.Props, "unclosed")
-			res.Events = append(res.Events, e)
+			for _, x := range left {
+				delete(x.Props, "raw")
+				delete(x.Props, "unclosed")
+				res.Events = append(res.Events, x)
+			}
 		}
 		var notes []string
 		if faults > 0 {

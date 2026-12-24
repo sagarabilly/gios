@@ -7,6 +7,7 @@ import { acknowledge, alerts, boot, city, feeds, inScope, isAcked, kinds, link, 
 export function Bar(p: { test: boolean; onSearch: () => void }) {
   const lights = createMemo(() => (boot()?.kinds ?? []).filter((k) => k.kind !== 'news'))
   const place = () => city() ?? theatreInfo()?.cities[0]
+  const history = createMemo(() => feeds.filter((f) => !f.every && (f.state === 'waiting' || f.state === 'running')).length)
   const failing = createMemo(() => feeds.filter((f) => f.state === 'failing' || f.state === 'resting').length)
   return (
     <header class="bar" classList={{ test: p.test }}>
@@ -39,7 +40,7 @@ export function Bar(p: { test: boolean; onSearch: () => void }) {
       </button>
       <button class="search" style={{ width: '92px', color: link() === 'lost' || failing() > 2 ? 'var(--amber)' : 'var(--green)' }} onClick={() => setPage('system')} title="Data feeds">
         <span>{link() === 'lost' ? 'Offline' : link() === 'starting' ? 'Starting' : 'Live'}</span>
-        <small>{failing() ? `${plural(failing(), 'feed')} down` : `${feeds.length} feeds`}</small>
+        <small>{history() ? 'adding history' : failing() ? `${plural(failing(), 'feed')} down` : `${feeds.length} feeds`}</small>
       </button>
     </header>
   )

@@ -1,8 +1,8 @@
 import { createMemo, createResource, createSignal, For, Match, Show, Switch } from 'solid-js'
 import type { Ev, FullEvent, Grade, Relation } from '../lib/types'
-import { compass, coords, describeAge, km, measure, num, plural, signed, span, stamp } from '../lib/fmt'
+import { compass, coords, describeAge, km, LEVELS, measure, num, plural, signed, span, stamp } from '../lib/fmt'
 import {
-  acknowledge, activeAll, alerts, chooseEvent, chooseTheatre, city, countryName, event, get, inScope, isAcked, kinds, notices, now, relation, selected, setKinds, setRelation, theatreInfo, time,
+  acknowledge, activeAll, alerts, chooseEvent, chooseTheatre, city, countryName, event, get, inScope, isAcked, isOver, kinds, notices, now, relation, selected, setKinds, setRelation, theatreInfo, time,
 } from '../state'
 import { Badge, Choice, Glyph, Key, kindName, Out } from '../ui/bits'
 import { lookAt } from '../ui/Scope'
@@ -127,15 +127,16 @@ function Detail(p: { a: Answer }) {
     if (x.t1 - x.t0 < 120) return stamp(x.t0, true)
     return `${stamp(x.t0, true)} to ${x.open ? 'now' : stamp(x.t1)}, ${span((x.open ? now() : x.t1) - x.t0)}`
   }
+  const over = () => isOver(e() as Ev, time())
   const agencies = () => (e().props?.agencies ?? []) as { src: string; mag: number; unit: string; depth: number; km: number; dt: number }[]
   const links = createMemo(() => [...p.a.relations].sort((x, y) => ORDER.indexOf(x.grade) - ORDER.indexOf(y.grade)))
   return (
     <>
       <div style={{ display: 'flex', gap: '9px' }}>
-        <span class={`l${e().level}`} style={{ 'margin-top': '1px' }}><Glyph kind={e().kind} size={20} /></span>
+        <span class={`l${over() ? 0 : e().level}`} style={{ 'margin-top': '1px' }}><Glyph kind={e().kind} size={20} /></span>
         <div style={{ 'min-width': 0 }}>
           <h3 class="title">{e().title}</h3>
-          <div style={{ display: 'flex', gap: '8px', 'align-items': 'center', 'margin-top': '5px', 'flex-wrap': 'wrap' }}><Badge level={e().level} /><span class="dim">{e().why}</span></div>
+          <div style={{ display: 'flex', gap: '8px', 'align-items': 'center', 'margin-top': '5px', 'flex-wrap': 'wrap' }}><Show when={over()} fallback={<Badge level={e().level} />}><span class="badge l0">Over</span></Show><span class="dim">{over() ? `${e().why ? `${e().why}. ` : ''}Rated ${LEVELS[e().level].toLowerCase()} at its strongest` : e().why}</span></div>
         </div>
       </div>
       <dl class="pairs" style={{ 'margin-top': '10px' }}>

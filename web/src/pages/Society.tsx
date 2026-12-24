@@ -2,7 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Ev, Series } from '../lib/types'
 import { ago, measure, num, plural, signed, span, utcDay } from '../lib/fmt'
 import { MAGENTA } from '../lib/theme'
-import { beat, boot, chooseEvent, chooseTheatre, countryName, events, feeds, get, inScope, now, rev, selected, theatre, theatreInfo, city } from '../state'
+import { beat, boot, chooseEvent, chooseTheatre, countryName, events, fed, feeds, get, inScope, now, rev, selected, theatre, theatreInfo, city } from '../state'
 import { Spark, TimeChart, type Pt } from '../ui/chart'
 import { Badge, Choice } from '../ui/bits'
 
@@ -20,7 +20,7 @@ export function Society() {
   const health = createMemo(() => pick('health', 90).sort((a, b) => b.t0 - a.t0))
   const set = createMemo(() => feeds.find((f) => f.id === 'ioda')?.note)
   const isos = createMemo(() => (boot()?.theatres ?? []).map((t) => t.iso3))
-  const [tone] = createResource(() => [isos().join(), days(), Math.floor(beat() / 900)] as const, ([l, d]) => get<Series>(`/api/series?names=${l.split(',').flatMap((i) => [`tone.${i}`, `news.${i}`, `conflict.${i}`]).join(',')}&from=${now() - d * 86400}&max=4000`))
+  const [tone] = createResource(() => [isos().join(), days(), fed('gdelt', 'gdelt-week')] as const, ([l, d]) => get<Series>(`/api/series?names=${l.split(',').flatMap((i) => [`tone.${i}`, `news.${i}`, `conflict.${i}`]).join(',')}&from=${now() - d * 86400}&max=4000`))
   const total = (p: Pt[]) => p.reduce((a, b) => a + b[1], 0)
   const mean = (p?: Pt[]) => (p?.length ? p.reduce((a, b) => a + b[1], 0) / p.length : null)
   const rows = createMemo(() => (boot()?.theatres ?? []).map((t) => {

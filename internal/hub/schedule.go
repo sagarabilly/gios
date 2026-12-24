@@ -238,13 +238,9 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int, retry ti
 		return 0, time.Until(p.Until) + time.Duration(5+rand.IntN(60))*time.Second
 	}
 	if err != nil {
-		state := "failing"
-		if errors.Is(err, egress.ErrBudget) {
-			state = "resting"
-		}
 		h.note(s.ID, func(x *Health) {
 			x.Fails++
-			x.State, x.Err, x.Took, fails = state, clip(err.Error()), took, x.Fails
+			x.State, x.Err, x.Took, fails = "failing", clip(err.Error()), took, x.Fails
 		})
 		h.log("%s: %v", s.ID, err)
 		return fails, 0

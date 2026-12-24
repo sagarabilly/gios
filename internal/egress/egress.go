@@ -94,15 +94,23 @@ var (
 	ErrPrivate = errors.New("address is not public")
 )
 
-// Pause is a service's own request to be left alone for a while.
+// Pause means that nothing may be sent to a host before a certain time: the
+// service asked for it, or GIOS has used up what it allows itself for a day.
 type Pause struct {
 	Host  string
 	Until time.Time
+	Spent bool // the second of the two
 }
 
 func (p *Pause) Error() string {
-	return fmt.Sprintf("%s has asked GIOS to pause until %s", p.Host, p.Until.UTC().Format("2 Jan 15:04 UTC"))
+	until := p.Until.UTC().Format("2 Jan 15:04 UTC")
+	if p.Spent {
+		return fmt.Sprintf("%v for %s, which starts again %s", ErrBudget, p.Host, until)
+	}
+	return fmt.Sprintf("%s has asked GIOS to pause until %s", p.Host, until)
 }
+
+func (p *Pause) Is(err error) bool { return p.Spent && err == ErrBudget }
 
 // pauseFor reads how long a refusal asks a client to wait.
 func pauseFor(after string, now time.Time) time.Duration {
@@ -248,11 +256,11 @@ func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
 	c.mu.Lock()
 	if h.usage.Quiet > c.now().Unix() {
 		defer c.mu.Unlock()
-		return nil, &Pause{u.Hostname(), time.Unix(h.usage.Quiet, 0)}
+		return nil, &Pause{Host: u.Hostname(), Until: time.Unix(h.usage.Quiet, 0)}
 	}
 	if rule.Daily > 0 && h.usage.Cost+cost > rule.Daily {
 		c.mu.Unlock()
-		return nil, fmt.Errorf("%w for %s", ErrBudget, u.Hostname())
+		return nil, &Pause{Host: u.Hostname(), Until: c.now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour), Spent: true}
 	}
 	h.usage.Cost += cost
 	h.usage.Requests++
@@ -320,7 +328,7 @@ func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
 		c.mu.Lock()
 		h.usage.Quiet = max(h.usage.Quiet, until.Unix())
 		c.mu.Unlock()
-		return &Resp{Status: res.StatusCode, Body: body}, &Pause{u.Hostname(), until}
+		return &Resp{Status: res.StatusCode, Body: body}, &Pause{Host: u.Hostname(), Until: until}
 	case res.StatusCode >= 400:
 		return &Resp{Status: res.StatusCode, Body: body}, fmt.Errorf("%s answered HTTP %d", u.Hostname(), res.StatusCode)
 	}

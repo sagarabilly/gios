@@ -1,10 +1,14 @@
 package sources
 
 import (
+	"archive/zip"
+	"bytes"
+	"fmt"
 	"math"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -269,18 +273,43 @@ func TestUnclosedAlarmsAreCheckedAgainstTheSignal(t *testing.T) {
 		}
 		return v
 	}
-	if _, _, low, ok := stillLow(series(func(i int64) bool { return i >= 200 }), 0, step, t0, 15); !ok || !low {
+	if l, low, ok := lows(series(func(i int64) bool { return i >= 200 }), 0, step, t0, 15); !ok || !low || len(l) != 1 || l[0].from != t0 {
 		t.Error("a signal that is still down must stay open")
 	}
-	last, depth, low, ok := stillLow(series(func(i int64) bool { return i >= 200 && i < 260 || i == 700 }), 0, step, t0, 15)
-	if !ok || low || last != 260*step || depth < 60 || depth > 68 {
-		t.Errorf("recovered after ten hours: last %d depth %.0f low %v", last/step, depth, low)
+	l, low, ok := lows(series(func(i int64) bool { return i >= 200 && i < 260 || i == 700 }), 0, step, t0, 15)
+	if !ok || low || len(l) != 1 || l[0].to != 260*step || l[0].depth < 60 || l[0].depth > 68 {
+		t.Errorf("recovered after ten hours: %+v, low %v", l, low)
 	}
-	if last, _, low, ok := stillLow(series(func(int64) bool { return false }), 0, step, t0, 15); !ok || low || last != 0 {
+	if l, low, ok := lows(series(func(int64) bool { return false }), 0, step, t0, 15); !ok || low || len(l) != 0 {
 		t.Error("an alarm with no drop behind it must vanish")
 	}
-	if _, _, _, ok := stillLow(series(func(int64) bool { return false })[:150], 0, step, t0, 15); ok {
+	if _, _, ok := lows(series(func(int64) bool { return false })[:150], 0, step, t0, 15); ok {
 		t.Error("no samples after the start means nothing can be said")
+	}
+
+	// Low at night only is one long drop. Two good days in between make it two.
+	if l, _, _ := lows(series(func(i int64) bool { return i >= 200 && i%144 < 70 }), 0, step, t0, 15); len(l) != 1 {
+		t.Errorf("a daily rhythm was cut into %d", len(l))
+	}
+	l, low, _ = lows(series(func(i int64) bool { return i >= 200 && i < 400 || i >= 700 }), 0, step, t0, 15)
+	if !low || len(l) != 2 || l[1].from != 700*step {
+		t.Fatalf("down, two good days, down again: %+v", l)
+	}
+	for i := range l {
+		l[i].src = "ping-slash24"
+	}
+	l = append(l, stretch{src: "bgp", from: 701 * step, to: 1000 * step, depth: 90})
+	var rows []iodaRow
+	for _, s := range l {
+		rows = append(rows, iodaRow{Source: s.src, Start: s.from, Duration: s.to - s.from})
+	}
+	alarm := &model.Event{ID: fmt.Sprintf("ioda:TN:%d", t0), T0: t0, T1: 1000 * step, Open: true, Mag: 50}
+	ev := drops(alarm, l, rows, true, 1000*step)
+	if len(ev) != 2 || ev[0].ID != alarm.ID || ev[0].Open || ev[0].T1 != 400*step || ev[0].Props["corroborated"] != false {
+		t.Fatalf("the first drop is over and stands alone: %+v", ev)
+	}
+	if ev[1].ID != "ioda:TN:420000" || !ev[1].Open || ev[1].T0 != 700*step || ev[1].Mag != 90 || ev[1].Props["corroborated"] != true {
+		t.Errorf("the second drop is new and confirmed: %+v", ev[1])
 	}
 }
 
@@ -342,6 +371,40 @@ func TestStormEpisodes(t *testing.T) {
 	if len(ev) != 2 || ev[0].Title != "Geomagnetic storm, G2" || ev[1].Title != "Geomagnetic storm, G3" {
 		t.Fatalf("got %d: %+v", len(ev), ev)
 	}
+}
+
+// A short text cut from a big file keeps all of that file in memory unless it
+// is copied. A week of GDELT history is 672 such files.
+func TestCodedRowsLetGoOfTheirFile(t *testing.T) {
+	line := make([]string, 61)
+	line[26], line[27], line[28], line[59] = "141", "141", "14", "20261224180000"
+	line[52], line[56], line[57], line[60] = "Jakarta, Indonesia", "-6.2", "106.8", "https://news.example/a/b"
+	var file bytes.Buffer
+	z := zip.NewWriter(&file)
+	w, _ := z.Create("export.CSV")
+	fmt.Fprintln(w, strings.Join(line, "\t"))
+	fmt.Fprintln(w, strings.Repeat("x", 900_000)) // rows of no use
+	z.Close()
+
+	heap := func() uint64 {
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return m.HeapAlloc
+	}
+	before := heap()
+	var kept []CodedEvent
+	for range 40 {
+		rows, err := ParseGDELT(file.Bytes(), world)
+		if err != nil || len(rows) != 1 || rows[0].Domain != "news.example" {
+			t.Fatalf("got %d rows, %v", len(rows), err)
+		}
+		kept = append(kept, rows...)
+	}
+	if grown := int64(heap()) - int64(before); grown > 2<<20 {
+		t.Errorf("%d rows hold %d KB", len(kept), grown>>10)
+	}
+	runtime.KeepAlive(kept)
 }
 
 func TestGScale(t *testing.T) { // from NOAA's own table: "Kp = 8, including a 9-" is G4

@@ -2,7 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Series } from '../lib/types'
 import { ago, num, plural, stamp, utc, utcDay, xrayClass } from '../lib/fmt'
 import { AMBER, INK, MAGENTA, RED } from '../lib/theme'
-import { beat, binary, chooseEvent, data, dataAt, events, get, now, rev } from '../state'
+import { beat, binary, chooseEvent, data, dataAt, events, fed, get, now, rev } from '../state'
 import { BarChart, TimeChart, type Pt } from '../ui/chart'
 import { Choice, Out, useWidth } from '../ui/bits'
 
@@ -27,7 +27,7 @@ export function Space() {
   const cme = data<Cme[]>('cme')
   const neo = data<Neo[]>('neo')
   const sun = binary('sun')
-  const [s] = createResource(() => [days(), Math.floor(beat() / 180)] as const, ([d]) => get<Series>(`/api/series?names=kp,dst,sw.speed,sw.density,sw.bt,sw.bz,xray,proton&from=${now() - d * 86400}&max=420`))
+  const [s] = createResource(() => [days(), fed('swpc-kp', 'swpc-wind', 'swpc-xray', 'swpc-context', 'kp-year')] as const, ([d]) => get<Series>(`/api/series?names=kp,dst,sw.speed,sw.density,sw.bt,sw.bz,xray,proton&from=${now() - d * 86400}&max=420`))
   const pts = (k: string): Pt[] => s.latest?.[k] ?? []
   const last = (k: string) => pts(k).at(-1)?.[1]
   const from = () => now() - days() * 86400

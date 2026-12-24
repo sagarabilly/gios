@@ -157,6 +157,22 @@ func TestWarningsEndWhenDropped(t *testing.T) {
 	}
 }
 
+// NASA's event list still calls many fires from months ago open.
+func TestLongSilentEventsAreOver(t *testing.T) {
+	r := newRig(t)
+	e := func(id string, kind model.Kind, silent int64) *event {
+		return &event{ID: "eonet:" + id, Src: "eonet", Kind: kind, Title: id, Geo: true, Lat: 40, Lon: -100, T0: t0 - 90*day, T1: t0 - silent*day, Open: true}
+	}
+	for range 2 { // and each new delivery says so again
+		r.feed("eonet", false, e("old fire", model.Fire, 20), e("fire", model.Fire, 3), e("drought", model.Drought, 20))
+		for id, open := range map[string]bool{"old fire": false, "fire": true, "drought": true} {
+			if got, _ := r.Event("eonet:" + id); got == nil || got.Open != open {
+				t.Errorf("%s: %+v", id, got)
+			}
+		}
+	}
+}
+
 func TestPartialDayNeverOverwritesAFullerOne(t *testing.T) {
 	r := newRig(t)
 	e := func(n float64, to int64) *event {

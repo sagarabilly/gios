@@ -55,6 +55,16 @@ describe('what is shown', () => {
     load(ev({ id: 'old', level: 3, t0: T - 9000, t1: T - 9000 }), ev({ id: 'new', level: 2, t0: T - 60, t1: T - 60 }), ev({ id: 'newer', level: 3, t0: T - 30, t1: T - 30 }), ev({ id: 'quiet', level: 0 }))
     expect(s.alerts().map((e) => e.id)).toEqual(['newer', 'old', 'new'])
   })
+  it('stops counting a spell as an alert once it is over, except in a replay of that time', () => {
+    const smog = ev({ id: 'smog', kind: 'air', level: 2, why: 'Very unhealthy', t0: T - 30 * 3600, t1: T - 10 * 3600 })
+    const quake = ev({ id: 'quake', level: 2, t0: T - 10 * 3600, t1: T - 10 * 3600 })
+    load(smog, quake)
+    expect(s.alerts().map((e) => e.id)).toEqual(['quake']) // over at once, and still news today
+    expect(s.activeAll().find((e) => e.id === 'smog')).toMatchObject({ level: 0, worst: { level: 2 } }) // still on the map
+    expect(s.tallies().get('air')!.by).toEqual([1, 0, 0, 0])
+    s.setPlayhead(T - 20 * 3600)
+    expect(s.alerts().map((e) => e.id)).toEqual(['smog'])
+  })
   it('replays an event at its strongest and returns to how it stands now', () => {
     load(ev({ id: 'storm', kind: 'storm', level: 1, why: 'Winds of 45 kt', mag: 131, now: 45, open: true, t0: T - 5 * 86400, t1: T, worst: { level: 3, why: 'Winds up to 131 kt' } }), ev({ id: 'quake', level: 2 }))
     expect(s.alerts().map((e) => [e.id, e.level])).toEqual([['quake', 2], ['storm', 1]])
@@ -76,7 +86,7 @@ describe('what is shown', () => {
     expect(s.alerts().map((e) => e.id).sort()).toEqual(['long', 'week'])
   })
   it('filters by kind and level, and clears itself when everything is on', () => {
-    load(ev({ id: 'q', level: 1 }), ev({ id: 'f', kind: 'fire', level: 2 }))
+    load(ev({ id: 'q', level: 1 }), ev({ id: 'f', kind: 'fire', open: true, level: 2 }))
     s.toggleKind('quake', ['quake', 'fire'])
     expect(s.alerts().map((e) => e.id)).toEqual(['f'])
     s.toggleKind('quake', ['quake', 'fire'])
@@ -85,7 +95,7 @@ describe('what is shown', () => {
     expect(s.alerts().map((e) => e.id)).toEqual(['f'])
   })
   it('counts per country and per kind', () => {
-    load(ev({ iso3: 'IDN', level: 1 }), ev({ iso3: 'IDN', level: 3, kind: 'air' }), ev({ iso3: 'JPN', level: 0 }))
+    load(ev({ iso3: 'IDN', level: 1 }), ev({ iso3: 'IDN', level: 3, kind: 'air', open: true }), ev({ iso3: 'JPN', level: 0 }))
     expect(s.byCountry().get('IDN')).toEqual([0, 1, 0, 1])
     expect(s.tallies().get('air')).toEqual({ n: 1, top: 3, by: [0, 0, 0, 1] })
   })

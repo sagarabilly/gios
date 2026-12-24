@@ -30,8 +30,13 @@ html, body, #app { height: 100%; }
 body {
   background: var(--void); color: var(--ink); font: 12px/1.4 var(--text);
   overflow: hidden; -webkit-font-smoothing: antialiased;
-  scrollbar-width: thin; scrollbar-color: #2a3b49 transparent;
 }
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2a3b49; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #3f586b; }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: #2a3b49 transparent; } }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: inherit; cursor: pointer; }
 a { color: var(--cyan); text-decoration: none; }
 a:hover { text-decoration: underline; }

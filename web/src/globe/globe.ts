@@ -83,6 +83,7 @@ export class Globe {
   private dirty = true
   private awake = 0
   private readonly off = new AbortController()
+  private readonly blank = new T.DataTexture(new Uint8Array(4), 1, 1)
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly glass: HTMLCanvasElement, show: Show) {
     this.show = { ...show }
@@ -90,7 +91,7 @@ export class Globe {
     this.gl = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
     this.gl.outputColorSpace = T.LinearSRGBColorSpace // the shaders work in display values throughout
     this.gl.autoClear = false
-    const blank = new T.DataTexture(new Uint8Array(4), 1, 1)
+    const blank = this.blank
     blank.needsUpdate = true
     const u = (value: unknown): T.IUniform => ({ value })
     this.shared = {
@@ -219,13 +220,22 @@ export class Globe {
 
   // ---------------------------------------------------------- live layers
 
+  /** Replace a map and free the one before it, or a window left open would slowly fill the graphics memory. */
+  private swap(u: T.IUniform, t: T.Texture) {
+    const old = u.value as T.Texture
+    u.value = t
+    if (old === this.blank) return
+    old.dispose()
+    ;(old.image as Partial<ImageBitmap> | undefined)?.close?.()
+  }
+
   async setClouds(b: ArrayBuffer) {
     const t = new T.Texture((await createImageBitmap(new Blob([b]), { imageOrientation: 'flipY' })) as unknown as HTMLImageElement)
     t.flipY = false
     t.wrapS = T.RepeatWrapping
     t.anisotropy = 8
     t.needsUpdate = true
-    this.shared.uCloud.value = t
+    this.swap(this.shared.uCloud, t)
     this.apply(this.show)
   }
   setAurora(b: ArrayBuffer) {
@@ -233,7 +243,7 @@ export class Globe {
     t.magFilter = t.minFilter = T.LinearFilter
     t.wrapS = T.RepeatWrapping
     t.needsUpdate = true
-    this.shared.uAurora.value = t
+    this.swap(this.shared.uAurora, t)
     this.apply(this.show)
   }
   setGrid(b: ArrayBuffer) {
@@ -266,8 +276,7 @@ export class Globe {
     t.magFilter = t.minFilter = T.LinearFilter
     t.wrapS = T.RepeatWrapping
     t.needsUpdate = true
-    ;(this.shared.uField.value as T.Texture).dispose()
-    this.shared.uField.value = t
+    this.swap(this.shared.uField, t)
   }
   setFires(b: ArrayBuffer) {
     const n = Math.floor(b.byteLength / 12)

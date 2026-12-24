@@ -5,7 +5,7 @@ import { daily, population, rank, worldPopulation } from '../lib/people'
 import { MAGENTA } from '../lib/theme'
 import { KIND_ORDER } from '../lib/glyph'
 import {
-  activeAll, beat, boot, byCountry, chooseCity, chooseEvent, chooseTheatre, city, cityNow, data, events, feeds, get, inScope, live, now, rev, serious, setKinds, setPage, stats, tallies, theatre, theatreInfo, time,
+  activeAll, beat, boot, byCountry, chooseCity, chooseEvent, chooseTheatre, city, cityNow, data, events, fed, feeds, get, inScope, live, now, rev, serious, setKinds, setPage, stats, tallies, theatre, theatreInfo, time,
 } from '../state'
 import { CityDeck } from '../city/CityDeck'
 import { Glyph, Key, kindName } from './bits'
@@ -153,7 +153,7 @@ function Country(p: { t: Theatre }) {
     const wmo = [...events.values()].some((e) => e.kind === 'weather' && e.iso3 === p.t.iso3)
     return wmo || p.t.iso3 === 'USA' || p.t.iso3 === 'IDN' ? {} : { weather: 'no feed received' }
   })
-  const [tone] = createResource(() => [p.t.iso3, Math.floor(beat() / 900)] as const, ([iso]) => get<Series>(`/api/series?names=tone.${iso}&from=${now() - 7 * 86400}&max=300`))
+  const [tone] = createResource(() => [p.t.iso3, fed('gdelt', 'gdelt-week')] as const, ([iso]) => get<Series>(`/api/series?names=tone.${iso}&from=${now() - 7 * 86400}&max=300`))
   const news = createMemo(() => activeAll().filter((e) => e.kind === 'news' && inScope(e)).sort((a, b) => b.t0 - a.t0).slice(0, 5))
   const worst = createMemo(() => activeAll().filter((e) => inScope(e) && e.level >= 2).sort(serious).slice(0, 4))
   return (

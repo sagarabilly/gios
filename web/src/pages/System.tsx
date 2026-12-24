@@ -101,8 +101,9 @@ function About() {
     <>
       <section class="prose"><h3>What the colours mean</h3>
         <dl class="pairs" style={{ 'margin-top': '5px', 'font-size': '12px' }}>
-          <dt>White</dt><dd>Measured or reported by a source</dd><dt class="calc">Magenta</dt><dd>Calculated or forecast, by a model or by GIOS</dd><dt style={{ color: 'var(--cyan)' }}>Cyan</dt><dd>Can be selected</dd>
-          <dt class="good">Green</dt><dd>Normal</dd><dt class="l2">Amber</dt><dd>Caution: be aware</dd><dt class="l3">Red</dt><dd>Warning: serious now</dd>
+          <For each={[['White', 'ink', 'Measured or reported by a source'], ['Magenta', 'magenta', 'Calculated or forecast, by a model or by GIOS'], ['Cyan', 'cyan', 'Can be selected'], ['Green', 'green', 'Normal'], ['Amber', 'amber', 'Caution: be aware'], ['Red', 'red', 'Warning: serious now']]}>
+            {([name, ink, about]) => <><dt style={{ color: `var(--${ink})` }}>{name}</dt><dd>{about}</dd></>}
+          </For>
         </dl>
       </section>
       <section class="prose">

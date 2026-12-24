@@ -39,23 +39,24 @@ func main() {
 	serve := flag.Bool("serve", false, "keep running without opening a window")
 	flag.Parse()
 	if err := run(*port, *data, *models, *serve); err != nil {
+		if !*serve {
+			complain(err.Error())
+		}
 		log.Fatal(err)
 	}
 }
 
 func run(port int, data, models string, serve bool) error {
-	addr := fmt.Sprintf("127.0.0.1:%d", port)
-	url := "http://" + addr + "/"
 	if err := os.MkdirAll(data, 0o755); err != nil {
+		return fmt.Errorf("GIOS cannot write to its data folder %s. Move the program to a folder of your own, such as Documents. (%w)", data, err)
+	}
+	ln, url, err := listen(port)
+	if err != nil {
 		return err
 	}
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		if alreadyRunning(url) {
-			window(url, data) // a second launch just opens another view
-			return nil
-		}
-		return fmt.Errorf("port %d is taken by another program; try -port with a different number: %w", port, err)
+	if ln == nil { // a second launch just opens another view
+		window(url, data)
+		return nil
 	}
 	logFile := filepath.Join(data, "gios.log")
 	if st, err := os.Stat(logFile); err == nil && st.Size() > 4<<20 {
@@ -126,6 +127,7 @@ func run(port int, data, models string, serve bool) error {
 	case <-finished:
 	case <-time.After(8 * time.Second):
 	}
+	log.Print("stopped")
 	return nil
 }
 
@@ -135,8 +137,26 @@ type quiet struct{ w io.Writer }
 
 func (q quiet) Write(b []byte) (int, error) { _, _ = q.w.Write(b); return len(b), nil }
 
+// listen takes the wanted port, or one of the next few if another program has
+// it. No listener and no error means that GIOS is running there already.
+func listen(port int) (net.Listener, string, error) {
+	var first error
+	for p := port; p < port+10; p++ {
+		addr := fmt.Sprintf("127.0.0.1:%d", p)
+		url := "http://" + addr + "/"
+		ln, err := net.Listen("tcp", addr)
+		if err == nil || alreadyRunning(url) {
+			return ln, url, nil
+		}
+		if first == nil {
+			first = err
+		}
+	}
+	return nil, "", fmt.Errorf("ports %d to %d are all taken by other programs. (%w)", port, port+9, first)
+}
+
 func alreadyRunning(url string) bool {
-	c := http.Client{Timeout: 3 * time.Second}
+	c := http.Client{Timeout: 8 * time.Second} // it may still be starting
 	r, err := c.Get(url + "api/boot")
 	if err != nil {
 		return false
@@ -170,7 +190,7 @@ func window(url, data string) bool {
 	profile, _ := filepath.Abs(filepath.Join(data, "window"))
 	began := time.Now()
 	cmd := exec.Command(found, "--app="+url, "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check", "--start-maximized",
-		"--disable-extensions", "--disable-sync", "--disable-background-networking", "--autoplay-policy=no-user-gesture-required")
+		"--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-background-mode", "--autoplay-policy=no-user-gesture-required")
 	if err := cmd.Run(); err != nil {
 		log.Printf("window: %v", err)
 	}

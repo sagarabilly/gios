@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"hash/fnv"
 	"math"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
@@ -229,6 +230,17 @@ func (h *Hub) adopt(e *event, taken map[string]bool) (keep, archive *event) {
 	return e, nil
 }
 
+// lapsed tells whether an event that is officially still open has gone without
+// news for so long that it must be over. NASA's EONET, for one, still lists
+// wildfires from last spring as open.
+func lapsed(e *event, now int64) bool {
+	quiet := int64(14 * day)
+	if e.Kind == model.Drought {
+		quiet = 45 * day
+	}
+	return e.Open && max(e.T0, e.T1, e.Upd) < now-quiet
+}
+
 // ingest folds one fetch result into the picture and onto disk.
 func (h *Hub) ingest(s *sources.Source, r *sources.Result) {
 	now := h.now()
@@ -238,6 +250,9 @@ func (h *Hub) ingest(s *sources.Source, r *sources.Result) {
 	h.mu.Lock()
 	for _, e := range r.Events {
 		e, past := h.adopt(e, present)
+		if lapsed(e, now) {
+			e.Open = false
+		}
 		present[e.ID] = true
 		for _, x := range []*event{past, e} {
 			if x != nil && h.put(x) {
@@ -456,17 +471,13 @@ func (h *Hub) tidy() {
 		if n := keep[k]; n > 0 {
 			limit = n
 		}
-		quiet := 14 * day
-		if k == model.Drought {
-			quiet = 45 * day
-		}
 		for id, e := range pool {
 			switch {
 			case max(e.T1, e.T0) < now-limit:
 				delete(pool, id)
 				delete(h.sum, id)
 				h.dirty[k] = true
-			case e.Open && max(e.T1, e.Upd) < now-quiet:
+			case lapsed(e, now):
 				c := *e
 				c.Open = false
 				if h.put(&c) {
@@ -665,6 +676,7 @@ func (h *Hub) Run(ctx context.Context) {
 		case <-settled:
 			h.tidy()
 			pending = true
+			go debug.FreeOSMemory() // a first launch has just read months of history
 		case <-tidies.C:
 			h.tidy()
 			pending = true

@@ -84,8 +84,10 @@ func TestBudgetStopsSpending(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Get(ctx, q) // spends the rest of the 400, then times out waiting its turn
-	if _, err := c.Get(context.Background(), q); !errors.Is(err, ErrBudget) {
-		t.Errorf("over budget: %v", err)
+	_, err := c.Get(context.Background(), q)
+	var p *Pause
+	if !errors.Is(err, ErrBudget) || !errors.As(err, &p) || time.Until(p.Until) > 24*time.Hour || p.Until.UTC().Hour() != 0 {
+		t.Errorf("over budget, to rest until midnight UTC: %v", err)
 	}
 	if f.calls != 1 {
 		t.Errorf("%d requests left the machine", f.calls)

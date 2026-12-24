@@ -112,7 +112,13 @@ func fetchKp(ctx context.Context, env *Env) (*Result, error) {
 	return res, nil
 }
 
+const kpWeek = 6 * 86400 // the stretch NOAA's own file always covers
+
 // kpHistory loads a year of the definitive Kp index from GFZ Potsdam.
+//
+// Potsdam and NOAA work out Kp from different stations and often differ by a
+// third or two. NOAA's storm scale is the one GIOS shows, so the past week is
+// left to NOAA and the two never mix.
 func kpHistory(ctx context.Context, env *Env) (*Result, error) {
 	now := env.Now().UTC()
 	r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, URL: fmt.Sprintf("https://kp.gfz.de/app/json/?start=%s&end=%s&index=Kp",
@@ -129,9 +135,10 @@ func kpHistory(ctx context.Context, env *Env) (*Result, error) {
 	}
 	res := &Result{Count: len(d.Kp)}
 	var pts []store.Point
+	recent := now.Unix() - kpWeek
 	for i, k := range d.Kp {
 		t := unix(d.Datetime[i])
-		if k < 0 || t == 0 {
+		if k < 0 || t == 0 || t >= recent {
 			continue
 		}
 		pts = append(pts, store.Point{T: t, V: k})

@@ -112,6 +112,8 @@ function apply(d: { seq: number; up?: Ev[]; gone?: string[] }) {
 // ------------------------------------------------- feeds and shared data
 
 export const [feeds, setFeeds] = createStore<Feed[]>([])
+/** Changes whenever one of these feeds delivers, so charts refresh with their data. */
+export const fed = (...ids: string[]) => feeds.filter((f) => ids.includes(f.id)).map((f) => f.last).join()
 export const [analysis, setAnalysis] = createSignal<Analysis | null>(null)
 export const [desk, setDesk] = createSignal<Desk>()
 export const [reportDays, setReportDays] = createSignal<string[]>([])
@@ -224,6 +226,17 @@ export function inScope(e: Ev): boolean {
 
 const slowTime = () => playhead() ?? beat()
 
+/** Kinds that last for a while. An earthquake is over at once and is not among them. */
+const SPELLS: ReadonlySet<Kind> = new Set(['storm', 'flood', 'weather', 'fire', 'air', 'drought', 'volcano', 'outage'])
+export const isOver = (e: Ev, t: number) => (SPELLS.has(e.kind) || e.sub === 'geomag') && !e.open && Math.max(e.t0, e.t1) < t
+/** What is over stays on the map for a time, but it is no longer an alert. */
+const quiet = new WeakMap<Ev, Ev>()
+function calmed(e: Ev): Ev {
+  let c = quiet.get(e)
+  if (!c) quiet.set(e, (c = { ...e, level: 0, worst: e.worst ?? { level: e.level, why: e.why ?? '' } }))
+  return c
+}
+
 /** Events going on at the time shown, for the whole world, before filters. */
 export const activeAll = createRoot(() =>
   createMemo(() => {
@@ -231,7 +244,7 @@ export const activeAll = createRoot(() =>
     const t = slowTime()
     const h = hours()
     const out: Ev[] = []
-    for (const e of events.values()) if (activeAt(e, t, h)) out.push(e)
+    for (const e of events.values()) if (activeAt(e, t, h)) out.push(e.level && isOver(e, t) ? calmed(e) : e)
     return out
   }),
 )

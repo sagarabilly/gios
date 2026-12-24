@@ -3,7 +3,7 @@ import type { Ev, Fleet, Series } from '../lib/types'
 import { num, short, stormScale, xrayClass } from '../lib/fmt'
 import { calm } from '../lib/theme'
 import { worldPopulation } from '../lib/people'
-import { beat, data, events, feeds, get, live, now, rev, setPage } from '../state'
+import { beat, data, events, fed, feeds, get, live, now, rev, setPage } from '../state'
 import { Spark, type Pt } from './chart'
 import { Out } from './bits'
 
@@ -11,7 +11,7 @@ const NAMES = 'kp,sw.speed,sw.bz,xray,dst'
 
 /** The row of small instruments along the bottom, always in view. */
 export function Strip() {
-  const [s] = createResource(() => Math.floor(beat() / 120), () => get<Series>(`/api/series?names=${NAMES}&max=140&from=${now() - 86400}`))
+  const [s] = createResource(() => fed('swpc-kp', 'swpc-wind', 'swpc-xray', 'swpc-context', 'kp-year'), () => get<Series>(`/api/series?names=${NAMES}&max=140&from=${now() - 86400}`))
   const fleet = data<Fleet>('flights')
   const pts = (k: string): Pt[] => s.latest?.[k] ?? []
   const last = (k: string) => pts(k).at(-1)?.[1]
