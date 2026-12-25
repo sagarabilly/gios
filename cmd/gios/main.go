@@ -228,7 +228,8 @@ func window(url, data string) bool {
 	profile, _ := filepath.Abs(filepath.Join(data, "window"))
 	began := time.Now()
 	cmd := exec.Command(found, "--app="+url, "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check", "--start-maximized",
-		"--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-background-mode", "--autoplay-policy=no-user-gesture-required")
+		"--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-background-mode", "--autoplay-policy=no-user-gesture-required",
+		"--disable-component-update") // or Edge fetches hundreds of megabytes for features that this window never uses
 	if err := cmd.Run(); err != nil {
 		log.Printf("window: %v", err)
 	}

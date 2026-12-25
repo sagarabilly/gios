@@ -198,7 +198,7 @@ export function Link(p: { r: Relation; self?: string; open?: boolean }) {
     <div class="rel" classList={{ strong: strong() }}>
       <div style={{ display: 'flex', gap: '8px', 'align-items': 'center' }}>
         <span class={`badge ${p.r.grade === 'stated' ? 'l1' : strong() ? 'calc' : 'dim'}`}>{GRADES[p.r.grade].name}</span>
-        <span class="fill" style={{ flex: 1 }} />
+        <span class="dim cut" style={{ flex: 1 }}><Show when={p.self ? other() : a()}>{(e) => stamp(e().t0)}</Show></span>
         <button class="swap" onClick={() => setOpen(!open())}>{open() ? 'Less' : 'Why'}</button>
         <Show when={a()?.geo && b()?.geo}><Key on={relation() === p.r.id} onPress={() => chooseRelation(relation() === p.r.id ? null : p.r.id)}>On globe</Key></Show>
       </div>
