@@ -3,7 +3,7 @@ import { createMemo, createResource, createSignal, For, onMount, Show } from 'so
 import type { Buoys, Camera, FullEvent, Gauge, Peak, Sigmet } from '../lib/types'
 import { compression } from '../lib/fault'
 import { flightLevel } from '../lib/flying'
-import { compass, km, num, plural, short, span, stamp } from '../lib/fmt'
+import { compass, eruption, km, num, plural, short, span, stamp } from '../lib/fmt'
 import { bearing, distance, sunAltitude } from '../lib/sphere'
 import { data, get, now } from '../state'
 import { TimeChart, type Pt } from '../ui/chart'
@@ -118,7 +118,7 @@ export function Crater(p: { e: FullEvent }) {
   return (
     <section style={{ 'margin-top': '8px' }}>
       <dl class="pairs">
-        <Show when={peak()}>{(v) => <><dt>Volcano</dt><dd>{[v().type, v().elev !== null ? `${num(v().elev)} m` : '', v().last !== null ? `last erupted ${v().last! < 0 ? `about ${num(-v().last!)} BC` : v().last}` : 'no dated eruption'].filter(Boolean).join(', ')}</dd></>}</Show>
+        <Show when={peak()}>{(v) => <><dt>Volcano</dt><dd>{[v().type, v().elev !== null ? `${num(v().elev)} m` : '', eruption(v().last)].filter(Boolean).join(', ')}</dd></>}</Show>
         <dt>Ash warnings</dt><dd class={clouds().length ? 'l2' : ''}>{ash() ? clouds().length ? clouds().map((s) => `up to ${flightLevel(s.top)}, until ${stamp(s.to)}`).join('; ') : 'None to aircraft near here' : 'Not received yet'}</dd>
       </dl>
       <Cams list={views()} />
@@ -133,9 +133,13 @@ export function inTheDark(c: Camera, peaks: Peak[] | undefined): boolean {
 export function Cams(p: { list: Camera[]; most?: number }) {
   const peaks = data<Peak[]>('volcanoes')
   const [gone, setGone] = createSignal<ReadonlySet<string>>(new Set())
-  const list = createMemo(() => p.list.filter((c) => !gone().has(c.id)).map((c) => ({ c, dark: inTheDark(c, peaks()) })).sort((a, b) => Number(a.dark) - Number(b.dark)))
+  const [night, setNight] = createSignal(false)
+  const all = createMemo(() => p.list.filter((c) => !gone().has(c.id)).map((c) => ({ c, dark: inTheDark(c, peaks()) })).sort((a, b) => Number(a.dark) - Number(b.dark)))
+  // At night most pictures are black, though lava can glow in some.
+  const list = () => (night() ? all() : all().filter((x) => !x.dark))
+  const dark = () => all().filter((x) => x.dark).length
   return (
-    <Show when={list().length}>
+    <Show when={all().length}>
       <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fill, minmax(138px, 1fr))', gap: '6px', 'margin-top': '6px' }}>
         <For each={list().slice(0, p.most ?? 4)}>{({ c, dark }) => (
           <figure style={{ margin: 0 }}>
@@ -144,7 +148,7 @@ export function Cams(p: { list: Camera[]; most?: number }) {
           </figure>
         )}</For>
       </div>
-      <p class="note" style={{ 'font-size': '9.5px' }}>US Geological Survey webcams</p>
+      <p class="note" style={{ 'font-size': '9.5px', 'margin-top': '3px' }}>US Geological Survey webcams. <Show when={dark()}>{list().length || night() ? '' : 'It is night at all of them now. '}<Key onPress={() => setNight(!night())}>{night() ? 'Only those in daylight' : `Show ${dark()} in the dark`}</Key></Show></p>
     </Show>
   )
 }
@@ -168,7 +172,7 @@ export function Tide(p: { g: Gauge; note?: string }) {
   const [d] = createResource(() => p.g.id, (id) => get<{ sensor: string; pts: Pt[] }>(`/api/gauge/${id}`).catch(() => null))
   return (
     <Show when={d.latest?.pts?.length} fallback={<p class="dim" style={{ height: '18px' }}>{p.g.name}: {d.loading ? 'loading' : 'no readings now'}</p>}>
-      <TimeChart title={p.g.name} unit="m" height={70} from={now() - 36 * 3600} to={now()} tracks={[{ name: 'Sea level', pts: d.latest!.pts }]} fmt={(v) => num(v, 2).replace('-', '−')} note={p.note} />
+      <TimeChart title={p.g.name} unit="m" height={70} from={now() - 36 * 3600} to={now()} tracks={[{ name: 'Sea level', pts: d.latest!.pts }]} fmt={(v) => num(v, 2)} note={p.note} />
     </Show>
   )
 }

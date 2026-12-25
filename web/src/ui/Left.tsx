@@ -51,7 +51,7 @@ function Theatres() {
           const n = () => cityNow(c().id)
           return (
             <li><button aria-current={theatre() === t.iso3} title={`${c().name}: ${sky(n()?.code)}, ${aqiBand(n()?.aqi).name}`} onClick={() => chooseTheatre(theatre() === t.iso3 && !city() ? null : t.iso3)}>
-              <span class="code">{t.iso3}</span><span class="cut">{t.short}</span><span class="n dim">{clock(beat(), c().tz)}</span><span class="n calc">{num(n()?.temp).replace('-', '−')}</span><span class={`n ${airInk(n()?.aqi)}`}>{aqi(n()?.aqi)}</span>
+              <span class="code">{t.iso3}</span><span class="cut">{t.short}</span><span class="n dim">{clock(beat(), c().tz)}</span><span class="n calc">{num(n()?.temp)}</span><span class={`n ${airInk(n()?.aqi)}`}>{aqi(n()?.aqi)}</span>
               <Pips two={two(t.iso3)} />
               <span class="n calc">{short(population(t.iso3, beat()) ?? t.pop)}</span>
             </button></li>
@@ -118,7 +118,7 @@ function World() {
   })
   const records = createMemo(() => [
     ['Hottest city', extreme((c) => cityNow(c.id)?.temp, 1), (v: number) => `${num(v, 1)}°C`],
-    ['Coldest city', extreme((c) => cityNow(c.id)?.temp, -1), (v: number) => `${num(v, 1)}°C`.replace('-', '−')],
+    ['Coldest city', extreme((c) => cityNow(c.id)?.temp, -1), (v: number) => `${num(v, 1)}°C`],
     ['Windiest city', extreme((c) => cityNow(c.id)?.wind, 1), (v: number) => `${num(v)} kt`],
     ['Wettest city', extreme((c) => cityNow(c.id)?.rain, 1), (v: number) => `${num(v, 1)} mm/h`],
     ['Most unusual', extreme((c) => { const n = cityNow(c.id); return n?.temp != null && n.norm != null ? Math.abs(n.temp - n.norm) : null }, 1), (v: number) => `${num(v, 1)}° off`],
@@ -176,7 +176,7 @@ function Country(p: { iso: string }) {
         </Show>
       </div>
       <button style={{ display: 'grid', gap: '3px', width: '100%', padding: '5px 10px 6px', 'border-top': '1px solid var(--line)', background: '#0a141b' }} title="Emergency numbers, travel advice and holidays" onClick={() => setPage('guide')}>
-        <NumberLine iso={p.iso} />
+        <NumberLine iso={p.iso} whole />
         <Show when={advice()?.[p.iso]}>{(a) => <span class="row" style={{ gap: '6px' }}><span class="dim">US advice</span><Steps level={a().level} /><span class={`cut l${adviceLevel(a().level)}`}>{ADVICE[a().level]}</span></span>}</Show>
       </button>
       <Show when={worst().length}>
@@ -271,7 +271,7 @@ function Ports(p: { iso: string }) {
           return (
             <tr title={m().raw[i]}>
               <td class="cut"><i style={{ display: 'inline-block', width: '6px', height: '6px', 'border-radius': '50%', 'margin-right': '5px', background: CATEGORY[m().cat[i]]?.ink ?? '#33434f' }} />{airportName(ports(), m().id[i])}</td>
-              <td class="cut dim">{weatherWords(m().wx[i]) || (CATEGORY[m().cat[i]]?.name ?? '')}</td><td class="n fit">{num(m().spd[i])}<span class="dim"> {m().dir[i] === null ? '' : compass(m().dir[i]!)}</span></td><td class="n fit">{num(m().temp[i]).replace('-', '−')}</td>
+              <td class="cut dim">{weatherWords(m().wx[i]) || (CATEGORY[m().cat[i]]?.name ?? '')}</td><td class="n fit">{num(m().spd[i])}<span class="dim"> {m().dir[i] === null ? '' : compass(m().dir[i]!)}</span></td><td class="n fit">{num(m().temp[i])}</td>
             </tr>
           )
         }}</For>

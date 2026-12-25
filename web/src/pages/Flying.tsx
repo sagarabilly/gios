@@ -1,15 +1,14 @@
-import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
+import { createEffect, createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Airports, Faa, Fleet, Metar, Sigmet } from '../lib/types'
 import { airportName, CATEGORIES, CATEGORY, feet, flightLevel, hazard, inCountry, weatherWords } from '../lib/flying'
 import { compass, km, num, span, stamp } from '../lib/fmt'
+import { port, setPort } from '../lib/chosen'
 import { distance } from '../lib/sphere'
 import { asleep, beat, city, countryName, data, get, now, place, theatre } from '../state'
 import { Choice, Key, Out } from '../ui/bits'
 import { lookAt } from '../ui/Scope'
 
 type Sort = 'worst' | 'known' | 'windy' | 'hot' | 'cold'
-const minus = (s: string) => s.replace('-', '−')
-export const [port, setPort] = createSignal<string | null>(null)
 
 /** Weather at airports and the warnings issued to aircraft. */
 export function Flying() {
@@ -20,6 +19,9 @@ export function Flying() {
   const fleet = data<Fleet>('flights')
   const [sort, setSort] = createSignal<Sort | null>(null)
   const [q, setQ] = createSignal('')
+  const [pointed, setPointed] = createSignal(port())
+  let own = false
+  createEffect(() => { const p = port(); if (own) own = false; else setPointed(p) })
   const by = (): Sort => sort() ?? (theatre() ? 'known' : 'worst')
   /** Row numbers of the airports in view. */
   const here = createMemo(() => {
@@ -48,7 +50,10 @@ export function Flying() {
     const served = (i: number) => (ports()?.[m.id[i]]?.[1] ? 1 : 0)
     const l = [...here()]
     const key: Record<Sort, (i: number) => number> = { worst: (i) => rank(i) * 10 + served(i) * 5 - (m.vis[i] ?? 16) / 8, known: () => 0, windy: (i) => m.gust[i] ?? m.spd[i] ?? -1, hot: (i) => m.temp[i] ?? -99, cold: (i) => -(m.temp[i] ?? 99) }
-    return by() === 'known' ? l.slice(0, 60) : l.sort((a, b) => key[by()](b) - key[by()](a)).slice(0, 40)
+    const list = by() === 'known' ? l.slice(0, 60) : l.sort((a, b) => key[by()](b) - key[by()](a)).slice(0, 40)
+    // One that was chosen on the globe stands first, wherever it would rank.
+    const own = pointed() ? m.id.indexOf(pointed()!) : -1
+    return own < 0 ? list : [own, ...list.filter((i) => i !== own)]
   })
   const warnings = createMemo(() => (warn() ?? []).filter((s) => s.to > beat()).sort((a, b) => Number(b.haz === 'VA' || b.haz === 'TC' || b.haz === 'RDOACT_CLD') - Number(a.haz === 'VA' || a.haz === 'TC' || a.haz === 'RDOACT_CLD') || a.haz.localeCompare(b.haz) || a.fir.localeCompare(b.fir)))
   const kinds = createMemo(() => { const m = new Map<string, number>(); for (const s of warnings()) m.set(s.haz, (m.get(s.haz) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1]) })
@@ -79,9 +84,9 @@ export function Flying() {
               const m = metar()!, id = m.id[i], c = CATEGORY[m.cat[i]]
               return (
                 <>
-                  <tr class="go" aria-expanded={port() === id} aria-selected={port() === id} onClick={() => { setPort(port() === id ? null : id); if (port()) lookAt(m.lat[i], m.lon[i], 0.25) }}>
+                  <tr class="go" aria-expanded={port() === id} aria-selected={port() === id} onClick={() => { own = true; setPort(port() === id ? null : id); if (port()) lookAt(m.lat[i], m.lon[i], 0.25) }}>
                     <td class="fit code" style={{ color: 'var(--cyan)' }}>{ports()?.[id]?.[1] || id}</td><td class="cut">{airportName(ports(), id)} <span class="dim">{ports()?.[id]?.[2]}</span></td>
-                    <td class="fit" style={{ color: c?.ink ?? 'var(--dim)' }}>{c?.name ?? 'not told'}</td><td class="n fit">{minus(num(m.temp[i]))}</td>
+                    <td class="fit" style={{ color: c?.ink ?? 'var(--dim)' }}>{c?.name ?? 'not told'}</td><td class="n fit">{num(m.temp[i])}</td>
                     <td class="n fit">{m.spd[i] === null ? '–' : `${num(m.spd[i])}${m.gust[i] ? `, ${num(m.gust[i])}` : ''}`} <span class="dim">{m.dir[i] === null || !m.spd[i] ? '' : compass(m.dir[i]!)}</span></td>
                     <td class="n fit">{m.vis[i] === null ? '–' : m.vis[i]! >= 10 ? '10 km+' : km(m.vis[i]!)}</td><td class="n fit">{m.ceil[i] === null ? <span class="dim">–</span> : feet(m.ceil[i]!)}</td><td class="cut dim">{weatherWords(m.wx[i])}</td>
                   </tr>

@@ -15,7 +15,7 @@ export const PEOPLE = [
   f('fertility', 'Births per woman', (v) => num(v, 2), 'Children a woman has at current rates'),
   f('life', 'Life expectancy', (v) => num(v, 1), 'Years a newborn can expect to live'),
   f('infantMortality', 'Infant deaths ‰', (v) => num(v, 1), 'Deaths before the first birthday per 1,000 births'),
-  f('migration', 'Net migration', (v) => (v > 0 ? '+' : '') + short(v).replace('-', '−'), 'People arriving minus people leaving, a year'),
+  f('migration', 'Net migration', (v) => (v > 0 ? '+' : '') + short(v), 'People arriving minus people leaving, a year'),
 ]
 export const ECONOMY = [
   f('gdp', 'GDP, US$', short, 'Economic output in current US dollars'),
@@ -68,4 +68,11 @@ export function numbersOf(n: Numbers | undefined): string {
   const rest = [...by].filter(([v]) => v !== any).map(([v, l]) => `${l.length > 2 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l.join(' and ')} ${v}`)
   const all = [any && `any emergency ${any}`, ...rest].filter(Boolean).join(', ')
   return all && all[0].toUpperCase() + all.slice(1)
+}
+/** The same where there is hardly any room: "112, police 110" or "police 110, medical 119". */
+export function briefly(n: Numbers | undefined): string {
+  const [any, police, medical] = (['any', 'police', 'ambulance'] as const).map((k) => n?.core[k]?.[0]?.n)
+  if (any) return any + (police && police !== any ? `, police ${police}` : '')
+  if (police && police === medical) return police
+  return [police && `police ${police}`, medical && `medical ${medical}`].filter(Boolean).join(', ')
 }

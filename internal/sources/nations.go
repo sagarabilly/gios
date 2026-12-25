@@ -424,7 +424,7 @@ func ParseUSAdvice(b []byte, env *Env) (map[string]*Advice, error) {
 		if old := out[iso]; old != nil && old.Level >= level {
 			continue
 		}
-		out[iso] = &Advice{Level: level, Name: m[2], Why: plain(strings.ReplaceAll(x.Summary, "</p>", "</p> "), 700), T: unix(x.Updated), URL: safeURL(x.Link)}
+		out[iso] = &Advice{Level: level, Name: m[2], Why: stray.ReplaceAllString(plain(strings.ReplaceAll(x.Summary, "</p>", "</p> "), 700), "$1$2"), T: unix(x.Updated), URL: safeURL(x.Link)}
 	}
 	if len(out) < 100 {
 		return nil, fmt.Errorf("only %d countries", len(out))

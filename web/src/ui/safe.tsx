@@ -2,11 +2,11 @@ import { For } from 'solid-js'
 import { ADVICE_INK, numbersOf } from '../lib/facts'
 import { safety } from '../state'
 
-export function NumberLine(p: { iso: string; label?: string }) {
+export function NumberLine(p: { iso: string; label?: string; whole?: boolean }) {
   const words = () => (safety() ? numbersOf(safety()!.countries[p.iso]) || 'no number published' : '…')
   return (
-    <span class="row" style={{ gap: '6px' }} title={words()}>
-      <span class="dim">{p.label ?? 'SOS'}</span><span class="cut">{words()}</span>
+    <span class="row" style={{ gap: '6px', 'align-items': p.whole ? 'baseline' : undefined }} title={words()}>
+      <span class="dim">{p.label ?? 'SOS'}</span><span classList={{ cut: !p.whole }}>{words()}</span>
     </span>
   )
 }

@@ -1,7 +1,7 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Launch, Series } from '../lib/types'
 import { ago, clock, compass, num, plural, span, stamp, utc, utcDay, xrayClass } from '../lib/fmt'
-import { moon, moonPath, nextMoon, nextPass, type Pass } from '../lib/heavens'
+import { moon, moonPath, nextMoon, nextPass, timed, type Pass } from '../lib/heavens'
 import { homeCity } from '../lib/home'
 import { AMBER, INK, MAGENTA, RED } from '../lib/theme'
 import { beat, binary, chooseEvent, data, dataAt, events, fed, get, none, now, rev } from '../state'
@@ -82,7 +82,7 @@ export function Space() {
           <TimeChart title="Solar wind speed" unit="km/s" from={from()} to={now()} tracks={[{ name: 'Speed', pts: pts('sw.speed') }]} fmt={(v) => num(v)} refs={[{ v: 500, label: 'fast' }]} />
           <TimeChart title="Solar wind density" unit="per cm³" from={from()} to={now()} min={0} tracks={[{ name: 'Density', pts: pts('sw.density') }]} fmt={(v) => v.toFixed(1)} />
           <TimeChart title="Magnetic field" unit="nT" from={from()} to={now()} tracks={[{ name: 'Bz', pts: pts('sw.bz') }, { name: 'Total', pts: pts('sw.bt'), ink: '#6f8494' }]} fmt={(v) => v.toFixed(1).replace('-', '−')} refs={[{ v: 0, label: '' }]} />
-          <TimeChart title="Storm strength Dst" unit="nT" from={from()} to={now()} tracks={[{ name: 'Dst', pts: pts('dst') }]} fmt={(v) => num(v).replace('-', '−')} refs={[{ v: -50, label: 'moderate storm' }]} />
+          <TimeChart title="Storm strength Dst" unit="nT" from={from()} to={now()} tracks={[{ name: 'Dst', pts: pts('dst') }]} fmt={(v) => num(v)} refs={[{ v: -50, label: 'moderate storm' }]} />
           <TimeChart title="Solar X-rays" from={from()} to={now()} log min={1e-8} max={1e-3} tracks={[{ name: 'X-rays', pts: pts('xray') }]} fmt={xrayClass} yfmt={(v) => 'ABCMX'[Math.round(Math.log10(v)) + 8] ?? ''} />
           <TimeChart title="Protons over 10 MeV" unit="pfu" from={from()} to={now()} log min={0.1} max={100} tracks={[{ name: 'Protons', pts: pts('proton') }]} fmt={(v) => v.toFixed(2)} yfmt={(v) => String(v)} refs={[{ v: 10, label: 'S1' }]} />
         </div>
@@ -147,12 +147,11 @@ function Launches() {
   const all = data<Launch[]>('launches')
   const list = createMemo(() => [...(all() ?? [])].sort((a, b) => a.t - b.t))
   const near = () => { const l = list(), i = l.findIndex((x) => x.t > beat()); return l.slice(Math.max(0, (i < 0 ? l.length : i) - 3), (i < 0 ? l.length : i) + 9) }
-  const exact = (l: Launch) => ['', 'SEC', 'MIN', 'HR'].includes(l.prec ?? '')
   return (
     <section>
       <h3>Rocket launches</h3>
       <table class="rows" style={{ 'margin-top': '2px' }}><tbody><For each={near()} fallback={<tr><td class="dim">{all() ? 'None listed.' : 'Not received yet.'}</td></tr>}>{(l) => (
-        <tr title={[l.load, l.who, l.place, l.orbit && `orbit: ${l.orbit}`].filter(Boolean).join('\n')}><td class="fit mono dim">{exact(l) ? stamp(l.t).replace(' UTC', '') : utcDay(l.t)}</td><td class="cut">{l.rocket} <span class="dim">{l.load}</span></td><td class={`n fit ${STATUS[l.status] ?? 'dim'}`}>{l.t > now() && exact(l) && l.t < now() + 2 * 86400 ? `T−${span(l.t - now())}` : l.status}</td></tr>
+        <tr title={[l.load, l.who, l.place, l.orbit && `orbit: ${l.orbit}`].filter(Boolean).join('\n')}><td class="fit mono dim">{timed(l) ? stamp(l.t).replace(' UTC', '') : utcDay(l.t)}</td><td class="cut">{l.rocket} <span class="dim">{l.load}</span></td><td class={`n fit ${STATUS[l.status] ?? 'dim'}`}>{l.t > now() && timed(l) && l.t < now() + 2 * 86400 ? `T−${span(l.t - now())}` : l.status}</td></tr>
       )}</For></tbody></table>
       <p class="note" style={{ 'margin-top': '3px' }}>From <Out url="https://thespacedevs.com/llapi">Launch Library</Out>, kept by volunteers. Go means cleared to launch.</p>
     </section>

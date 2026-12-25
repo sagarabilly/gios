@@ -1,9 +1,9 @@
 import { createMemo, createResource, createSignal, For, Show, type JSX } from 'solid-js'
 import type { Advice, Airports, Buoys, City, Entry, Ev, Faa, Fleet, Guide as Local, Ice, Kev, Kind, Launch, Metar, Nino, Series, Sigmet, Station, Uprooted, Warming, Wiki } from '../lib/types'
-import { ADVICE, adviceLevel } from '../lib/facts'
+import { ADVICE, adviceLevel, briefly, factOf, numbersOf } from '../lib/facts'
 import { airportName, CATEGORIES, CATEGORY, hazard, inCountry, nearestReport } from '../lib/flying'
 import { ago, airInk, aqi, clock, compass, describeAge, isoDay, measure, num, plural, short, signed, sky, span, stormScale, utc, utcDay, xrayClass } from '../lib/fmt'
-import { moon, moonPath, nextMoon, nextPass } from '../lib/heavens'
+import { moon, moonPath, nextMoon, nextPass, timed } from '../lib/heavens'
 import { homeCity, nearHome } from '../lib/home'
 import { PAGE } from '../lib/icons'
 import { population, worldPopulation } from '../lib/people'
@@ -14,15 +14,15 @@ import {
 } from '../state'
 import { useWidth, Glyph, Icon, Live } from '../ui/bits'
 import { Spark, type Pt } from '../ui/chart'
-import { NumberLine, Steps } from '../ui/safe'
+import { Steps } from '../ui/safe'
 import { nth, PLAY, STOP } from '../ui/Strip'
 import { Bands } from './Fire'
 import { json2satrec } from 'satellite.js'
 
 /** One small instrument. Its name opens the page that has the rest. */
-function Tile(p: { name: string; page: Page; side?: JSX.Element; wide?: boolean; go?: () => void; children: JSX.Element }) {
+function Tile(p: { name: string; page: Page; side?: JSX.Element; wide?: boolean; full?: boolean; go?: () => void; children: JSX.Element }) {
   return (
-    <section class="tile" classList={{ wide: p.wide }} aria-label={p.name}>
+    <section class="tile" classList={{ wide: p.wide, full: p.full }} aria-label={p.name}>
       <header><button onClick={() => (p.go ? p.go() : setPage(p.page))} title={PAGE[p.page].about}><Icon d={PAGE[p.page].icon} size={12} /><span class="cut">{p.name}</span></button><span>{p.side}</span></header>
       {p.children}
     </section>
@@ -31,7 +31,6 @@ function Tile(p: { name: string; page: Page; side?: JSX.Element; wide?: boolean;
 function Kv(p: { k: JSX.Element; v: JSX.Element; ink?: string; go?: () => void; title?: string }) {
   return <Show when={p.go} fallback={<div class="kv" title={p.title}><span class="dim">{p.k}</span><span class={p.ink}>{p.v}</span></div>}><button class="kv" title={p.title} onClick={() => p.go!()}><span>{p.k}</span><span class={p.ink}>{p.v}</span></button></Show>
 }
-const minus = (s: string) => s.replace('-', '−')
 
 /** Every instrument at a glance, for the world or for the place that is open. */
 export function Overview() {
@@ -61,6 +60,7 @@ export function Overview() {
           <Society health={pick('health', 30)} unrest={pick('unrest', 3)} />
           <Findings />
           <People />
+          <Show when={local()}><Profile iso={theatre()!} /></Show>
           <News />
           <Show when={!local()}><Reading /></Show>
           <Feeds />
@@ -76,7 +76,7 @@ export function Overview() {
 
 function Urgent() {
   const n = (l: number) => alerts().filter((e) => e.level === l).length
-  const list = createMemo(() => alerts().filter((e) => e.level >= 2).slice(0, 5))
+  const list = createMemo(() => alerts().slice(0, 5)) // advisories too, when nothing worse leaves them no room
   const dark = () => blind().size
   return (
     <Tile name="Needs attention" page="alerts" wide side={dark() ? <span class="l2">{plural(dark(), 'kind')} not known</span> : `${plural(n(1), 'advisory', 'advisories')}`}>
@@ -105,10 +105,10 @@ function Home() {
       <Show when={h()} fallback={<p class="dim">No monitored city shares your clock. Choose one under System, Settings.</p>}>{(c) => (
         <>
           <div class="big calc">{num(n()?.temp)}°<small>{sky(n()?.code)}</small></div>
-          <Show when={real()}>{(r) => <Kv k={`Measured, ${num(r().km)} km away`} v={`${minus(num(metar()!.temp[r().i]))}°`} title={metar()!.raw[r().i]} />}</Show>
+          <Show when={real()}>{(r) => <Kv k={`Measured, ${num(r().km)} km away`} v={`${num(metar()!.temp[r().i])}°`} title={metar()!.raw[r().i]} />}</Show>
           <Kv k="Air quality" v={aqi(n()?.aqi)} ink={airInk(n()?.aqi)} />
           <Show when={close()[0]} fallback={<Kv k={`Within ${num(settings.watch)} km`} v="no alert" ink="good" />}>{(x) => <Kv k={x().e.title} v={`${num(x().km)} km`} ink={`l${x().e.level}`} go={() => chooseEvent(x().e.id)} title={x().e.why} />}</Show>
-          <button class="kv" onClick={() => { chooseTheatre(c().iso3); setPage('guide') }}><NumberLine iso={c().iso3} /></button>
+          <Kv k="SOS" v={briefly(safety()?.countries[c().iso3]) || '–'} title={numbersOf(safety()?.countries[c().iso3])} go={() => { chooseTheatre(c().iso3); setPage('guide') }} />
         </>
       )}</Show>
     </Tile>
@@ -192,8 +192,8 @@ function Stations() {
   return (
     <Tile name="Measured now" page="weather" side={x() ? plural(x()!.n, 'station') : ''}>
       <Show when={x()?.n} fallback={<p class="dim">{x() ? 'No airport here shares its report.' : asleep('metar') ? 'The airport reports have not arrived lately.' : 'Waiting for the airport reports.'}</p>}>
-        {row('Hottest', x()!.hot, (m, i) => `${minus(num(m.temp[i]))}°C`)}
-        {row('Coldest', x()!.cold, (m, i) => `${minus(num(m.temp[i]))}°C`)}
+        {row('Hottest', x()!.hot, (m, i) => `${num(m.temp[i])}°C`)}
+        {row('Coldest', x()!.cold, (m, i) => `${num(m.temp[i])}°C`)}
         {row('Windiest', x()!.windy, (m, i) => `${num(m.spd[i])} kt`)}
         {row('Lowest pressure', x()!.low, (m, i) => `${num(m.qnh[i])} hPa`)}
       </Show>
@@ -325,14 +325,13 @@ function Sky() {
     const row = orbits()?.find((r) => /^ISS \(ZARYA\)/.test(r.OBJECT_NAME)), h = homeCity()
     return row && h ? { h, p: nextPass(json2satrec(row as any), h.lat, h.lon, Math.floor(beat() / 3600) * 3600) } : null
   })
-  const sure = (l: Launch) => ['', 'SEC', 'MIN', 'HR'].includes(l.prec ?? '')
   return (
     <Tile name="Sky" page="space">
       <div class="row" style={{ gap: '9px', height: '30px' }}>
         <svg width="26" height="26" viewBox="-13 -13 26 26" aria-hidden="true"><circle r="12" fill="#121b23" stroke="#2a3b49" /><path d={moonPath(m().angle, 12)} fill="#dfe6ea" transform={(homeCity()?.lat ?? 1) < 0 ? 'scale(-1,1)' : undefined} /></svg>
         <div class="fill"><div class="cut">{m().name}</div><div class="dim" style={{ 'font-size': '10px' }}>{num(m().lit * 100)}% lit, {full()[0].toLowerCase()} {utcDay(full()[1])}</div></div>
       </div>
-      <Show when={next()} fallback={<Kv k="Next launch" v={launches() ? 'none listed' : '–'} />}>{(l) => <Kv k={`${l().rocket}, ${l().load ?? l().who ?? ''}`} v={sure(l()) ? `T${l().t > now() ? '−' : '+'}${span(l().t - now())}` : utcDay(l().t)} go={() => setPage('space')} title={`Next launch: ${l().rocket}, ${l().load ?? ''}, from ${l().place ?? ''}`} />}</Show>
+      <Show when={next()} fallback={<Kv k="Next launch" v={launches() ? 'none listed' : '–'} />}>{(l) => <Kv k={`${l().rocket}, ${l().load ?? l().who ?? ''}`} v={timed(l()) ? `T${l().t > now() ? '−' : '+'}${span(l().t - now())}` : utcDay(l().t)} go={() => setPage('space')} title={`Next launch: ${l().rocket}, ${l().load ?? ''}, from ${l().place ?? ''}`} />}</Show>
       <Show when={pass()}>{(x) => <Kv k="Space station" v={x().p ? `${utcDay(x().p!.from) === utcDay(now()) ? '' : utcDay(x().p!.from) + ' '}${clock(x().p!.from, x().h.tz)}` : 'not in 3 days'} ink="calc" title={x().p ? `Visible from ${x().h.name} for ${span(x().p!.to - x().p!.from)}, up to ${num(x().p!.high)}° high, from the ${compass(x().p!.rise)} to the ${compass(x().p!.set)}, if the sky is clear` : `It does not cross ${x().h.name} in the dark while lit by the sun`} go={() => setPage('space')} />}</Show>
     </Tile>
   )
@@ -400,6 +399,26 @@ function Findings() {
   )
 }
 
+const PROFILE = ['gdpPerCapita', 'gdpGrowth', 'inflation', 'unemployment', 'poverty', 'gini', 'life', 'fertility', 'infantMortality', 'urban', 'electricity', 'internet', 'water', 'doctors', 'homicide', 'co2', 'renewable', 'forest']
+/** What a country is like, by figures that change once a year, and where it stands among all others. */
+function Profile(p: { iso: string }) {
+  const rows = createMemo(() => PROFILE.flatMap((key) => {
+    const f = factOf(key)!, own = stats()?.[p.iso]?.facts[key]
+    if (!own) return []
+    const all = Object.values(stats()!).flatMap((s) => (s.facts[key] ? [s.facts[key].v] : []))
+    return [{ f, own, rank: 1 + all.filter((v) => v > own.v).length, of: all.length }]
+  }))
+  return (
+    <Show when={rows().length}>
+      <Tile name={`${countryName(p.iso)} in figures`} page="society" side="World Bank, with rank from the highest" full>
+        <div class="profile"><For each={rows()}>{(r) => (
+          <div class="kv" title={`${r.f.about}, ${r.own.y}. ${nth(r.rank)} highest of ${r.of} countries`}><span class="dim">{r.f.name}</span><small class="dim">{nth(r.rank)}</small><span>{r.f.show(r.own.v)}</span></div>
+        )}</For></div>
+      </Tile>
+    </Show>
+  )
+}
+
 function People() {
   const rate = createMemo(() => {
     const all = stats()
@@ -416,7 +435,7 @@ function People() {
   const day = () => now() % 86400
   const total = () => (theatre() ? population(theatre()!, now()) : worldPopulation(now()))
   return (
-    <Tile name="People" page="society" side="estimated" go={() => (theatre() ? undefined : setPage('society'))}>
+    <Tile name="People" page="society" side="estimated">
       <div class="big calc" style={{ 'font-size': total()! > 1e9 ? '16px' : undefined }}>{num(total())}</div>
       <Show when={rate()?.born}>
         <Kv k="Born today" title="Since 00:00 UTC, at each country's latest birth rate" v={num(rate()!.born * day())} ink="calc" />

@@ -1,20 +1,22 @@
-import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js'
-import type { Ev, Fleet, Kind, Land, Level, Theatre } from '../lib/types'
-import { ago, aqi, clock, coords, isoDay, measure, num, plural, sky, span, stamp, utc, utcDay } from '../lib/fmt'
-import { levelAt } from '../lib/spell'
-import { distance, EARTH_KM } from '../lib/sphere'
-import { KIND_ORDER } from '../lib/glyph'
+import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js'
+import type { Advice, Airports, Buoys, Ev, Fleet, Gauge, Land, Launch, Metar, Peak, Sigmet, Theatre } from '../lib/types'
+import { coords, isoDay, num, plural, stamp, utcDay } from '../lib/fmt'
+import { pictureDate } from '../lib/overlays'
+import { shading, table } from '../lib/shading'
+import { distance, EARTH_KM, vec } from '../lib/sphere'
 import { CityMap } from '../city/CityMap'
 import { calm } from '../lib/theme'
 import { homeCity } from '../lib/home'
-import { FIELDS, Globe, type Target } from '../globe/globe'
+import { Globe, type Target } from '../globe/globe'
 import { Hud } from '../globe/hud'
 import {
-  beat, activeAll, alerts, binary, boot, chooseCity, chooseEvent, chooseTheatre, city, cityMap, cityNow, countryName, data, dataAt, drawn, event, events, hours, inScope, kindInfo, kindOn,
-  kinds, land, layerList, layers, live, minLevel, now, playhead, relation, rev, selected, setCityMap, setHours, setKinds, setLayer, setMinLevel, setPlayhead, theatre, theatreInfo, time, toggleKind, WINDOWS, type Layers,
+  beat, alerts, binary, boot, chooseCity, chooseEvent, chooseTheatre, city, cityMap, data, drawn, event, events, hours, inScope,
+  kinds, land, layerList, layers, live, minLevel, now, page, playhead, relation, rev, selected, setCityMap, setLayer, setPage, setPlayhead, stats, theatre, theatreInfo, time,
 } from '../state'
-import { Choice, Glyph, Key, kindName } from './bits'
-import { NumberLine } from './safe'
+import { setPort } from '../lib/chosen'
+import { Choice, Key } from './bits'
+import { FilterSheet, Legends, LayerSheet } from './Layers'
+import { Pinned, Tip } from './Tip'
 
 let globe: Globe | null = null
 /** Look at a place from the globe's current view, without changing the selection. */
@@ -25,11 +27,17 @@ const reach = (e: Ev) => (e.r && e.r > 100 ? Math.max(0.35, Math.min(1.8, (e.r /
 export function Scope() {
   let canvas!: HTMLCanvasElement, glass!: HTMLCanvasElement, box!: HTMLDivElement
   const [tip, setTip] = createSignal<{ t: Target; x: number; y: number } | null>(null)
-  const [view, setView] = createSignal({ lat: 0, lon: 0, alt: 3, pictures: 'coming' as Globe['pictures'] })
+  const [view, setView] = createSignal({ lat: 0, lon: 0, alt: 3, pictures: 'coming' as Globe['pictures'], overlaid: 'coming' as Globe['pictures'] })
+  const [pinned, setPinned] = createSignal<Target | null>(null)
   const [sheet, setSheet] = createSignal<'' | 'layers' | 'filter'>('')
   const [patrol, setPatrol] = createSignal(false)
   const [plane, setPlane] = createSignal(-1)
   const [up, setUp] = createSignal(false)
+
+  // Values that change once a day, not once a second as the clock does.
+  const day = createMemo(() => (playhead() === null ? '' : isoDay(Math.min(playhead()!, beat() - 86400))))
+  const picture = createMemo(() => { const p = boot()?.layers[layers.overlay]; return pictureDate(p, live() ? beat() : Math.min(beat(), playhead()! + (p?.lag ?? 0) * 3600)) })
+  const shade = createMemo(() => (layers.shade ? shading(layers.shade, stats(), layers.shade === 'advice' ? data<Record<string, Advice>>('advice')() : undefined) : null))
 
   onMount(() => {
     const g = (globe = new Globe(canvas, glass, untrack(layerList)))
@@ -40,6 +48,9 @@ export function Scope() {
     g.onView = () => setPatrol(false)
     g.onReady = () => setUp(true)
     g.onPick = (t) => {
+      const same = pinned() && t && JSON.stringify(pinned()) === JSON.stringify(t)
+      setPinned(t && !same && ['buoy', 'gauge', 'peak', 'pad', 'sigmet', 'sat'].includes(t.type) ? t : null)
+      g.chooseSat(t?.type === 'sat' && !same ? t.i : -1)
       if (!t) return void chooseEvent(null)
       if (t.type === 'event') chooseEvent(t.ev.id)
       else if (t.type === 'city') chooseCity(t.city)
@@ -47,13 +58,16 @@ export function Scope() {
         const i = plane() === t.i ? -1 : t.i
         setPlane(i)
         g.choosePlane(i)
+      } else if (t.type === 'port') {
+        setPort(g.metar!.id[t.i])
+        setPage('flying')
       } else if (t.type === 'country') {
         const iso = boot()?.ids[t.id]
         if (iso) chooseTheatre(theatre() === iso ? null : iso)
         else chooseEvent(null)
       }
     }
-    const pulse = setInterval(() => setView({ ...g.view, pictures: g.pictures }), 250)
+    const pulse = setInterval(() => setView({ ...g.view, pictures: g.pictures, overlaid: g.overlaid }), 250)
     onCleanup(() => {
       clearInterval(pulse)
       o.disconnect()
@@ -64,13 +78,29 @@ export function Scope() {
     createEffect(() => {
       const b = boot()
       if (!b) return
-      Hud.theatres = b.theatres
+      const own = new Map(b.theatres.map((t) => [t.iso3, t]))
+      Hud.lands = b.spots.map(([iso, lat, lon, rank]) => {
+        const t = own.get(iso)
+        return { iso, name: t?.short ?? b.countries[iso], at: vec(t?.lat ?? lat, t?.lon ?? lon), rank: t ? 0 : Math.max(1, rank) }
+      }).sort((x, y) => x.rank - y.rank)
       g.cities = b.theatres.flatMap((t) => t.cities)
+      g.poke()
     })
     createEffect(() => {
-      const day = playhead() === null ? '' : isoDay(Math.min(playhead()!, now() - 86400))
-      g.apply(layerList(), day)
+      const o = layers.overlay
+      g.apply(layerList(), day(), o && boot() ? { source: `${o}/${picture()}`, max: boot()!.layers[o]?.max ?? 5 } : null)
     })
+    createEffect(() => { const s = shade(), b = boot(); if (b) g.setShade(s && table(s, b.ids)) })
+    createEffect(() => { const l = layers.volcanoes && data<Peak[]>('volcanoes')(); if (l) g.setPeaks(l) })
+    createEffect(() => {
+      if (!layers.sea) return
+      const b = data<Buoys>('buoys')(), t = data<Gauge[]>('gauges')()
+      setPinned((p) => (p?.type === 'buoy' ? null : p)) // rows move when new reports come in
+      g.setSea(b, t)
+    })
+    createEffect(() => { const m = layers.airports && data<Metar>('metar')(), a = data<Airports>('airports')(); if (m) g.setPorts(m, a ?? {}) })
+    createEffect(() => { const l = layers.sigmets && data<Sigmet[]>('sigmet')(); if (l) g.setSigmets(l.filter((s) => s.to > untrack(now))) })
+    createEffect(() => { const l = layers.sats && data<Launch[]>('launches')(); if (l) g.setPads(l) })
     // Live, only the longest window matters. Replay needs the whole record.
     const floor = () => (live() ? beat() - 7.2 * 86400 : 0)
     const recent = (e: Ev) => e.open || Math.max(e.t0, e.t1) >= floor()
@@ -155,6 +185,9 @@ export function Scope() {
     g.view.lon = home ? home.lon : -new Date().getTimezoneOffset() / 4
   })
 
+  // What was pinned belongs to the page's layers, which may be gone on the next one.
+  createEffect(on(page, () => { setTip(null); setPinned(null); globe?.chooseSat(-1) }, { defer: true }))
+
   /** Patrol visits the most serious events in turn, for a screen on the wall. */
   createEffect(() => {
     if (!patrol()) return
@@ -168,7 +201,6 @@ export function Scope() {
     onCleanup(() => clearInterval(t))
   })
 
-  const field = createMemo(() => (layers.field === 'none' ? null : FIELDS[layers.field]))
   return (
     <div class="scope" ref={box}>
       <canvas ref={canvas} classList={{ rising: !up() }} aria-hidden="true" />
@@ -201,13 +233,8 @@ export function Scope() {
         </Show>
       </div>
 
-      <Show when={field() && live()}>
-        <div class="readout" style={{ left: sheet() ? '290px' : '12px', bottom: '10px', width: '230px' }}>
-          <div>{field()!.name}, <b>{field()!.unit}</b>, GFS model</div>
-          <div class="ramp" style={{ background: `linear-gradient(90deg, ${field()!.stops.map((s) => s[1]).join(', ')})` }} />
-          <div style={{ display: 'flex', 'justify-content': 'space-between' }}><For each={field()!.stops.filter((_, i, l) => l.length < 6 || i % 2 === 0)}>{(s) => <b>{s[0]}</b>}</For></div>
-        </div>
-      </Show>
+      <div class="under" classList={{ aside: !!sheet() }}><Legends date={picture()} state={view().overlaid} shade={shade()} alt={view().alt} /></div>
+      <Show when={pinned()}>{(t) => <Pinned t={t()} globe={globe} onClose={() => { setPinned(null); globe?.chooseSat(-1) }} />}</Show>
 
       <div class="keys" style={{ position: 'absolute', right: '10px', bottom: '10px' }}>
         <Key on={patrol()} onPress={() => setPatrol(!patrol())} title="Visit the most serious events one after another">Patrol</Key>
@@ -229,127 +256,10 @@ export function Scope() {
       <Show when={tip()}>
         {(t) => (
           <div class="sheet tip" role="status" style={{ left: `${Math.min(t().x + 16, box.clientWidth - 312)}px`, top: `${t().y > box.clientHeight - 130 ? t().y - 96 : t().y + 14}px` }}>
-            <Tip t={t().t} />
+            <Tip t={t().t} globe={globe} />
           </div>
         )}
       </Show>
-    </div>
-  )
-}
-
-function Tip(p: { t: Target }) {
-  const t = () => p.t
-  return (
-    <Switch>
-      <Match when={t().type === 'event' && (t() as Extract<Target, { type: 'event' }>).ev}>
-        {(e) => (
-          <>
-            <div style={{ display: 'flex', gap: '7px', 'align-items': 'center' }}><span class={`l${levelAt(e(), time())}`}><Glyph kind={e().kind} size={15} /></span><b>{e().title}</b></div>
-            <div class="dim">{[measure(e()), e().open && e().kind !== 'quake' ? `for ${span(now() - e().t0)}` : `${ago(e().t0, now())} ago`.replace('now ago', 'just now'), e().n ? `${e().n} reports` : ''].filter(Boolean).join(', ')}</div>
-            <Show when={e().why}><div>{e().why}</div></Show>
-          </>
-        )}
-      </Match>
-      <Match when={t().type === 'city' && (t() as Extract<Target, { type: 'city' }>).city}>
-        {(c) => {
-          const n = () => cityNow(c().id)
-          return (
-            <>
-              <b>{c().name}</b> <span class="dim">{clock(now(), c().tz)} local</span>
-              <div class="dim">{[n()?.temp != null && `${num(n()!.temp)}°C, ${sky(n()!.code).toLowerCase()}`, n()?.aqi != null && `AQI ${aqi(n()!.aqi)}`, `${num(c().pop / 1e6, 1)}M people`].filter(Boolean).join(', ')}</div>
-              <div>Click to open the city display</div>
-            </>
-          )
-        }}
-      </Match>
-      <Match when={t().type === 'country' && (t() as Extract<Target, { type: 'country' }>).id}>
-        {(id) => {
-          const iso = () => boot()?.ids[id()]
-          const n = createMemo(() => activeAll().filter((e) => e.iso3 === iso() && e.level >= 1).length)
-          return (
-            <>
-              <b>{countryName(iso())}</b>
-              <div class="dim">{plural(n(), 'active alert')}</div>
-              <Show when={iso()}><div><NumberLine iso={iso()!} /></div><div>{theatre() === iso() ? 'Click to leave' : 'Click to open'}</div></Show>
-            </>
-          )
-        }}
-      </Match>
-      <Match when={t().type === 'sat'}>
-        {(() => {
-          const i = () => (t() as Extract<Target, { type: 'sat' }>).i
-          const at = () => globe?.sats.below(i(), time())
-          return <><b>{globe?.sats.list[i()]?.name}</b><Show when={at()}>{(a) => <div class="dim">{num(a()[2])} km up, over {coords(a()[0], a()[1])}</div>}</Show></>
-        })()}
-      </Match>
-      <Match when={t().type === 'plane'}>
-        {(() => {
-          const i = () => (t() as Extract<Target, { type: 'plane' }>).i
-          const f = () => globe?.fleet
-          return <><b class="mono">{f()?.call[i()] || 'No callsign'}</b><div class="dim">{num((f()?.alt[i()] ?? 0) * 3.281)} ft, {num((f()?.spd[i()] ?? 0) * 1.944)} kt, registered in {f()?.from[i()]}</div></>
-        })()}
-      </Match>
-    </Switch>
-  )
-}
-
-function Toggle(p: { k: keyof Layers; name: string; info?: string }) {
-  return (
-    <button class="check" aria-pressed={layers[p.k] as boolean} onClick={() => setLayer(p.k, !layers[p.k] as never)}>
-      <i /><span style={{ flex: 1 }}>{p.name}</span><span class="mono" style={{ 'font-size': '10.5px', color: 'var(--faint)' }}>{p.info}</span>
-    </button>
-  )
-}
-
-function LayerSheet() {
-  const at = (name: string) => (dataAt(name) ? utc(dataAt(name)) : '')
-  const fleet = data<Fleet>('flights')
-  return (
-    <div class="sheet">
-      <h3>Sky and surface</h3>
-      <Toggle k="clouds" name="Clouds, infrared" info={at('clouds')} />
-      <Toggle k="wind" name="Wind at 10 m" info={at('gfs')} />
-      <Toggle k="isobars" name="Pressure lines" info={at('gfs')} />
-      <Toggle k="aurora" name="Aurora forecast" info={at('aurora')} />
-      <Toggle k="night" name="City lights" />
-      <h3>Traffic and detections</h3>
-      <Toggle k="fires" name="Fire detections, 24 h" info={at('fires')} />
-      <Toggle k="flights" name="Aircraft" info={fleet() ? `${num(fleet()!.lat.length)} at ${utc(fleet()!.t)}` : ''} />
-      <Toggle k="sats" name="Satellites" />
-      <Toggle k="links" name="Linked events" />
-      <h3>Reference</h3>
-      <Toggle k="borders" name="Coasts and borders" />
-      <Toggle k="graticule" name="Latitude and longitude" />
-      <Toggle k="labels" name="Labels" />
-      <h3>Forecast field</h3>
-      <Choice label="Forecast field" value={layers.field} onPick={(v) => setLayer('field', v)} options={[['none', 'None'], ['temp', 'Temp'], ['rain', 'Rain'], ['wind', 'Wind'], ['press', 'Pressure']] as const} />
-      <Show when={layers.flights}><p class="note" style={{ 'font-size': '11px', 'margin-top': '8px' }}>Aircraft are moved forward from their last report, so positions are estimates.</p></Show>
-    </div>
-  )
-}
-
-function FilterSheet() {
-  const all = KIND_ORDER
-  const n = createMemo(() => {
-    const m = new Map<Kind, number>()
-    for (const e of activeAll()) if (inScope(e)) m.set(e.kind, (m.get(e.kind) ?? 0) + 1)
-    return m
-  })
-  return (
-    <div class="sheet">
-      <h3>Kinds of event</h3>
-      <div style={{ columns: 2, 'column-gap': '8px' }}>
-        <For each={all}>{(k) => (
-          <button class="check" aria-pressed={kindOn(k)} onClick={() => toggleKind(k, all)} title={kindInfo(k)?.about}>
-            <Glyph kind={k} size={14} /><span class="cut" style={{ flex: 1 }}>{kindName(k).split(' ')[0]}</span><span class="mono" style={{ 'font-size': '10.5px' }}>{n().get(k) ?? 0}</span>
-          </button>
-        )}</For>
-      </div>
-      <div class="keys" style={{ 'margin-top': '6px' }}><Key onPress={() => setKinds(null)}>All</Key><Key onPress={() => setKinds(new Set<Kind>(['quake', 'tsunami', 'volcano', 'storm', 'flood', 'weather', 'fire', 'drought']))}>Natural hazards</Key></div>
-      <h3>At least this serious</h3>
-      <Choice<Level> label="Minimum level" value={minLevel()} onPick={setMinLevel} options={[[0, 'All'], [1, 'Advisory'], [2, 'Caution'], [3, 'Warning']]} />
-      <h3>Keep on the globe for</h3>
-      <Choice<number> label="Time window" value={hours()} onPick={setHours} options={WINDOWS.map((h) => [h, h < 72 ? `${h} h` : `${h / 24} d`] as const)} />
     </div>
   )
 }

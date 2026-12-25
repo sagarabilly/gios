@@ -94,7 +94,6 @@ function Measured() {
   const buoys = data<Buoys>('buoys')
   const here = createMemo(() => (metar() && ports() && theatre() ? inCountry(metar()!, ports()!, theatre()!) : null))
   const top = (all: number[] | undefined, v: (number | null)[] | undefined, s: 1 | -1) => (here() ? [...here()!].filter((i) => v?.[i] != null).sort((a, b) => (v![b]! - v![a]!) * s) : (all ?? [])).slice(0, 6)
-  const minus = (x: string) => x.replace('-', '−')
   const waves = createMemo(() => { const b = buoys(); return b ? b.wave.map((v, i) => [v, i] as const).filter((x): x is readonly [number, number] => x[0] !== null).sort((x, y) => y[0] - x[0]).slice(0, 6).map((x) => x[1]) : [] })
   const Col = (p: { name: string; rows: number[]; v: (i: number) => string }) => (
     <section>
@@ -106,8 +105,8 @@ function Measured() {
     <section>
       <h3>Measured now, at {metar() ? num(here()?.length ?? metar()!.id.length) : '…'} airports{theatre() ? '' : ` and ${buoys() ? num(buoys()!.id.length) : '…'} buoys`}</h3>
       <div class="three" style={{ 'margin-top': '5px' }}>
-        <Col name="Hottest" rows={top(metar()?.hot, metar()?.temp, 1)} v={(i) => `${minus(num(metar()!.temp[i]))}°C`} />
-        <Col name="Coldest" rows={top(metar()?.cold, metar()?.temp, -1)} v={(i) => `${minus(num(metar()!.temp[i]))}°C`} />
+        <Col name="Hottest" rows={top(metar()?.hot, metar()?.temp, 1)} v={(i) => `${num(metar()!.temp[i])}°C`} />
+        <Col name="Coldest" rows={top(metar()?.cold, metar()?.temp, -1)} v={(i) => `${num(metar()!.temp[i])}°C`} />
         <Col name="Windiest" rows={top(metar()?.windy, metar()?.spd, 1)} v={(i) => `${num(metar()!.spd[i])} kt`} />
         <Show when={!theatre()} fallback={<Col name="Lowest pressure" rows={top(metar()?.low, metar()?.qnh, -1)} v={(i) => `${num(metar()!.qnh[i])} hPa`} />}>
           <Col name="Lowest pressure" rows={top(metar()?.low, metar()?.qnh, -1)} v={(i) => `${num(metar()!.qnh[i])} hPa`} />

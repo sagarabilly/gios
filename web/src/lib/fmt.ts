@@ -43,10 +43,12 @@ export function describeAge(e: Pick<Ev, 't0' | 't1' | 'open' | 'kind'>, t: numbe
 }
 export const ago = (t: number, now: number) => (now - t < 45 ? 'now' : span(now - t))
 
+/** A real minus sign, and none before a zero. */
+const sign = (s: string) => (s[0] !== '-' ? s : /[1-9]/.test(s) ? '−' + s.slice(1) : s.slice(1))
 /** 1,234.5: by hand, because the browser's own formatter takes a tenth of a second to load. */
 export function num(v: number | null | undefined, digits = 0): string {
   if (v == null || !Number.isFinite(v)) return '–'
-  const [whole, part] = v.toFixed(digits).split('.')
+  const [whole, part] = sign(v.toFixed(digits)).split('.')
   return whole.replace(/\B(?=(\d{3})+$)/g, ',') + (part ? '.' + part : '')
 }
 /** 1.42B, 284M, 12.3K: three significant figures. */
@@ -56,10 +58,10 @@ export function short(v: number | null | undefined): string {
   for (const [size, unit] of [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']] as const) {
     if (a >= size * 0.9995) {
       const x = v / size
-      return x.toFixed(Math.abs(x) >= 99.95 ? 0 : Math.abs(x) >= 9.995 ? 1 : 2) + unit
+      return sign(x.toFixed(Math.abs(x) >= 99.95 ? 0 : Math.abs(x) >= 9.995 ? 1 : 2)) + unit
     }
   }
-  return a >= 100 || Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1)
+  return sign(a >= 100 || Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1))
 }
 export const signed = (v: number, digits = 0) => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v).toFixed(digits)
 export const plural = (n: number, one: string, many = one + 's') => `${num(n)} ${n === 1 ? one : many}`
@@ -145,3 +147,6 @@ export function aqiBand(v: number | null | undefined): { name: string; level: 0 
 }
 /** Air quality is modelled, so it is magenta, unless it is bad enough to need a status colour. */
 export const airInk = (v: number | null | undefined) => { const l = aqiBand(v).level; return l >= 2 ? `l${l}` : 'calc' }
+
+/** When a volcano last erupted, by its year. */
+export const eruption = (y: number | null) => (y === null ? 'no dated eruption' : y < 0 ? `last erupted about ${num(-y)} BC` : `last erupted ${y}`)

@@ -1,6 +1,8 @@
 /** The moon's phase and when a satellite can be seen, worked out on this computer. */
 import { ecfToLookAngles, eciToEcf, geodeticToEcf, gstime, propagate, type SatRec } from 'satellite.js'
+import { span, utcDay } from './fmt'
 import { dot, RAD, subsolar, sunAltitude, vec } from './sphere'
+import type { Launch } from './types'
 
 const turn = (x: number) => ((x % 360) + 360) % 360
 
@@ -76,3 +78,8 @@ function sunlit(p: [number, number, number], t: number): boolean {
   const along = dot(p, sun)
   return along > 0 || dot(p, p) - along * along > 6371 ** 2
 }
+
+/** Whether a launch has a time of day yet, and not just a month. */
+export const timed = (l: Launch) => ['', 'SEC', 'MIN', 'HR'].includes(l.prec ?? '')
+/** The time left as "T−5 h", or the day while no more is known. */
+export const countdown = (l: Launch, t: number) => (timed(l) ? `T${l.t > t ? '−' : '+'}${span(Math.abs(l.t - t))}` : utcDay(l.t))

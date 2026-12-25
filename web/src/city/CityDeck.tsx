@@ -1,11 +1,15 @@
 import { createMemo, createResource, For, Show } from 'solid-js'
-import type { City, CityNow, Series } from '../lib/types'
-import { airInk, aqi, aqiBand, clock, compass, num, signed, sky } from '../lib/fmt'
+import type { Airports, City, CityNow, Gauge, Metar, Series } from '../lib/types'
+import { airportName, nearestReport, weatherWords } from '../lib/flying'
+import { ago, airInk, aqi, aqiBand, clock, compass, num, signed, sky } from '../lib/fmt'
 import { distance, sunAltitude } from '../lib/sphere'
 import { AMBER, MAGENTA } from '../lib/theme'
-import { activeAll, beat, chooseCity, chooseEvent, cityNow, countryName, get, near, now, serious } from '../state'
+import { activeAll, beat, chooseCity, chooseEvent, cityNow, countryName, data, get, near, now, serious, setPage } from '../state'
+import { setPort } from '../lib/chosen'
+import { Tide } from '../pages/Closer'
 import { Glyph, Key } from '../ui/bits'
 import { TimeChart, type Pt } from '../ui/chart'
+import { NumberLine } from '../ui/safe'
 
 export interface Forecast {
   hourly: Record<'time' | 'temperature_2m' | 'precipitation' | 'precipitation_probability' | 'weather_code' | 'wind_speed_10m' | 'wind_gusts_10m' | 'wind_direction_10m' | 'pressure_msl', number[]>
@@ -22,6 +26,10 @@ export function CityDeck(p: { c: City }) {
   const today = () => { const d = f.latest?.daily; return d ? Math.max(0, d.time.findLastIndex((t) => t <= now())) : -1 }
   const around = createMemo(() => activeAll().filter((e) => e.kind !== 'news' && near(e, p.c)).sort(serious).slice(0, 14))
   const alt = () => sunAltitude(p.c.lat, p.c.lon, beat())
+  const metar = data<Metar>('metar'), ports = data<Airports>('airports'), gauges = data<Gauge[]>('gauges')
+  const real = createMemo(() => nearestReport(metar(), p.c.lat, p.c.lon, 60))
+  /** The sea level at the city itself, if it lies by the sea. */
+  const tide = createMemo(() => (gauges() ?? []).filter((g) => beat() - g.last < 2 * 86400).map((g) => ({ g, km: distance(p.c.lat, p.c.lon, g.lat, g.lon) })).filter((x) => x.km < 100).sort((a, b) => a.km - b.km)[0], undefined, { equals: (a, b) => a?.g.id === b?.g.id })
   return (
     <div class="scroll" style={{ 'border-top': '1px solid var(--edge)' }}>
       <div class="pad">
@@ -36,6 +44,16 @@ export function CityDeck(p: { c: City }) {
           </div>
         </div>
       </div>
+      <Show when={real()}>{(r) => {
+        const m = () => metar()!, i = () => r().i
+        return (
+          <button class="measured" title={m().raw[i()]} onClick={() => { setPort(m().id[i()]); setPage('flying') }}>
+            <span><b>{num(m().temp[i()])}°</b> measured</span><span class="cut dim">{airportName(ports(), m().id[i()])}, {num(r().km)} km away</span>
+            <span class="cut dim">{[m().spd[i()] !== null && `${num(m().spd[i()])} kt${m().dir[i()] === null || !m().spd[i()] ? '' : ` from ${compass(m().dir[i()]!)}`}`, m().qnh[i()] !== null && `${num(m().qnh[i()])} hPa`, weatherWords(m().wx[i()]), `${ago(m().at[i()], now())} ago`].filter(Boolean).join(', ')}</span>
+          </button>
+        )
+      }}</Show>
+      <div class="pad" style={{ 'padding-block': '0 7px' }}><NumberLine iso={p.c.iso3} whole /></div>
       <dl class="facts">
         <div><dt>Local time</dt><dd>{clock(now(), p.c.tz)}</dd></div>
         <div><dt>Sun</dt><dd>{alt() > 0 ? 'Up' : alt() > -6 ? 'Twilight' : 'Down'} <small>{signed(alt())}°</small></dd></div>
@@ -69,6 +87,8 @@ export function CityDeck(p: { c: City }) {
           <TimeChart title="Air quality, two weeks" unit="AQI" height={88} from={now() - 14 * 86400} to={now()} min={0} tracks={[{ name: 'AQI', pts: s.latest![`aqi.${p.c.id}`], ink: MAGENTA }]} refs={[{ v: 150, label: 'unhealthy', ink: AMBER }]} />
         </Show>
       </div>
+
+      <Show when={tide()}>{(x) => <div class="pad" style={{ 'padding-top': 0 }}><h3>Sea level, measured</h3><Tide g={x().g} note={`${num(x().km)} km away. VLIZ and UNESCO/IOC, DOI 10.14284/482`} /></div>}</Show>
 
       <div class="sub"><h3>Within 400 km</h3><span>{around().length || 'nothing'} active</span></div>
       <ul style={{ 'padding-bottom': '12px' }}><For each={around()}>{(e) => (

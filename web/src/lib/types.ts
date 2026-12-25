@@ -55,6 +55,7 @@ export interface Picture { max: number; step: '' | 'day' | 'half'; lag: number }
 export interface Land extends Omit<Theatre, 'cities'> { polys: [number, number][][][] }
 export interface Boot {
   now: number; theatres: Theatre[]; countries: Record<string, string>; ids: Record<number, string>
+  spots: [iso3: string, lat: number, lon: number, rank: number][]
   kinds: KindInfo[]; outlets: string[]; layers: Record<string, Picture>
 }
 

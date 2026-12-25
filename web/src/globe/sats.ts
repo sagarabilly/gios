@@ -36,6 +36,8 @@ export class Sats {
     const e = eciToEcf(r.position, gstime(d))
     return [e.y / EARTH_KM, e.z / EARTH_KM, e.x / EARTH_KM]
   }
+  /** Seconds for one orbit. */
+  lap = (i: number) => (2 * Math.PI * 60) / this.list[i].rec.no
   /** Latitude, longitude and height in km. */
   below(i: number, t: number): [number, number, number] | null {
     const p = this.where(i, t)

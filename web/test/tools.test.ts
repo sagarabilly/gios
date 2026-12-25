@@ -1,15 +1,17 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { json2satrec } from 'satellite.js'
-import type { Airports, Entry, Metar, Numbers } from '../src/lib/types'
+import type { Airports, Entry, Metar, Numbers, Stats } from '../src/lib/types'
 import { numbersOf } from '../src/lib/facts'
 import { compression } from '../src/lib/fault'
 import { feet, flightLevel, inCountry, nearestReport, weatherWords } from '../src/lib/flying'
 import { moon, moonAngle, nextMoon, nextPass } from '../src/lib/heavens'
 import { merge } from '../src/lib/journal'
 import { pictureDate } from '../src/lib/overlays'
-import { sunAltitude } from '../src/lib/sphere'
+import { borders, byFact, table } from '../src/lib/shading'
+import { sunAltitude, within } from '../src/lib/sphere'
 import { timeTicks } from '../src/lib/ticks'
 
+vi.hoisted(() => ((globalThis as any).matchMedia = () => ({ matches: false, addEventListener() {} })))
 const at = (iso: string) => Date.parse(iso) / 1000
 
 describe('airport reports in words', () => {
@@ -118,5 +120,34 @@ describe('a time axis', () => {
   it('still counts in months and hours when there are few', () => {
     expect(timeTicks(at('2026-01-01T00:00Z'), at('2026-12-25T00:00Z'), 6).map((x) => x.label)).toEqual(['Feb', 'Apr', 'Jun', 'Aug', 'Oct', 'Dec'])
     expect(timeTicks(at('2026-12-25T01:00Z'), at('2026-12-25T07:00Z'), 6).map((x) => x.label)).toEqual(['01:00', '02:00', '03:00', '04:00', '05:00', '06:00', '07:00'].slice(0, 7))
+  })
+})
+
+describe('countries shaded by a figure', () => {
+  const fact = { key: 'k', name: 'K', show: String, about: '' }
+  const stats = (v: Record<string, number>) => Object.fromEntries(Object.entries(v).map(([iso, x], i) => [iso, { facts: { k: { v: x, y: 2020 + (i % 3) } } }])) as Record<string, Stats>
+  it('puts equally many into every class', () => {
+    expect(borders(Array.from({ length: 60 }, (_, i) => i))).toEqual([10, 20, 30, 40, 50])
+  })
+  it('uses fewer classes when many share a value, and never an empty first one', () => {
+    expect(borders([1, 50, 100, 100, 100, 100, 100, 100])).toEqual([50, 100])
+    expect(borders([7, 7, 7])).toEqual([])
+  })
+  it('gives gains and losses colours of their own', () => {
+    const s = byFact(fact, stats({ A: -9, B: -2, C: -0.1, D: 0.1, E: 2, F: 9 }))
+    expect(new Set(s.ink.values()).size).toBe(6)
+    expect([s.steps.map((x) => x.name), s.from, s.to]).toEqual([['', '-9', '-2', '0', '2', '9'], 2020, 2022])
+  })
+  it('keeps a country without a figure clear', () => {
+    const s = byFact(fact, stats({ A: 1, B: 2 }))
+    const t = table(s, { 3: 'A', 4: 'C', 5: 'B' })
+    expect([t[3 * 4 + 3], t[4 * 4 + 3], t[5 * 4 + 3]]).toEqual([255, 0, 255])
+  })
+})
+
+describe('a place inside an area', () => {
+  const box: [number, number][] = [[170, -10], [-170, -10], [-170, 10], [170, 10]]
+  it('works across the date line', () => {
+    expect([within(box, 0, 179), within(box, 0, -179), within(box, 0, 165), within(box, 0, 0), within(box, 12, 180)]).toEqual([true, true, false, false, false])
   })
 })

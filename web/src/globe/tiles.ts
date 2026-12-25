@@ -1,9 +1,8 @@
 import * as T from 'three'
 import { dot, vec, type V3 } from '../lib/sphere'
-import { TILE_FRAG, TILE_VERT } from './shaders'
+import { OVER_FRAG, TILE_FRAG, TILE_VERT } from './shaders'
 
 const FIRST = 3 // the coarsest level whose tiles divide evenly: 10 × 5 of 36°
-const KEEP = 90 // textures held in memory
 const AT_ONCE = 6
 
 interface Tile {
@@ -13,7 +12,11 @@ interface Tile {
   again?: number // when to ask once more, if it could not be fetched
 }
 
-/** NASA imagery as a quadtree of tiles, refined where the camera is looking. */
+/**
+ * NASA imagery as a quadtree of tiles, refined where the camera is looking.
+ * Base maps are opaque, so finer tiles simply cover coarser ones. An overlay is
+ * see-through and would show twice, so each place gets exactly one tile.
+ */
 export class Tiles {
   readonly group = new T.Group()
   private readonly tiles = new Map<string, Tile>()
@@ -24,7 +27,10 @@ export class Tiles {
   max = 8
   onChange = () => {}
 
-  constructor(private readonly shared: Record<string, T.IUniform>) {
+  /** How an overlay's picture is to be read; see OVER_FRAG. */
+  readonly mode: T.IUniform = { value: 0 }
+
+  constructor(private readonly shared: Record<string, T.IUniform>, private readonly over = false, private readonly keep = 90) {
     this.shape = new T.PlaneGeometry(1, 1, 18, 18)
     const uv = this.shape.getAttribute('uv') as T.BufferAttribute
     for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)) // 0 at the north edge
@@ -39,8 +45,8 @@ export class Tiles {
     const mesh = new T.Mesh(
       this.shape,
       new T.ShaderMaterial({
-        uniforms: { ...this.shared, uMap: { value: map }, uTile: { value: new T.Vector4(west, north, size, size) }, uFade: { value: 0 } },
-        vertexShader: TILE_VERT, fragmentShader: TILE_FRAG, transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide,
+        uniforms: { ...this.shared, uMode: this.mode, uMap: { value: map }, uTile: { value: new T.Vector4(west, north, size, size) }, uFade: { value: 0 } },
+        vertexShader: TILE_VERT, fragmentShader: this.over ? OVER_FRAG : TILE_FRAG, transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide,
       }),
     )
     mesh.frustumCulled = false
@@ -83,7 +89,7 @@ export class Tiles {
     this.tick++
     const dist = Math.hypot(...eye)
     let want = FIRST
-    while (want < this.max && 512 / (288 / 2 ** want) < perDegree * 0.72) want++
+    while (want < this.max && 512 / (288 / 2 ** want) < perDegree * (this.over ? 0.5 : 0.72)) want++
     const v = new T.Vector4()
     const seen = (z: number, row: number, col: number): number => {
       const size = 288 / 2 ** z
@@ -111,9 +117,10 @@ export class Tiles {
     for (let row = 0; row < 5; row++) for (let col = 0; col < 10; col++) visit(FIRST, row, col)
 
     let fading = false
+    if (this.over) this.single(want)
     for (const t of this.tiles.values()) {
       if (!t.mesh) continue
-      t.mesh.visible = t.used === this.tick
+      if (!this.over) t.mesh.visible = t.used === this.tick
       const u = (t.mesh.material as T.ShaderMaterial).uniforms.uFade
       u.value = Math.min(1, (ms - t.since) / 260)
       if (u.value < 1) fading = true
@@ -121,6 +128,22 @@ export class Tiles {
     this.trim()
     this.pump(ms)
     return fading
+  }
+
+  /** Shows the finest tiles that are complete side by side, and coarser ones elsewhere. */
+  private single(want: number) {
+    for (const t of this.tiles.values()) if (t.mesh) t.mesh.visible = false
+    const at = (z: number, row: number, col: number) => { const t = this.tiles.get(`${z}/${row}/${col}`); return t?.used === this.tick ? t : undefined }
+    const settle = (t: Tile, held: boolean) => {
+      const kids = t.z < want ? [0, 1, 2, 3].map((i) => at(t.z + 1, t.row * 2 + (i >> 1), t.col * 2 + (i & 1))).filter((k) => k !== undefined) : []
+      if (kids.length && kids.every((k) => k.state === 'ready' || k.state === 'empty') && kids.some((k) => k.mesh)) {
+        for (const k of kids) settle(k, held || !!t.mesh)
+      } else if (t.mesh) {
+        t.mesh.visible = true
+        if (held) t.since = Math.min(t.since, performance.now() - 1000) // it takes over from a coarser one without a blink
+      }
+    }
+    for (let row = 0; row < 5; row++) for (let col = 0; col < 10; col++) { const t = at(FIRST, row, col); if (t) settle(t, false) }
   }
 
   private touch(z: number, row: number, col: number, near: number): Tile {
@@ -136,9 +159,9 @@ export class Tiles {
   private trim() {
     for (const [k, t] of this.tiles) if (t.state === 'queued' && t.used < this.tick) this.tiles.delete(k)
     const held = [...this.tiles.values()].filter((t) => t.state === 'ready')
-    if (held.length <= KEEP) return
+    if (held.length <= this.keep) return
     held.sort((a, b) => a.used - b.used)
-    for (const t of held.slice(0, held.length - KEEP)) {
+    for (const t of held.slice(0, held.length - this.keep)) {
       if (t.used === this.tick) break
       this.drop(t)
       this.tiles.delete(t.key)
@@ -171,7 +194,7 @@ export class Tiles {
       tex.needsUpdate = true
       const size = 288 / 2 ** t.z
       const mesh = this.sheet(tex, -180 + t.col * size, 90 - t.row * size, size)
-      mesh.renderOrder = t.z / 10 // finer tiles over coarser ones, all below the symbols
+      mesh.renderOrder = (this.over ? 1 : 0) + t.z / 10 // finer tiles over coarser ones, all below the symbols
       t.tex = tex
       t.mesh = mesh
       t.since = performance.now()

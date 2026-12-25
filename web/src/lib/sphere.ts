@@ -55,3 +55,19 @@ export function sunAltitude(lat: number, lon: number, t: number): number {
   const [a, b] = subsolar(t)
   return 90 - distance(lat, lon, a, b) / EARTH_KM / RAD
 }
+
+/** Whether a place lies inside a ring of longitudes and latitudes, the date line allowed for. */
+export function within(ring: [number, number][], lat: number, lon: number): boolean {
+  // Longitudes measured from the place, each one next to the one before it.
+  const x: number[] = []
+  for (const [lo] of ring) x.push(x.length ? x.at(-1)! + wrap(lo - lon - x.at(-1)!) : wrap(lo - lon))
+  const inside = (at: number) => {
+    let odd = false
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[i][1], b = ring[j][1]
+      if (a > lat !== b > lat && at < ((x[j] - x[i]) * (lat - a)) / (b - a) + x[i]) odd = !odd
+    }
+    return odd
+  }
+  return inside(0) || inside(360) || inside(-360)
+}

@@ -42,6 +42,8 @@ void main() { vNdc = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }
 const surface = /* glsl */ `
 uniform sampler2D uNight, uCloud, uField, uAurora, uIds;
 uniform float uNightOn, uCloudOn, uFieldOn, uAuroraOn, uGridOn, uGrid, uPick, uHover, uPicked, uAlt;
+uniform sampler2D uShade; // one colour per country, looked up by its number
+uniform float uShadeOn;
 
 float same(vec4 t, float id) { return id < 0.5 ? 0.0 : 1.0 - min(1.0, abs(t.r * 255.0 - id)); }
 // Country fill with the raster's stair steps smoothed away.
@@ -50,6 +52,16 @@ float inside(vec2 uv, float id) {
   vec2 p = uv * size - 0.5, f = fract(p), b = (floor(p) + 0.5) / size, s = 1.0 / size;
   return mix(mix(same(textureLod(uIds, b, 0.0), id), same(textureLod(uIds, b + vec2(s.x, 0.0), 0.0), id), f.x),
              mix(same(textureLod(uIds, b + vec2(0.0, s.y), 0.0), id), same(textureLod(uIds, b + s, 0.0), id), f.x), f.y);
+}
+vec4 tint(vec2 at) {
+  vec4 c = texelFetch(uShade, ivec2(int(textureLod(uIds, at, 0.0).r * 255.0 + 0.5), 0), 0);
+  return vec4(c.rgb * c.a, c.a);
+}
+// The same smoothing for a map where every country has its own colour.
+vec4 shading(vec2 uv) {
+  vec2 size = vec2(4096.0, 2048.0);
+  vec2 p = uv * size - 0.5, f = fract(p), b = (floor(p) + 0.5) / size, s = 1.0 / size;
+  return mix(mix(tint(b), tint(b + vec2(s.x, 0.0)), f.x), mix(tint(b + vec2(0.0, s.y)), tint(b + s), f.x), f.y);
 }
 float gridline(float v, float gap, float px) {
   float w = fwidth(v) * px;
@@ -86,6 +98,10 @@ vec3 dress(vec3 ground, vec3 n, vec2 uv, vec2 dx, vec2 dy, vec3 view, float phot
   if (uAuroraOn > 0.0) {
     float a = texture2D(uAurora, vec2(fract(uv.x + 0.5), 1.0 - uv.y)).r * 2.55; // chance, 0 to 1
     c += vec3(0.10, 0.95, 0.50) * smoothstep(0.02, 0.55, a) * uAuroraOn * mix(0.75, 0.16, day);
+  }
+  if (uShadeOn > 0.0) {
+    vec4 s = shading(uv);
+    c = c * (1.0 - s.a * uShadeOn) + s.rgb * (0.70 + 0.30 * day) * uShadeOn;
   }
   float on = inside(uv, uPick);
   c = mix(c, c * 1.14 + vec3(0.018, 0.062, 0.078), on * uPicked * smoothstep(0.03, 0.22, uAlt));
@@ -185,6 +201,28 @@ void main() {
   float have = smoothstep(0.004, 0.022, g.r + g.g + g.b);
   vec3 c = dress(g * 0.98, n, uv, dx, dy, normalize(vPos - uEye), 1.0);
   gl_FragColor = vec4(c, uFade * have);
+}
+`
+
+/** Measurements laid over the map. Their colours are data, so neither night nor clouds touch them. */
+export const OVER_FRAG = /* glsl */ `
+precision highp float;
+${common}
+uniform sampler2D uMap;
+uniform float uFade;
+uniform int uMode; // 0 as it is, 1 light on black, 2 classes with a black and a grey that mean nothing seen
+varying vec2 vIn;
+varying vec3 vPos;
+void main() {
+  float f = facing(normalize(vPos));
+  if (f < 0.0) discard;
+  vec4 g = texture2D(uMap, vIn);
+  if (g.a < 0.02) discard;
+  vec3 c = g.rgb / g.a;
+  float a = g.a * 0.84, high = max(c.r, max(c.g, c.b)), low = min(c.r, min(c.g, c.b));
+  if (uMode == 1) { a *= smoothstep(0.10, 0.62, high); c = mix(vec3(1.0, 0.80, 0.50), vec3(1.0, 0.97, 0.90), high); }
+  if (uMode == 2) a *= high < 0.06 ? 0.0 : high - low < 0.06 ? 0.16 : c.b > 0.8 ? 0.22 : 1.0; // rivers and seas stay in the background
+  gl_FragColor = vec4(c, a * uFade * smoothstep(0.0, 0.06, f));
 }
 `
 
@@ -319,6 +357,46 @@ void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0;
   float a = smoothstep(1.0, 0.1, d) * vA;
   gl_FragColor = vec4(mix(vec3(0.95, 0.34, 0.16), vec3(1.0, 0.72, 0.42), vHot * (1.0 - d)) * a, a * 0.35);
+}
+`
+
+/** Places that are always there: airports, buoys, tide gauges, volcanoes, launch pads. */
+export const SPOT_VERT = /* glsl */ `
+${common}
+attribute vec2 aLL;    // longitude and latitude
+attribute vec4 aInk;
+attribute vec2 aForm;  // shape, size px
+uniform float uZoom, uAlpha;
+varying vec4 vInk;
+varying float vForm, vPx;
+void main() {
+  vec3 p = place(aLL);
+  float f = facing(p);
+  if (f <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vInk = vec4(aInk.rgb, aInk.a * uAlpha * smoothstep(0.0, 0.12, f));
+  vForm = aForm.x;
+  gl_PointSize = aForm.y * uRatio * uZoom + 2.0;
+  vPx = 2.0 / gl_PointSize;
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}
+`
+export const SPOT_FRAG = /* glsl */ `
+precision highp float;
+varying vec4 vInk;
+varying float vForm, vPx;
+void main() {
+  vec2 p = gl_PointCoord * 2.0 - 1.0;
+  int form = int(vForm + 0.5);
+  float d; // distance to the outline, below 0 inside
+  if (form == 1) d = max(p.y - 0.62, abs(p.x) * 0.866 - (p.y + 0.86) * 0.5);        // triangle
+  else if (form == 2) d = (abs(p.x) + abs(p.y) - 0.86) * 0.707;                      // diamond
+  else if (form == 3) d = max(p.y - 0.80 + abs(p.x) * 0.9, abs(p.x) - (p.y + 0.92) * 0.34); // arrow up
+  else d = length(p) - 0.80;                                                         // disc
+  float body = 1.0 - smoothstep(-vPx, vPx * 0.5, d);
+  float line = 1.0 - smoothstep(vPx * 1.1, vPx * 2.1, abs(d + vPx * 1.1));
+  float a = form == 1 || form == 2 ? max(line, body * 0.18) : body;
+  if (a * vInk.a < 0.01) discard;
+  gl_FragColor = vec4(vInk.rgb, a * vInk.a);
 }
 `
 

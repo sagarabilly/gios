@@ -188,6 +188,9 @@ th.sort:hover, th.sort[aria-sort] { color: var(--cyan); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); grid-auto-flow: dense; gap: 1px; background: var(--line); border-bottom: 1px solid var(--line); }
 .tile { background: linear-gradient(180deg, #0a1117, #070b10 60%); padding: 0 9px 6px; min-width: 0; min-height: 97px; position: relative; display: flex; flex-direction: column; }
 .tile.wide { grid-column: span 2; }
+.tile.full { grid-column: 1 / -1; }
+.profile { display: grid; grid-template-columns: repeat(auto-fill, minmax(166px, 1fr)); gap: 0 18px; }
+.profile small { font-size: 9px; }
 .tile > header { display: flex; align-items: center; gap: 6px; height: 20px; flex: none; color: var(--dim); font-size: 9.5px; white-space: nowrap; }
 .tile > header button { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; height: 100%; color: #b9cad6; font-size: 10.5px; }
 .tile > header button:hover { color: var(--cyan); }
@@ -231,11 +234,40 @@ button.kv:hover { color: var(--cyan); }
 .check[aria-pressed='true'] i { background: var(--cyan); border-color: var(--cyan); }
 .check[aria-pressed='true'] i::after { content: ''; width: 6px; height: 3px; border: solid #03222b; border-width: 0 0 2px 2px; transform: rotate(-45deg) translate(1px, -1px); }
 .tip { position: absolute; z-index: 6; pointer-events: none; padding: 5px 9px; max-width: 300px; line-height: 1.42; }
+.tip .go { color: var(--cyan); font-size: 10px; }
+.items { display: grid; }
+.item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 14px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.item:first-child { border-top: 0; }
+.item > .note { grid-column: 1; }
+.measured { display: grid; width: calc(100% - 20px); margin: 0 10px 7px; padding: 4px 8px; text-align: left; border: 1px solid var(--line); border-radius: 3px; background: var(--glass); font-size: 10.5px; line-height: 1.42; }
+.measured:hover { border-color: #3d5668; }
+.measured b { font-size: 13px; }
+.checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
+.field.wide { width: 100%; }
+.dock .sheet .note { font-size: 10px; margin-top: 3px; }
+.pinned { right: 10px; bottom: 38px; width: 284px; padding: 6px 9px 7px; line-height: 1.42; max-height: calc(100cqh - 110px); overflow-y: auto; }
+.pinned .note { margin-top: 5px; font-size: 9.5px; }
+.under { position: absolute; left: 11px; bottom: 9px; pointer-events: none; }
+.under.aside { left: 290px; bottom: 36px; }
+.legends { position: static; display: flex; flex-direction: column; gap: 6px; width: 260px; font-size: 10px; background: rgba(5, 9, 13, 0.6); border-radius: 3px; padding: 4px 7px; margin: 0 0 -4px -7px; }
+.legends:not(:has(*)) { display: none; }
+.corner { background: rgba(5, 9, 13, 0.42); border-radius: 3px; padding: 2px 6px; margin: -2px -6px 0 0; }
+.signs { display: flex; flex-wrap: wrap; gap: 0 9px; align-items: center; }
+.signs span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.signs i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.signs i.line { width: 12px; height: 2px; border-radius: 0; }
+.classes { display: flex; }
+.classes span { flex: 1; min-width: 0; font-size: 9.5px; color: var(--ink); white-space: nowrap; }
+.classes i { display: block; height: 6px; margin-bottom: 1px; }
+.ticks { position: relative; height: 13px; }
+.ticks b { position: absolute; transform: translateX(-50%); font-size: 9.5px; }
 .ramp { height: 6px; border-radius: 1px; }
 .swatches { display: flex; flex-wrap: wrap; gap: 0 10px; }
 .swatches span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .swatches i { width: 7px; height: 7px; border-radius: 50%; }
 
+.wet { left: 11px; bottom: 26px; width: 236px; pointer-events: auto; background: rgba(5, 9, 13, 0.6); border-radius: 3px; padding: 4px 7px; margin: 0 0 0 -7px; font-size: 10px; }
+.wet .classes { margin-top: 5px; }
 .citymap { position: absolute; inset: 0; z-index: 4; background: #080e13; animation: arrive 0.45s ease-out; }
 @keyframes arrive { from { opacity: 0; } }
 

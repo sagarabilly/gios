@@ -1,10 +1,11 @@
 import * as T from 'three'
 import { countryAt, HIGH, loadCountries, WIDE } from '../lib/countries'
-import type { City, Ev, Fleet, Kind, Relation } from '../lib/types'
-import { distance, dot, EARTH_KM, greatCircle, latlon, RAD, subsolar, travel, vec, wrap, type V3 } from '../lib/sphere'
+import type { Airports, Buoys, City, Ev, Fleet, Gauge, Kind, Launch, Metar, Peak, Relation, Sigmet } from '../lib/types'
+import { CATEGORY } from '../lib/flying'
+import { distance, dot, EARTH_KM, greatCircle, latlon, RAD, subsolar, travel, vec, within, wrap, type V3 } from '../lib/sphere'
 import { GLYPHS, KIND_ORDER } from '../lib/glyph'
 import { lasts, levelAt } from '../lib/spell'
-import { calm, CYAN, INK, LEVEL_INK, MAGENTA, rgb } from '../lib/theme'
+import { AMBER, calm, CYAN, DIM, INK, LEVEL_INK, MAGENTA, rgb } from '../lib/theme'
 import { Hud } from './hud'
 import { Sats } from './sats'
 import { Tiles } from './tiles'
@@ -17,19 +18,31 @@ export type Target =
   | { type: 'sat'; i: number }
   | { type: 'city'; city: City }
   | { type: 'country'; id: number }
+  | { type: 'port'; i: number }
+  | { type: 'buoy'; i: number }
+  | { type: 'gauge'; gauge: Gauge }
+  | { type: 'peak'; peak: Peak }
+  | { type: 'pad'; launch: Launch }
+  | { type: 'sigmet'; sigmet: Sigmet }
 
 export interface Show {
   base: 'tactical' | 'satellite' | 'relief'
   field: 'none' | 'temp' | 'rain' | 'wind' | 'press'
   clouds: boolean; night: boolean; borders: boolean; wind: boolean; isobars: boolean; aurora: boolean
   fires: boolean; flights: boolean; sats: boolean; links: boolean; labels: boolean; graticule: boolean
+  plates: boolean; volcanoes: boolean; airports: boolean; sigmets: boolean; sea: boolean; marks: boolean; overlay: string; shade: string
 }
+/** Places that are always there, such as airports. Each can be pointed at. */
+interface Spots { at: T.Points; units: V3[]; target: (i: number) => Target }
+type SpotSet = 'peaks' | 'gauges' | 'buoys' | 'ports' | 'pads'
+interface Spot { lat: number; lon: number; ink: string; a: number; form: 0 | 1 | 2 | 3; size: number }
 interface Flight { from: [number, number, number]; to: [number, number, number]; start: number; time: number; hop: number }
 interface Stroke { pts: V3[]; color: [number, number, number]; a: number; width: number; dash?: number }
 
 const FOV = 30
 const TAN = Math.tan((FOV / 2) * RAD)
 const NEAREST = 0.018
+const SHADE = 0.58 // how strongly countries are shaded; the legend mixes its colours alike
 const FARTHEST = 7
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
@@ -65,6 +78,7 @@ export class Globe {
   private readonly matrix = new T.Matrix4()
   private readonly hud: Hud
   private readonly tiles: Tiles
+  private readonly over: Tiles
   private readonly wind: Wind
   private readonly epoch = Math.floor(Date.now() / 3.6e6) // hours
   private readonly earth: T.ShaderMaterial
@@ -72,8 +86,14 @@ export class Globe {
   private readonly rings: T.Mesh
   private readonly planes: T.Mesh
   private readonly embers: T.Points
-  private readonly lines: Record<'coast' | 'border' | 'province' | 'isobar', T.LineSegments>
-  private readonly ribbons: Record<'links' | 'tracks' | 'focus' | 'outline', T.Mesh>
+  private readonly lines: Record<'coast' | 'border' | 'province' | 'isobar' | 'ridge' | 'trench', T.LineSegments>
+  private readonly ribbons: Record<'links' | 'tracks' | 'focus' | 'outline' | 'sigmets' | 'orbit', T.Mesh>
+  private readonly spots: Record<SpotSet, Spots>
+  metar: Metar | null = null
+  ports: Airports = {}
+  buoys: Buoys | null = null
+  launches: Launch[] = []
+  sigmets: Sigmet[] = []
   private units: V3[] = []
   private filter = { hours: 24, minLevel: 0, kinds: 0xffff }
   private inScope: (e: Ev) => boolean = () => true
@@ -102,7 +122,7 @@ export class Globe {
     const u = (value: unknown): T.IUniform => ({ value })
     this.shared = {
       uEye: u(new T.Vector3(0, 0, 4)), uSun: u(new T.Vector3(1, 0, 0)), uRes: u(new T.Vector2(1, 1)), uRatio: u(this.ratio), uAnim: u(0), uAlt: u(3),
-      uNight: u(blank), uCloud: u(blank), uField: u(blank), uAurora: u(blank), uIds: u(blank),
+      uNight: u(blank), uCloud: u(blank), uField: u(blank), uAurora: u(blank), uIds: u(blank), uShade: u(blank), uShadeOn: u(0),
       uNightOn: u(0), uCloudOn: u(0), uFieldOn: u(0), uAuroraOn: u(0), uGridOn: u(1), uGrid: u(15), uPick: u(0), uHover: u(0), uPicked: u(0),
       uLevels: u(LEVEL_INK.map((c) => new T.Vector3(...rgb(c)))),
     }
@@ -120,9 +140,12 @@ export class Globe {
     this.tiles = new Tiles(this.shared)
     this.tiles.onChange = () => this.poke()
     this.scene.add(this.tiles.group)
+    this.over = new Tiles(this.shared, true, 60)
+    this.over.onChange = () => this.poke()
+    this.scene.add(this.over.group)
 
     const line = (color: string, a: number, order: number) => add(new T.LineSegments(new T.BufferGeometry(), glass3(S.LINE_VERT, S.LINE_FRAG, { uColor: u(new T.Vector3(...rgb(color))), uAlpha: u(a), uFull: u(180) })), order)
-    this.lines = { province: line('#7f97a8', 0.18, 2), border: line('#9db4c2', 0.46, 2.1), coast: line('#8fb0c4', 0.62, 2.2), isobar: line('#d9b8e8', 0.34, 2.4) }
+    this.lines = { province: line('#7f97a8', 0.18, 2), border: line('#9db4c2', 0.46, 2.1), coast: line('#8fb0c4', 0.62, 2.2), isobar: line('#d9b8e8', 0.34, 2.4), ridge: line('#b09a86', 0.6, 2.3), trench: line('#d8c0a4', 0.95, 2.31) }
 
     this.embers = add(new T.Points(new T.BufferGeometry(), glass3(S.EMBER_VERT, S.EMBER_FRAG, { uZoom: u(1) }, { blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor })), 3)
     this.wind = new Wind(this.shared)
@@ -137,7 +160,12 @@ export class Globe {
       return add(new T.Mesh(g, mat), order)
     }
     const ribbon = (order: number) => add(new T.Mesh(new T.BufferGeometry(), glass3(S.RIBBON_VERT, S.RIBBON_FRAG)), order)
-    this.ribbons = { outline: ribbon(4), tracks: ribbon(5), links: ribbon(6.5), focus: ribbon(8) }
+    this.ribbons = { outline: ribbon(4), sigmets: ribbon(4.5), tracks: ribbon(5), orbit: ribbon(5.9), links: ribbon(6.5), focus: ribbon(8) }
+    const spots = (order: number, target: Spots['target']): Spots => ({ at: add(new T.Points(new T.BufferGeometry(), glass3(S.SPOT_VERT, S.SPOT_FRAG, { uZoom: u(1), uAlpha: u(1) })), order), units: [], target })
+    this.spots = {
+      peaks: spots(5.1, (i) => ({ type: 'peak', peak: this.peakList[i] })), gauges: spots(5.2, (i) => ({ type: 'gauge', gauge: this.gaugeList[i] })), buoys: spots(5.3, (i) => ({ type: 'buoy', i: this.buoyRows[i] })),
+      ports: spots(5.4, (i) => ({ type: 'port', i: this.portRows[i] })), pads: spots(6.1, (i) => ({ type: 'pad', launch: this.launches[i] })),
+    }
     this.planes = swarm(glass3(S.PLANE_VERT, S.PLANE_FRAG, { uSince: u(0), uScale: u(1), uDim: u(0.5) }), 5.5)
     this.sats = new Sats(glass3(S.SAT_VERT, S.SAT_FRAG, { uSince: u(0) }))
     add(this.sats.points, 6)
@@ -155,6 +183,7 @@ export class Globe {
     cancelAnimationFrame(this.raf)
     this.off.abort()
     this.tiles.use('', 0)
+    this.over.use('', 0)
     this.gl.dispose()
   }
 
@@ -207,8 +236,12 @@ export class Globe {
     this.poke()
   }
 
-  apply(s: Show, day = '') {
+  private day = ''
+  private picture: { source: string; max: number } | null = null
+  apply(s: Show, day = this.day, picture = this.picture) {
     this.show = { ...s }
+    this.day = day
+    this.picture = picture
     const u = this.shared
     u.uNightOn.value = s.night && s.base === 'tactical' ? 1 : 0
     ;(this.marks.material as T.ShaderMaterial).uniforms.uEmbers.value = s.fires && this.live ? 1 : 0
@@ -224,12 +257,39 @@ export class Globe {
     this.embers.visible = s.fires && this.live
     this.planes.visible = s.flights && this.live
     this.sats.points.visible = s.sats
+    this.marks.visible = this.rings.visible = this.ribbons.tracks.visible = s.marks
     this.ribbons.links.visible = s.links
+    this.ribbons.orbit.visible = s.sats
+    this.ribbons.sigmets.visible = s.sigmets && this.live
+    if (s.plates) this.fetchPlates()
+    this.lines.ridge.visible = this.lines.trench.visible = s.plates
+    this.spots.peaks.at.visible = s.volcanoes
+    this.spots.ports.at.visible = s.airports && this.live
+    this.spots.buoys.at.visible = this.spots.gauges.at.visible = s.sea && this.live
+    this.spots.pads.at.visible = s.sats && this.live
+    u.uShadeOn.value = s.shade && filled(u.uShade) ? SHADE : 0
+    this.over.mode.value = { lights: 1, flood: 2 }[s.overlay] ?? 0
+    this.over.use(s.overlay && picture ? picture.source : '', picture?.max ?? 0)
     if (s.base === 'satellite') this.tiles.use(`truecolor/${day || new Date(this.time * 1000 - 864e5).toISOString().slice(0, 10)}`, 8)
     else if (s.base === 'relief') this.tiles.use('relief/default', 7)
     else this.tiles.use('', 0)
     if (s.field !== this.painted) this.paint()
     this.poke()
+  }
+
+  private platesAsked = false
+  private fetchPlates() {
+    if (this.platesAsked) return
+    this.platesAsked = true
+    void fetch('/geo/plates.bin').then(async (r) => {
+      const b = await r.arrayBuffer()
+      const [trench, ridge] = new Uint32Array(b, 0, 2)
+      const all = new Int16Array(b, 8)
+      const set = (o: T.LineSegments, from: number, n: number) => o.geometry.setAttribute('aLL', new T.BufferAttribute(all.slice(from * 4, (from + n) * 4), 2, true)).setAttribute('position', new T.BufferAttribute(new Float32Array(n * 6), 3))
+      set(this.lines.trench, 0, trench)
+      set(this.lines.ridge, trench, ridge)
+      this.poke()
+    }, () => (this.platesAsked = false))
   }
 
   // ---------------------------------------------------------- live layers
@@ -297,6 +357,85 @@ export class Globe {
     t.wrapS = T.RepeatWrapping
     t.needsUpdate = true
     this.swap(this.shared.uField, t)
+  }
+  /** One colour per country number, or nothing to clear the shading away. */
+  setShade(table: Uint8Array<ArrayBuffer> | null) {
+    const t = table ? new T.DataTexture(table, 256, 1) : this.blank
+    t.needsUpdate = true
+    this.swap(this.shared.uShade, t)
+    this.shared.uShadeOn.value = table && this.show.shade ? SHADE : 0
+    this.poke()
+  }
+
+  private fill(set: SpotSet, rows: Spot[]) {
+    const n = rows.length
+    const ll = new Float32Array(n * 2), ink = new Uint8Array(n * 4), form = new Float32Array(n * 2)
+    rows.forEach((r, i) => {
+      ll.set([r.lon, r.lat], i * 2)
+      ink.set([...rgb(r.ink).map((v) => Math.round(v * 255)), Math.round(r.a * 255)], i * 4)
+      form.set([r.form, r.size], i * 2)
+    })
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3))
+    g.setAttribute('aLL', new T.BufferAttribute(ll, 2))
+    g.setAttribute('aInk', new T.BufferAttribute(ink, 4, true))
+    g.setAttribute('aForm', new T.BufferAttribute(form, 2))
+    const s = this.spots[set]
+    s.at.geometry.dispose()
+    s.at.geometry = g
+    s.units = rows.map((r) => vec(r.lat, r.lon))
+    this.poke()
+  }
+  private peakList: Peak[] = []
+  private gaugeList: Gauge[] = []
+  private buoyRows: number[] = []
+  private portRows: number[] = []
+  setPeaks(l: Peak[]) {
+    this.peakList = l
+    this.fill('peaks', l.map((v) => ({ lat: v.lat, lon: v.lon, ink: '#c8b6a2', a: (v.last ?? -1e5) > 1800 ? 0.95 : 0.5, form: 1, size: (v.last ?? -1e5) > 1800 ? 8.5 : 6.5 })))
+  }
+  /** Buoys grow with the waves they ride. Tide gauges are all alike. */
+  setSea(b: Buoys | undefined, g: Gauge[] | undefined) {
+    this.buoys = b ?? null
+    this.buoyRows = (b?.id ?? []).map((_, i) => i).sort((x, y) => (b!.wave[x] ?? 0) - (b!.wave[y] ?? 0))
+    this.fill('buoys', this.buoyRows.map((i) => ({ lat: b!.lat[i], lon: b!.lon[i], ink: '#a9d3e0', a: b!.wave[i] === null ? 0.5 : 0.88, form: 0, size: 2.6 + Math.min(12, b!.wave[i] ?? 0) * 1.5 })))
+    const t = Date.now() / 1000
+    this.gaugeList = (g ?? []).filter((x) => t - x.last < 2 * 86400)
+    this.fill('gauges', this.gaugeList.map((x) => ({ lat: x.lat, lon: x.lon, ink: '#c3d2dc', a: 0.8, form: 2, size: 7 })))
+  }
+  /** Airports by how well one can see there, the worst drawn last. */
+  setPorts(m: Metar, ports: Airports) {
+    this.metar = m
+    this.ports = ports
+    const order = (i: number) => ({ '': -1, VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 })[m.cat[i]] ?? -1
+    this.portRows = m.id.map((_, i) => i).sort((a, b) => order(a) - order(b))
+    this.fill('ports', this.portRows.map((i) => ({ lat: m.lat[i], lon: m.lon[i], ink: CATEGORY[m.cat[i]]?.ink ?? DIM, a: [0.34, 0.62, 0.8, 0.95, 1][order(i) + 1], form: 0, size: [2.4, 3.1, 3.4, 4.4, 4.8][order(i) + 1] })))
+  }
+  setPads(l: Launch[]) {
+    const t = Date.now() / 1000
+    const seen = new Set<string>()
+    // One mark for each pad, for its next launch.
+    this.launches = l.filter((x) => x.t > t - 3600).sort((a, b) => a.t - b.t).filter((x) => { const k = `${x.lat.toFixed(1)} ${x.lon.toFixed(1)}`; return !seen.has(k) && seen.add(k) })
+    this.fill('pads', this.launches.map((x, i) => ({ lat: x.lat, lon: x.lon, ink: MAGENTA, a: i < 4 ? 1 : 0.6, form: 3, size: i < 4 ? 12 : 9 })))
+  }
+  setSigmets(l: Sigmet[]) {
+    this.sigmets = l
+    this.stroke(this.ribbons.sigmets, l.map((s) => ({ pts: close(s.area).map(([lo, la]) => vec(la, lo, 1.0006)), color: rgb(GRAVE.has(s.haz) ? AMBER : INK), a: GRAVE.has(s.haz) ? 0.95 : 0.42, width: GRAVE.has(s.haz) ? 1.7 : 1 })))
+    this.ribbons.sigmets.visible = this.show.sigmets && this.live
+  }
+  pickedSat = -1
+  /** A satellite's way around the planet as seen from the turning ground, half an orbit back and one ahead. */
+  chooseSat(i: number) {
+    this.pickedSat = i
+    const out: Stroke[] = []
+    if (i >= 0) {
+      const lap = this.sats.lap(i), path = (from: number, to: number) => Array.from({ length: 121 }, (_, k) => this.sats.where(i, this.time + from + ((to - from) * k) / 120)).filter((p): p is V3 => !!p)
+      const back = path(-lap / 2, 0), ahead = path(0, lap)
+      if (back.length > 1) out.push({ pts: back, color: rgb(DIM), a: 0.6, width: 1.2 })
+      if (ahead.length > 1) out.push({ pts: ahead, color: rgb(MAGENTA), a: 0.85, width: 1.5 })
+    }
+    this.stroke(this.ribbons.orbit, out)
+    this.ribbons.orbit.visible = this.show.sats
   }
   setFires(b: ArrayBuffer) {
     const n = Math.floor(b.byteLength / 12)
@@ -407,6 +546,7 @@ export class Globe {
   }
   shown(e: Ev): boolean {
     if (this.lit(e)) return true
+    if (!this.show.marks) return false
     const f = this.filter
     const level = this.levelOf(e)
     if (e.kind === 'fire' && level === 0 && this.embers.visible) return false
@@ -513,7 +653,7 @@ export class Globe {
     g.setAttribute('aTint', new T.BufferAttribute(tint, 4))
     m.geometry.dispose()
     m.geometry = g
-    m.visible = m === this.ribbons.links ? this.show.links : true
+    m.visible = m === this.ribbons.links ? this.show.links : m === this.ribbons.tracks ? this.show.marks : true
     this.poke()
   }
 
@@ -535,7 +675,7 @@ export class Globe {
   /** The altitude at which the whole planet just fits. */
   fit(): number {
     const half = Math.atan(TAN * Math.min(1, this.width / this.height))
-    return 1 / Math.sin(half * 0.93) - 1
+    return 1 / Math.sin(half * 0.885) - 1 // with room for the ring around it
   }
   flyTo(lat: number, lon: number, alt = Math.min(this.view.alt, 1.1), ms = 1300) {
     this.spin = [0, 0]
@@ -729,6 +869,11 @@ export class Globe {
     if (best) return best
     if (this.sats.points.visible) this.sats.each((p, i) => test(p, 0, () => ({ type: 'sat', i }), 1.000001))
     if (best) return best
+    for (const s of [this.spots.pads, this.spots.ports, this.spots.buoys, this.spots.gauges, this.spots.peaks]) {
+      if (!s.at.visible || (s.at.material as T.ShaderMaterial).uniforms.uAlpha.value < 0.2) continue
+      s.units.forEach((p, i) => test(p, 0, () => s.target(i)))
+      if (best) return best
+    }
     if (this.planes.visible && this.fleet && this.view.alt < 2.4) {
       near = 7
       const eye = this.shared.uEye.value as T.Vector3
@@ -740,6 +885,10 @@ export class Globe {
     }
     if (best) return best
     const g = this.ground(x, y)
+    if (g && this.ribbons.sigmets.visible) {
+      const s = this.sigmets.filter((s) => within(s.area, g[0], g[1])).sort((a, b) => Number(GRAVE.has(b.haz)) - Number(GRAVE.has(a.haz)))[0]
+      if (s) return { type: 'sigmet', sigmet: s }
+    }
     const id = g ? countryAt(g[0], g[1]) : 0
     return id ? { type: 'country', id } : null
   }
@@ -828,6 +977,15 @@ export class Globe {
       p.uScale.value = clamp(1.18 - Math.log2(Math.max(alt, 0.05)) * 0.30, 0.58, 2)
       p.uDim.value = clamp(0.62 - alt * 0.135, 0.2, 0.7)
     }
+    const zoom = (s: Spots, size: number, a = 1) => { const m = (s.at.material as T.ShaderMaterial).uniforms; m.uZoom.value = size; m.uAlpha.value = a }
+    const near = 1 / Math.sqrt(Math.max(alt, 0.05))
+    zoom(this.spots.ports, clamp(0.55 + near * 0.55, 0.85, 2.6))
+    zoom(this.spots.buoys, clamp(0.5 + near * 0.6, 0.85, 1.7))
+    zoom(this.spots.gauges, clamp(0.6 + near * 0.4, 0.9, 1.4), clamp((1.7 - alt) * 1.6, 0, 1)) // a thousand of them, so only up close
+    zoom(this.spots.peaks, clamp(0.55 + near * 0.5, 0.8, 1.7), clamp(1.15 - alt * 0.13, 0.55, 1))
+    zoom(this.spots.pads, clamp(0.7 + near * 0.3, 0.9, 1.4))
+    // Close to the ground one country would fill the view with its colour.
+    if (u.uShadeOn.value) u.uShadeOn.value = SHADE * clamp(0.3 + alt * 0.6, 0.38, 1)
     if (this.sats.points.visible) this.sats.update(this.time + (this.live ? (t % 1) : 0))
     if (this.wind.mesh.visible && ms - this.windAt > 30 && !this.flight) {
       this.windAt = ms
@@ -836,6 +994,7 @@ export class Globe {
     }
     const eye = u.uEye.value as T.Vector3
     if (this.tiles.update([eye.x, eye.y, eye.z], this.matrix, px * this.ratio, ms)) this.poke(120)
+    if (this.over.update([eye.x, eye.y, eye.z], this.matrix, px * this.ratio, ms)) this.poke(120)
     if (Math.abs(u.uPicked.value - (u.uPick.value ? 1 : 0)) > 0.01) this.dirty = true
     this.gl.render(this.scene, this.cam)
     this.hud.draw()
@@ -843,10 +1002,16 @@ export class Globe {
   get pictures() {
     return this.tiles.pictures
   }
+  get overlaid() {
+    return this.over.pictures
+  }
 }
 
 // ------------------------------------------------------------------ helpers
 
+/** Hazards that ground aircraft rather than shake them. */
+const GRAVE = new Set(['VA', 'TC', 'RDOACT_CLD'])
+const close = (ring: [number, number][]) => (ring.length && (ring[0][0] !== ring.at(-1)![0] || ring[0][1] !== ring.at(-1)![1]) ? [...ring, ring[0]] : ring)
 const filled = (u: T.IUniform) => ((u.value as T.Texture).image as { width: number } | null)!.width > 1
 
 function size(e: Ev): number {

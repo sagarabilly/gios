@@ -3,7 +3,7 @@ import type { Ev, Kind, Level } from '../lib/types'
 import { measure, plural, span, stamp } from '../lib/fmt'
 import { KIND_ORDER } from '../lib/glyph'
 import { AMBER, CYAN, DIM, INK, LEVEL_INK } from '../lib/theme'
-import { activeAt, beat, chooseEvent, events, get, inScope, kindCode, kindOn, live, minLevel, now, playhead, rev, selected, setPlayhead, theatreInfo, city } from '../state'
+import { activeAt, beat, chooseEvent, events, get, inScope, kindCode, kindOn, live, minLevel, now, playhead, rev, selected, setPlayhead, place, theatre, city } from '../state'
 import { Choice, Key } from './bits'
 import { timeTicks } from '../lib/ticks'
 
@@ -52,7 +52,7 @@ export function Timeline() {
 
   const inRange = createMemo(() => {
     rev()
-    theatreInfo()
+    theatre()
     city()
     const a = from()
     const l = minLevel()
@@ -223,7 +223,7 @@ export function Timeline() {
         <h2>Timeline</h2>
         <span class="dim cut fill">
           <Show when={under()} fallback={
-            <Show when={hover() && hover()!.x > GUTTER} fallback={`${plural(inRange().length, 'event')}${city() ? ` near ${city()!.name}` : theatreInfo() ? ` in ${theatreInfo()!.name}` : ' worldwide'}. Drag to go back in time.`}>
+            <Show when={hover() && hover()!.x > GUTTER} fallback={`${plural(inRange().length, 'event')}${city() ? ` near ${city()!.name}` : place() ? ` in ${place()}` : ' worldwide'}. Drag to go back in time.`}>
               <span class="mono">{stamp(T(hover()!.x), range() > 30 * 86400)}, {span(now() - T(hover()!.x))} ago</span>
             </Show>
           }>

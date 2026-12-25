@@ -3,7 +3,9 @@
 //   node tools/tour.mjs <url> <out folder> <stops.json> [first wait ms]
 // stops.json: [{ "name": "fire", "do": "script run in the page", "wait": 1500 }]
 // A stop may also have "clip": [x, y, w, h], "log": true to print its result,
-// "keys": ["Escape"] and "mouse": [["move", x, y], ["down"], ["up"], ["click", x, y]].
+// "keys": ["Escape"], "mouse": [["move", x, y], ["down"], ["up"], ["click", x, y]]
+// and "point" or "click": words that the note under the pointer must contain,
+// which are looked for all over the globe.
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 const { chromium } = createRequire(new URL('../web/package.json', import.meta.url))('playwright-core')
@@ -26,7 +28,17 @@ await page.waitForTimeout(Number(first))
 await page.evaluate(`
   window.key = (k, o = {}) => dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...o }))
   window.press = (words, within = 'body') => { const b = [...document.querySelectorAll(within + ' button')].find((b) => b.textContent.trim().startsWith(words)); if (!b) return 'no button ' + words; b.click(); return 'ok' }
-  window.rest = (ms) => new Promise((r) => setTimeout(r, ms))`)
+  window.rest = (ms) => new Promise((r) => setTimeout(r, ms))
+  window.find = (words) => {
+    const c = document.querySelector('.scope canvas.hud'), b = c.getBoundingClientRect()
+    const spots = []
+    for (let y = 30; y < b.height - 30; y += 7) for (let x = 20; x < b.width - 20; x += 7) spots.push([x, y, Math.hypot(x - b.width / 2, y - b.height / 2)])
+    for (const [x, y] of spots.sort((p, q) => p[2] - q[2])) {
+      c.dispatchEvent(new PointerEvent('pointermove', { clientX: b.left + x, clientY: b.top + y, bubbles: true }))
+      if (document.querySelector('.tip')?.textContent.includes(words)) return [b.left + x, b.top + y]
+    }
+    return null
+  }`)
 for (const s of JSON.parse(readFileSync(file, 'utf8'))) {
   stop = s.name
   try {
@@ -38,6 +50,11 @@ for (const s of JSON.parse(readFileSync(file, 'utf8'))) {
   // Real input, for things that a script in the page cannot imitate.
   for (const k of s.keys ?? []) await page.keyboard.press(k)
   for (const [act, x, y] of s.mouse ?? []) await (act === 'move' ? page.mouse.move(x, y, { steps: 6 }) : act === 'down' ? page.mouse.down() : act === 'up' ? page.mouse.up() : act === 'wheel' ? page.mouse.wheel(0, y) : page.mouse.click(x, y))
+  if (s.point || s.click) {
+    const at = await page.evaluate(`find(${JSON.stringify(s.point ?? s.click)})`)
+    if (!at) console.log(`${s.name}: nothing on the globe says "${s.point ?? s.click}"`)
+    else await (s.click ? page.mouse.click(...at) : page.mouse.move(...at))
+  }
   await page.waitForTimeout(s.wait ?? 1500)
   if (s.pic !== false) await page.screenshot({ path: `${out}/${s.name}.png`, ...(s.clip ? { clip: { x: s.clip[0], y: s.clip[1], width: s.clip[2], height: s.clip[3] } } : {}) })
 }

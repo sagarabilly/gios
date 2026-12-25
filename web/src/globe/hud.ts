@@ -1,8 +1,10 @@
-import type { City, Ev, Theatre } from '../lib/types'
+import type { City, Ev } from '../lib/types'
 import { coords, measure, num, span } from '../lib/fmt'
+import { hazard } from '../lib/flying'
+import { countdown } from '../lib/heavens'
 import { cover, type Box } from '../lib/cover'
-import { vec, type V3 } from '../lib/sphere'
-import { alpha, CYAN, DIM, INK, LEVEL_INK, MAGENTA } from '../lib/theme'
+import { bearing, dot, RAD, subsolar, travel, vec, EARTH_KM, type V3 } from '../lib/sphere'
+import { alpha, AMBER, CYAN, DIM, FAINT, INK, LEVEL_INK, MAGENTA } from '../lib/theme'
 import { crewed } from './sats'
 import type { Globe } from './globe'
 
@@ -17,7 +19,8 @@ export class Hud {
   private readonly covered = cover(() => this.canvas.parentElement!)
   /** Cities drawn in the last frame, which are the ones that can be clicked. */
   dots: City[] = []
-  static theatres: Theatre[] = []
+  /** Names of countries, with the monitored ones first and then by how large they are on a map. */
+  static lands: { iso: string; name: string; at: V3; rank: number }[] = []
   static focus: string | null = null
 
   constructor(private readonly g: Globe, private readonly canvas: HTMLCanvasElement) {
@@ -52,6 +55,7 @@ export class Hud {
     c.textBaseline = 'middle'
     this.taken = [...this.covered()]
     const alt = g.view.alt
+    this.bezel(alt)
 
     const pick = g.chosen ? g.events.findIndex((e) => e.id === g.chosen) : -1
     if (pick >= 0) this.bracket(g.events[pick], g.unit(pick))
@@ -60,23 +64,53 @@ export class Hud {
       if (i >= 0) this.end(g.events[i], g.unit(i))
     }
     this.cities(alt)
+    if (g.show.sats) this.stations()
     if (g.show.labels) {
       this.events(alt)
+      if (g.show.sats && g.live) this.pads()
+      if (g.show.airports && g.live) this.airports(alt)
       this.countries(alt)
+      if (g.show.plates) this.plates(alt)
     }
     if (g.show.isobars && g.live) this.pressure()
-    if (g.show.sats) this.stations()
+    if (alt < 1.2) this.scale()
+    if (g.show.sats && g.pickedSat >= 0) this.satellite()
     if (g.pickedPlane >= 0 && g.fleet && g.show.flights) this.plane()
-    if (g.hovered?.type === 'event' && g.hovered.ev.id !== g.chosen) this.ring(vec(g.hovered.ev.lat, g.hovered.ev.lon), CYAN)
+    const h = g.hovered
+    if (h?.type === 'event' && h.ev.id !== g.chosen) this.ring(vec(h.ev.lat, h.ev.lon), CYAN)
+    else if (h?.type === 'port') this.ring(vec(g.metar!.lat[h.i], g.metar!.lon[h.i]), CYAN, 9)
+    else if (h?.type === 'buoy') this.ring(vec(g.buoys!.lat[h.i], g.buoys!.lon[h.i]), CYAN, 11)
+    else if (h?.type === 'gauge') this.ring(vec(h.gauge.lat, h.gauge.lon), CYAN, 9)
+    else if (h?.type === 'peak') this.ring(vec(h.peak.lat, h.peak.lon), CYAN, 9)
+    else if (h?.type === 'pad') this.ring(vec(h.launch.lat, h.launch.lon), CYAN, 11)
+    else if (h?.type === 'sigmet') this.area(h.sigmet)
   }
 
-  private ring(p: V3, ink: string) {
+  /** A warning area under the pointer, drawn whole and named. */
+  private area(m: { haz: string; area: [number, number][] }) {
+    const { g, c } = this
+    const pts = m.area.map(([lo, la]) => g.project(vec(la, lo)))
+    if (pts.some((p) => !p)) return
+    c.beginPath()
+    pts.forEach((p, i) => (i ? c.lineTo(p![0], p![1]) : c.moveTo(p![0], p![1])))
+    c.closePath()
+    c.fillStyle = alpha(AMBER, 0.1)
+    c.fill()
+    c.strokeStyle = AMBER
+    c.lineWidth = 1.4
+    c.stroke()
+    c.font = `700 11px ${FONT}`
+    c.textAlign = 'center'
+    this.text(hazard(m.haz), pts.reduce((a, p) => a + p![0], 0) / pts.length, Math.min(...pts.map((p) => p![1])) - 9, AMBER)
+  }
+
+  private ring(p: V3, ink: string, size = 15) {
     const s = this.g.project(p)
     if (!s) return
     this.c.strokeStyle = ink
     this.c.lineWidth = 1.5
     this.c.beginPath()
-    this.c.arc(s[0], s[1], 15, 0, 7)
+    this.c.arc(s[0], s[1], size, 0, 7)
     this.c.stroke()
   }
 
@@ -153,20 +187,157 @@ export class Hud {
     }
   }
 
+  /**
+   * A ring around the planet, bright where the edge lies in daylight. Its
+   * marks stand where every tenth parallel meets the horizon.
+   */
+  private bezel(alt: number) {
+    const { g, c } = this
+    const dist = 1 + alt, cx = g.width / 2, cy = g.height / 2
+    const limb = (Math.tan(Math.asin(1 / dist)) / Math.tan(15 * RAD)) * cy
+    const R = limb + 9, room = Math.min(cx, cy) - R
+    if (room < 8) return
+    const { lat, lon } = g.view, d = Math.acos(1 / dist) // from the middle of the view to the horizon
+    const sunAt = subsolar(g.time), sun = vec(...sunAt)
+    c.lineWidth = 1
+    for (let i = 0; i < 120; i++) {
+      const lit = dot(vec(...travel(lat, lon, i * 3 + 1.5, d * EARTH_KM)), sun)
+      c.strokeStyle = lit > 0 ? 'rgba(143,208,222,0.50)' : 'rgba(90,108,122,0.34)'
+      c.beginPath()
+      c.arc(cx, cy, R, (i * 3 - 90) * RAD, (i * 3 - 87.4) * RAD)
+      c.stroke()
+    }
+    c.font = `9.5px ${NUM}`
+    c.textAlign = 'center'
+    for (let la = -80; la <= 80; la += 10) {
+      const k = (Math.sin(la * RAD) - Math.sin(lat * RAD) * Math.cos(d)) / (Math.cos(lat * RAD) * Math.sin(d))
+      if (Math.abs(k) > 1) continue
+      const major = la % 30 === 0
+      for (const side of [1, -1]) {
+        const b = side * Math.acos(k), x = Math.sin(b), y = -Math.cos(b)
+        c.strokeStyle = major ? alpha(DIM, 0.8) : alpha(FAINT, 0.6)
+        c.beginPath()
+        c.moveTo(cx + x * R, cy + y * R)
+        c.lineTo(cx + x * (R + (major ? 6 : 3)), cy + y * (R + (major ? 6 : 3)))
+        c.stroke()
+        if (major && room > 22) this.text(la ? `${Math.abs(la)}${la > 0 ? 'N' : 'S'}` : '0', cx + x * (R + 16), cy + y * (R + 14), alpha(DIM, 0.85), 2)
+      }
+    }
+    // Where the sun is, seen from above.
+    const b = bearing(lat, lon, ...sunAt) * RAD, x = cx + Math.sin(b) * R, y = cy - Math.cos(b) * R
+    c.fillStyle = '#ffe9b8'
+    c.beginPath()
+    c.arc(x, y, 3.4, 0, 7)
+    c.fill()
+    c.strokeStyle = '#ffe9b8'
+    c.beginPath()
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4
+      c.moveTo(x + Math.cos(a) * 5.4, y + Math.sin(a) * 5.4)
+      c.lineTo(x + Math.cos(a) * 7.6, y + Math.sin(a) * 7.6)
+    }
+    c.stroke()
+  }
+
+  /** How long a distance is in the middle of the view. */
+  private scale() {
+    const { g, c } = this
+    const px = 1 / (g.perPixel * RAD * EARTH_KM) // for one km
+    const km = [5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1].find((k) => k * px < 110)
+    if (!km) return
+    const w = km * px, x = g.width - 12, y = g.height - 43
+    if (!this.free([x - w, y - 14, w, 18])) return
+    c.strokeStyle = alpha(INK, 0.8)
+    c.lineWidth = 1
+    c.beginPath()
+    c.moveTo(x - w, y - 4)
+    c.lineTo(x - w, y)
+    c.lineTo(x, y)
+    c.lineTo(x, y - 4)
+    c.stroke()
+    c.font = `10px ${NUM}`
+    c.textAlign = 'center'
+    this.text(`${num(km)} km`, x - w / 2, y - 7, alpha(INK, 0.9))
+  }
+
+  /** Upcoming rocket launches, by the time left. */
+  private pads() {
+    const { g, c } = this
+    c.font = `10.5px ${FONT}`
+    c.textAlign = 'left'
+    for (const l of g.launches.slice(0, 5)) {
+      const s = g.project(vec(l.lat, l.lon))
+      if (s) this.label(`${clip(l.rocket, 22)}  ${countdown(l, g.time)}`, s, MAGENTA, 10)
+    }
+  }
+
+  /** Codes and measurements beside airports, once there is room for them. */
+  private airports(alt: number) {
+    const { g, c } = this
+    const m = g.metar
+    if (!m || alt > 0.42) return
+    c.font = `10px ${CODE}`
+    c.textAlign = 'left'
+    let n = 0
+    const first = (i: number) => (g.ports[m.id[i]]?.[1] ? 0 : 1)
+    const near = m.id.map((_, i) => i).filter((i) => Math.abs(m.lat[i] - g.view.lat) < alt * 75).sort((a, b) => first(a) - first(b))
+    for (const i of near) {
+      const s = g.project(vec(m.lat[i], m.lon[i]))
+      if (!s || s[0] < 0 || s[1] < 0 || s[0] > g.width || s[1] > g.height) continue
+      const more = alt < 0.24 ? [m.temp[i] === null ? '' : `${num(m.temp[i])}°`, m.spd[i] ? `${num(m.spd[i])}kt` : ''].filter(Boolean).join(' ') : ''
+      if (this.label(`${g.ports[m.id[i]]?.[1] || m.id[i]}${more ? ' ' + more : ''}`, s, alpha(INK, 0.82), 8) && ++n > 90) return
+    }
+  }
+
+  private plates(alt: number) {
+    const { g, c } = this
+    if (alt < 0.35) return
+    c.font = `italic 10.5px ${FONT}`
+    c.textAlign = 'center'
+    for (const [name, lat, lon] of PLATES) {
+      const s = g.project(vec(lat, lon))
+      if (!s) continue
+      const w = c.measureText(name).width, box: Box = [s[0] - w / 2 - 3, s[1] - 7, w + 6, 14]
+      if (!this.free(box)) continue
+      this.taken.push(box)
+      this.text(name, s[0], s[1], alpha('#c8b6a2', 0.8))
+    }
+  }
+
+  private satellite() {
+    const { g, c } = this
+    const i = g.pickedSat, p = g.sats.where(i, g.time), at = g.sats.below(i, g.time)
+    const s = p && g.project(p, 1.000001)
+    if (!s || !at) return
+    c.strokeStyle = CYAN
+    c.lineWidth = 1.4
+    c.beginPath()
+    c.arc(s[0], s[1], 8, 0, 7)
+    c.stroke()
+    c.textAlign = 'left'
+    c.font = `700 11.5px ${FONT}`
+    this.text(g.sats.list[i].name, s[0] + 13, s[1] - 6, CYAN)
+    c.font = `10.5px ${NUM}`
+    this.text(`${num(at[2])} km up, ${span(g.sats.lap(i))} an orbit`, s[0] + 13, s[1] + 8, INK)
+  }
+
   private countries(alt: number) {
     const { g, c } = this
-    if (alt < 0.25) return
+    if (alt < 0.12) return
     c.textAlign = 'center'
-    for (const t of Hud.theatres) {
-      const s = g.project(vec(t.lat, t.lon))
+    // The closer, the smaller the countries that get their name.
+    const most = alt > 2.2 ? 0 : alt > 1.3 ? 2 : alt > 0.8 ? 3 : alt > 0.45 ? 4 : 9
+    for (const t of Hud.lands) {
+      if (t.rank > most && t.iso !== Hud.focus) continue
+      const s = g.project(t.at)
       if (!s) continue
-      const on = t.iso3 === Hud.focus
+      const on = t.iso === Hud.focus
       c.font = `${on ? 700 : 400} ${alt > 2.4 ? 11 : 12}px ${FONT}`
-      const w = c.measureText(t.short).width
+      const w = c.measureText(t.name).width
       const box: Box = [s[0] - w / 2 - 3, s[1] - 7, w + 6, 14]
       if (!this.free(box)) continue
       this.taken.push(box)
-      this.text(t.short, s[0], s[1], on ? CYAN : alpha(DIM, 0.85))
+      this.text(t.name, s[0], s[1], on ? CYAN : alpha(DIM, t.rank ? 0.72 : 0.9))
     }
   }
 
@@ -222,8 +393,10 @@ export class Hud {
       if (!crewed(g.sats.list[i].name)) return
       const s = g.project(p, 1.000001)
       const eye = vec(g.view.lat, g.view.lon)
-      if (!s || p[0] * eye[0] + p[1] * eye[1] + p[2] * eye[2] < 0.35) return
-      this.text(g.sats.list[i].name.startsWith('ISS') ? 'International Space Station' : 'Tiangong', s[0] + 9, s[1], INK)
+      if (!s || p[0] * eye[0] + p[1] * eye[1] + p[2] * eye[2] < 0.35 || i === g.pickedSat) return
+      const name = g.sats.list[i].name.startsWith('ISS') ? 'International Space Station' : 'Tiangong'
+      this.taken.push([s[0] - 6, s[1] - 8, c.measureText(name).width + 18, 16])
+      this.text(name, s[0] + 9, s[1], INK)
     })
   }
 
@@ -241,6 +414,12 @@ export class Hud {
     this.text(`${f.from[i]}, fix ${span(Date.now() / 1000 - f.t + f.age[i])} old`, s[0] + 13, s[1] + 14, alpha(DIM, 1))
   }
 }
+
+/** The larger plates, each lettered where there is room. */
+const PLATES: [name: string, lat: number, lon: number][] = [
+  ['Pacific Plate', 5, -155], ['North American Plate', 52, -88], ['South American Plate', -20, -38], ['African Plate', -12, 2], ['Eurasian Plate', 58, 72], ['Antarctic Plate', -68, 85], ['Australian Plate', -32, 101],
+  ['Indian Plate', 5, 82], ['Nazca Plate', -18, -92], ['Cocos Plate', 9, -96], ['Philippine Sea Plate', 19, 133], ['Arabian Plate', 24, 46], ['Caribbean Plate', 15, -74], ['Scotia Plate', -57, -47], ['Somali Plate', -14, 55], ['Juan de Fuca Plate', 46, -128],
+]
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s)
 

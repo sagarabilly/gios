@@ -421,14 +421,14 @@ export interface Layers {
   field: 'none' | 'temp' | 'rain' | 'wind' | 'press'
   clouds: boolean; night: boolean; borders: boolean; wind: boolean; isobars: boolean; aurora: boolean
   fires: boolean; flights: boolean; sats: boolean; links: boolean; labels: boolean; graticule: boolean
-  plates: boolean; volcanoes: boolean; airports: boolean; sigmets: boolean; sea: boolean
+  plates: boolean; volcanoes: boolean; airports: boolean; sigmets: boolean; sea: boolean; marks: boolean
   /** One set of satellite measurements laid over the map, and one fact by which countries are shaded. */
   overlay: string; shade: string
 }
 const defaults: Layers = {
   base: 'tactical', field: 'none', clouds: true, night: true, borders: true, wind: true, isobars: false, aurora: true,
   fires: true, flights: true, sats: false, links: true, labels: true, graticule: true,
-  plates: false, volcanoes: false, airports: false, sigmets: false, sea: false, overlay: '', shade: '',
+  plates: false, volcanoes: false, airports: false, sigmets: false, sea: false, marks: true, overlay: '', shade: '',
 }
 const [chosen, setChosen] = createStore<Layers>(recall('gios.layers', defaults))
 /** What each page adds to the globe or clears away while it is open. */
