@@ -384,7 +384,7 @@ func ParseHeadlines(b []byte, o outlet, env *Env) ([]*model.Event, error) {
 	now := env.Now().Unix()
 	var out []*model.Event
 	for _, it := range items {
-		title, t, link := plain(it.Title, 180), it.when(), safeURL(it.Link)
+		title, t, link := plain(string(it.Title), 180), it.when(), safeURL(it.Link)
 		if link == "" {
 			for _, l := range it.Links {
 				if l.Rel == "" || l.Rel == "alternate" {

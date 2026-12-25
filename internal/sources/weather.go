@@ -251,7 +251,7 @@ func ParseBMKGWarn(b []byte, env *Env) (*Result, error) {
 	}
 	var out []*model.Event
 	for _, it := range items {
-		what, where, ok := strings.Cut(strings.ToLower(strings.TrimSpace(it.Title)), " di ")
+		what, where, ok := strings.Cut(strings.ToLower(strings.TrimSpace(string(it.Title))), " di ")
 		p, known := provinces[strings.TrimSpace(where)]
 		if !ok || !known {
 			continue

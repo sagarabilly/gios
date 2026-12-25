@@ -245,7 +245,7 @@ func TestHeadlinesAreNews(t *testing.T) {
 		return "<item><title>" + title + "</title><link>https://example.org" + link + "</link><category><![CDATA[" + cat + "]]></category><pubDate>" + date + " +0600\n</pubDate></item>"
 	}
 	ev, err := ParseHeadlines([]byte("<rss><channel>"+
-		item("Another train derails", "/news/1", "Transport", "Fri, "+day+" 05:32:24")+ // a year in two digits
+		item("<a href=\"/news/1\">Another train derails</a>", "/news/1", "Transport", "Fri, "+day+" 05:32:24")+ // a title inside a link, a year in two digits
 		item("Top real money sites", "/2", "Promoted Stories", "Fri, "+day+" 05:00:00")+
 		item("Ten years of growth", "/promoted/3-ten-years", "Business", "Fri, "+day+" 05:00:00")+
 		item("Newly promoted club wins", "/sport/4", "Promoted clubs", "Fri, "+day+" 05:00:00")+

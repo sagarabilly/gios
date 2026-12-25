@@ -370,7 +370,7 @@ func ParseTsunami(centre string) func([]byte, *Env) (*Result, error) {
 				continue
 			}
 			c := strings.TrimSpace(cat[1])
-			place := titleCase(plain(it.Title, 90))
+			place := titleCase(plain(string(it.Title), 90))
 			e := &model.Event{
 				ID: fmt.Sprintf("tsu:%s:%d", centre, t), Src: "tsunami", Kind: model.Tsunami, Place: place,
 				Title: "Tsunami " + strings.ToLower(c) + " statement, " + place, T0: t, T1: t, Upd: t, Geo: true, Lat: lat, Lon: lon,

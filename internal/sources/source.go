@@ -258,9 +258,33 @@ func validPoint(lat, lon float64) bool {
 	return !math.IsNaN(lat) && !math.IsNaN(lon) && math.Abs(lat) <= 90 && math.Abs(lon) <= 180 && !(lat == 0 && lon == 0)
 }
 
+// words is everything written inside an element, also inside a link or other
+// element within it, where The Daily Star has its titles.
+type words string
+
+func (w *words) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
+	var b strings.Builder
+	for depth := 1; depth > 0; {
+		t, err := d.Token()
+		if err != nil {
+			return err
+		}
+		switch t := t.(type) {
+		case xml.StartElement:
+			depth++
+		case xml.EndElement:
+			depth--
+		case xml.CharData:
+			b.Write(t)
+		}
+	}
+	*w = words(b.String())
+	return nil
+}
+
 // feedItem is the overlap of RSS 2.0, RSS 1.0 (RDF) and Atom entries.
 type feedItem struct {
-	Title string `xml:"title"`
+	Title words  `xml:"title"`
 	Link  string `xml:"link"`
 	Links []struct {
 		Href string `xml:"href,attr"`

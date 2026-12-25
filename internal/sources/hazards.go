@@ -235,7 +235,7 @@ func ParseGVP(b []byte, env *Env) (*Result, error) {
 	}
 	var out []*model.Event
 	for _, it := range items {
-		m := gvpTitle.FindStringSubmatch(strings.TrimSpace(it.Title))
+		m := gvpTitle.FindStringSubmatch(strings.TrimSpace(string(it.Title)))
 		id := gvpID.FindStringSubmatch(it.GUID + it.Link)
 		xy := strings.Fields(it.Point)
 		t := it.when()
