@@ -1,5 +1,5 @@
 # build output
-/GIOS.exe
+/*.exe
 /bin/
 /web/dist/*
 !/web/dist/.gitkeep
