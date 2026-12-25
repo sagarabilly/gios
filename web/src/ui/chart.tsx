@@ -25,8 +25,12 @@ export function TimeChart(p: {
   const H = () => p.height ?? 96
   const L = 34, B = 16, R = 4, TOP = 5
   const fmt = (v: number) => (p.fmt ?? ((x: number) => num(x, Math.abs(x) < 10 ? 1 : 0)))(v)
+  // The edges follow the clock in steps of less than a pixel, or everything here would be drawn again every few seconds.
+  const grain = createMemo(() => Math.max(1, Math.round((p.to - p.from) / 1500)))
+  const from = createMemo(() => Math.floor(p.from / grain()) * grain())
+  const to = createMemo(() => Math.ceil(p.to / grain()) * grain())
   const range = createMemo<[number, number]>(() => {
-    const all = p.tracks.flatMap((t) => t.pts.filter((x) => x[0] >= p.from && x[0] <= p.to).map((x) => x[1]))
+    const all = p.tracks.flatMap((t) => t.pts.filter((x) => x[0] >= from() && x[0] <= to()).map((x) => x[1]))
     for (const r of p.refs ?? []) if (p.min === undefined && p.max === undefined) all.push(r.v)
     let lo = p.min ?? Math.min(...all), hi = p.max ?? Math.max(...all)
     if (!Number.isFinite(lo) || !Number.isFinite(hi)) return [0, 1]
@@ -36,8 +40,8 @@ export function TimeChart(p: {
     const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1
     return [p.min === undefined ? lo - pad : lo, p.max === undefined ? hi + pad : hi]
   })
-  const empty = createMemo(() => !p.tracks.some((t) => t.pts.some((q) => q[0] >= p.from && q[0] <= p.to)))
-  const x = (t: number) => L + ((t - p.from) / (p.to - p.from)) * (w() - L - R)
+  const empty = createMemo(() => !p.tracks.some((t) => t.pts.some((q) => q[0] >= from() && q[0] <= to())))
+  const x = (t: number) => L + ((t - from()) / (to() - from())) * (w() - L - R)
   const y = (v: number) => {
     const [lo, hi] = range()
     return TOP + (1 - ((p.log ? Math.log10(Math.max(v, 1e-12)) : v) - lo) / (hi - lo)) * (H() - B - TOP)
@@ -50,9 +54,9 @@ export function TimeChart(p: {
   const path = (t: Track) => {
     let d = ''
     let prev: Pt | null = null
-    const gap = Math.max(3 * HOUR, (p.to - p.from) / 40)
+    const gap = Math.max(3 * HOUR, (to() - from()) / 40)
     for (const q of t.pts) {
-      if (q[0] < p.from || q[0] > p.to || !Number.isFinite(q[1])) continue
+      if (q[0] < from() || q[0] > to() || !Number.isFinite(q[1])) continue
       const X = x(q[0]).toFixed(1), Y = y(q[1]).toFixed(1)
       d += !prev || q[0] - prev[0] > gap ? `M${X} ${Y}` : t.step ? `H${X}V${Y}` : `L${X} ${Y}`
       prev = q
@@ -60,7 +64,7 @@ export function TimeChart(p: {
     return d
   }
   /** Whether data runs through the spot where a reference line's label would sit. */
-  const crowded = (v: number) => p.tracks.some((t) => t.pts.some((q) => q[0] > p.to - (p.to - p.from) * 0.3 && q[0] <= p.to && Math.abs(y(q[1]) - y(v) + 6) < 9))
+  const crowded = (v: number) => p.tracks.some((t) => t.pts.some((q) => q[0] > to() - (to() - from()) * 0.3 && q[0] <= to() && Math.abs(y(q[1]) - y(v) + 6) < 9))
   const nearest = (t: Track, when: number): Pt | null => {
     let best: Pt | null = null
     for (const q of t.pts) if (!best || Math.abs(q[0] - when) < Math.abs(best[0] - when)) best = q
@@ -68,7 +72,7 @@ export function TimeChart(p: {
   }
   const point = (t: Track): Pt | null => {
     const a = at()
-    return a === null ? (t.pts.findLast((q) => q[0] <= Math.max(p.split ?? p.to, p.from)) ?? null) : nearest(t, a)
+    return a === null ? (t.pts.findLast((q) => q[0] <= Math.max(p.split ?? to(), from())) ?? null) : nearest(t, a)
   }
   const readout = () => {
     const l = p.tracks.map((t) => ({ t, q: point(t) })).filter((e) => e.q)
@@ -76,10 +80,10 @@ export function TimeChart(p: {
     const when = at() === null ? '' : `${moment(l[0].q![0])}  `
     return when + l.map((e) => `${p.tracks.length > 1 ? e.t.name + ' ' : ''}${fmt(e.q![1])}`).join('  ') + (p.unit ? ` ${p.unit}` : '')
   }
-  const moment = (t: number) => (p.to - p.from > 400 * DAY ? utcDay(t, true).replace(/^\d+ /, '') : stamp(t))
+  const moment = (t: number) => (to() - from() > 400 * DAY ? utcDay(t, true).replace(/^\d+ /, '') : stamp(t))
   const move = (e: PointerEvent) => {
     const b = (e.currentTarget as Element).getBoundingClientRect()
-    setAt(Math.max(p.from, Math.min(p.to, p.from + ((e.clientX - b.left - L) / (b.width - L - R)) * (p.to - p.from))))
+    setAt(Math.max(from(), Math.min(to(), from() + ((e.clientX - b.left - L) / (b.width - L - R)) * (to() - from()))))
   }
   return (
     <figure class="chart" ref={ref}>
@@ -101,7 +105,7 @@ export function TimeChart(p: {
               <text x={L - 5} y={y(v) + 3} text-anchor="end">{(p.yfmt ?? short)(v)}</text>
             </g>
           )}</For>
-          <For each={timeTicks(p.from, p.to, Math.max(2, Math.floor(w() / 74)))}>{(t) => (
+          <For each={timeTicks(from(), to(), Math.max(2, Math.floor(w() / 74)))}>{(t) => (
             <g>
               <line x1={x(t.t)} x2={x(t.t)} y1={H() - B} y2={H() - B + 3} stroke="#2a3b49" />
               <text x={x(t.t)} y={H() - 3} text-anchor={x(t.t) > w() - 24 ? 'end' : x(t.t) < L + 14 ? 'start' : 'middle'}>{t.label}</text>
@@ -116,11 +120,11 @@ export function TimeChart(p: {
           )}</For>
           <For each={p.tracks}>{(t) => (
             <g>
-              <Show when={t.area}><path d={`${path(t)}V${H() - B}H${x(t.pts.find((q) => q[0] >= p.from)?.[0] ?? p.from)}Z`} fill={t.ink ?? INK} opacity="0.12" /></Show>
+              <Show when={t.area}><path d={`${path(t)}V${H() - B}H${x(t.pts.find((q) => q[0] >= from())?.[0] ?? from())}Z`} fill={t.ink ?? INK} opacity="0.12" /></Show>
               <path d={path(t)} fill="none" stroke={t.ink ?? INK} stroke-width={1.6} stroke-dasharray={t.dash ? '4 3' : undefined} stroke-linejoin="round" />
             </g>
           )}</For>
-          <Show when={p.split !== undefined && p.split > p.from && p.split < p.to}>
+          <Show when={p.split !== undefined && p.split > from() && p.split < to()}>
             <line x1={x(p.split!)} x2={x(p.split!)} y1={TOP} y2={H() - B} stroke="#8ba0b0" />
             <text x={x(p.split!) + 4} y={TOP + 8}>now</text>
           </Show>
@@ -165,14 +169,16 @@ export function BarChart(p: {
   const L = 34, B = 16, TOP = 6
   const H = () => p.height ?? 96
   const fmt = (v: number) => (p.fmt ?? ((x: number) => num(x)))(v)
-  const max = createMemo(() => p.max ?? (Math.max(0, ...p.bars.map((b) => b.v), ...(p.refs ?? []).map((r) => r.v)) || 1) * 1.06)
+  // Bars are worked out again whenever the clock ticks, but drawn again only if one of them differs.
+  const bars = createMemo(() => p.bars, [], { equals: (a, b) => a.length === b.length && a.every((x, i) => x.name === b[i].name && x.v === b[i].v && x.ink === b[i].ink && x.label === b[i].label && x.hollow === b[i].hollow) })
+  const max = createMemo(() => p.max ?? (Math.max(0, ...bars().map((b) => b.v), ...(p.refs ?? []).map((r) => r.v)) || 1) * 1.06)
   const y = (v: number) => TOP + (1 - v / max()) * (H() - B - TOP)
-  const slot = () => (w() - L) / Math.max(1, p.bars.length)
+  const slot = () => (w() - L) / Math.max(1, bars().length)
   const wide = () => Math.max(1, Math.min(34, slot() - 2))
   const every = () => Math.ceil(46 / slot())
   const read = () => {
     const i = at()
-    return i === null || !p.bars[i] ? (p.read ?? '') : `${p.bars[i].name}  ${fmt(p.bars[i].v)}${p.unit ? ' ' + p.unit : ''}`
+    return i === null || !bars()[i] ? (p.read ?? '') : `${bars()[i].name}  ${fmt(bars()[i].v)}${p.unit ? ' ' + p.unit : ''}`
   }
   return (
     <figure class="chart" ref={ref}>
@@ -182,15 +188,15 @@ export function BarChart(p: {
         <button class="swap" onClick={() => setTable(!table())} aria-label={table() ? 'Show the chart' : 'Show the numbers'}>{table() ? 'Chart' : 'Table'}</button>
       </figcaption>
       <Show when={!table()} fallback={
-        <div class="tab"><table class="rows"><tbody><For each={p.bars}>{(b) => <tr><td>{b.name}</td><td class="n fit">{fmt(b.v)}{p.unit ? ' ' + p.unit : ''}</td></tr>}</For></tbody></table></div>
+        <div class="tab"><table class="rows"><tbody><For each={bars()}>{(b) => <tr><td>{b.name}</td><td class="n fit">{fmt(b.v)}{p.unit ? ' ' + p.unit : ''}</td></tr>}</For></tbody></table></div>
       }>
         <svg height={H()} role="img" aria-label={`${p.title}. ${p.read ?? ''}`} onPointerLeave={() => setAt(null)}
-          onPointerMove={(e) => setAt(Math.max(0, Math.min(p.bars.length - 1, Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / slot()))))}
+          onPointerMove={(e) => setAt(Math.max(0, Math.min(bars().length - 1, Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / slot()))))}
           onClick={() => at() !== null && p.onPick?.(at()!)}>
           <For each={niceTicks(0, max(), 3)}>{(v) => (
             <g><line x1={L} x2={w()} y1={y(v)} y2={y(v)} stroke="#17222c" /><text x={L - 5} y={y(v) + 3} text-anchor="end">{short(v)}</text></g>
           )}</For>
-          <For each={p.bars}>{(b, i) => (
+          <For each={bars()}>{(b, i) => (
             <g opacity={at() === null || at() === i() ? 1 : 0.55}>
               <rect x={L + (i() + 0.5) * slot() - wide() / 2} width={wide()} y={y(b.v)} height={Math.max(b.v > 0 ? 1.5 : 0, H() - B - y(b.v))} rx={slot() > 8 ? 1.5 : 0}
                 fill={b.hollow ? 'none' : (b.ink ?? '#8ba0b0')} stroke={b.hollow ? (b.ink ?? '#8ba0b0') : 'none'} stroke-dasharray={b.hollow ? '2 2' : undefined} />

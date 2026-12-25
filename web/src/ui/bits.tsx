@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from 'solid-js'
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from 'solid-js'
 import type { Kind, Level } from '../lib/types'
 import { GLYPHS } from '../lib/glyph'
 import { LEVELS } from '../lib/fmt'
@@ -22,8 +22,9 @@ export const Icon = (p: { d: string; size?: number; fill?: boolean }) => (
 /** A reading that glows for a moment when it changes, so the eye finds what moved. */
 export function Live(p: { v: string | number; class?: string }) {
   let el!: HTMLSpanElement
-  createEffect(on(() => p.v, () => void (calm.matches || el.animate([{ opacity: 0.45, textShadow: '0 0 9px currentColor' }, { opacity: 1, textShadow: '0 0 0 transparent' }], { duration: 850, easing: 'ease-out' })), { defer: true }))
-  return <span ref={el} class={p.class}>{p.v}</span>
+  const v = createMemo(() => p.v) // tells of a new value, not of every time it was worked out again
+  createEffect(on(v, () => void (calm.matches || el.animate([{ opacity: 0.45, textShadow: '0 0 9px currentColor' }, { opacity: 1, textShadow: '0 0 0 transparent' }], { duration: 850, easing: 'ease-out' })), { defer: true }))
+  return <span ref={el} class={p.class}>{v()}</span>
 }
 
 export function Badge(p: { level: Level }) {
