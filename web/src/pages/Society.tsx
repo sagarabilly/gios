@@ -1,24 +1,30 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
-import type { Ev, Series } from '../lib/types'
-import { ago, measure, num, plural, signed, span, utcDay } from '../lib/fmt'
+import type { Advice, Ev, Series, Uprooted, Wiki } from '../lib/types'
+import { ago, num, plural, short, signed, utcDay } from '../lib/fmt'
 import { MAGENTA } from '../lib/theme'
-import { beat, boot, chooseEvent, chooseTheatre, city, countryName, events, fed, feeds, get, inScope, none, now, rev, selected, theatre, theatreInfo } from '../state'
+import { beat, boot, chooseEvent, chooseTheatre, city, countryName, data, events, fed, get, inScope, none, now, place, rev, selected, setPage, theatre } from '../state'
 import { Spark, TimeChart, type Pt } from '../ui/chart'
-import { Badge, Choice } from '../ui/bits'
+import { Badge, Choice, Out } from '../ui/bits'
+import { Steps } from '../ui/safe'
 
-/** Networks, unrest, disease and the news: what software and agencies report about people. */
+/** Unrest, disease, displacement and the news: what software and agencies report about people. */
 export function Society() {
   const [days, setDays] = createSignal<number>(7)
   const pick = (kind: Ev['kind'], back: number) => {
     rev()
-    theatreInfo()
+    theatre()
     city()
     return [...events.values()].filter((e) => e.kind === kind && inScope(e) && (e.open || Math.max(e.t0, e.t1) > beat() - back * 86400))
   }
-  const outages = createMemo(() => pick('outage', 7).sort((a, b) => Number(!!b.open) - Number(!!a.open) || b.level - a.level || b.t0 - a.t0))
   const unrest = createMemo(() => pick('unrest', days()).sort((a, b) => (b.mag ?? 0) - (a.mag ?? 0)))
   const health = createMemo(() => pick('health', 90).sort((a, b) => b.t0 - a.t0))
-  const set = createMemo(() => feeds.find((f) => f.id === 'ioda')?.note)
+  const wiki = data<Wiki>('wiki')
+  const moved = data<Record<string, Uprooted>>('displaced')
+  const advice = data<Record<string, Advice>>('advice')
+  const away = (m: Uprooted) => m.fled + m.fledAsk + m.idp + (m.oip ?? 0)
+  const fled = createMemo(() => Object.entries(moved() ?? {}).filter(([k, m]) => (!theatre() || k === theatre()) && away(m) > 0).sort((a, b) => away(b[1]) - away(a[1])))
+  const worst = createMemo(() => Object.entries(advice() ?? {}).filter(([k, a]) => (theatre() ? k === theatre() : a.level >= 4)).sort((a, b) => b[1].t - a[1].t))
+  const go = (iso: string) => (chooseTheatre(iso), setPage('guide'))
   const isos = createMemo(() => (boot()?.theatres ?? []).map((t) => t.iso3))
   const [tone] = createResource(() => [isos().join(), days(), fed('gdelt', 'gdelt-week')] as const, ([l, d]) => get<Series>(`/api/series?names=${l.split(',').flatMap((i) => [`tone.${i}`, `news.${i}`, `conflict.${i}`]).join(',')}&from=${now() - d * 86400}&max=4000`))
   const total = (p: Pt[]) => p.reduce((a, b) => a + b[1], 0)
@@ -45,23 +51,16 @@ export function Society() {
     }
     return [...m].sort((a, b) => b[1].days.size - a[1].days.size || b[1].most - a[1].most)
   })
-  const place = () => city()?.name ?? theatreInfo()?.name
   return (
     <>
       <div class="head"><h2>Society</h2><span class="fill" /><Choice<number> label="Time range" value={days()} onPick={setDays} options={[[1, '24 h'], [3, '3 d'], [7, '7 d']]} /></div>
       <div class="scroll"><div class="page">
-        <section>
-          <h3>Internet disruptions, 7 days</h3>
-          <table class="rows" style={{ 'margin-top': '3px' }}>
-            <thead><tr><th>Country</th><th class="n fit">Drop</th><th>Measured by IODA</th><th class="n fit">Lasted</th><th class="n fit">Began</th></tr></thead>
-            <tbody><For each={outages().slice(0, 14)} fallback={<tr><td colspan="5" class="dim">{none(`None ${place() ? `in ${place()}` : 'on record'}.`, 'outage')}</td></tr>}>{(e) => (
-              <tr class="go" aria-selected={selected() === e.id} onClick={() => chooseEvent(e.id)}>
-                <td class="cut"><button class={`l${Math.max(1, e.level)}`}>{countryName(e.iso3)}</button></td><td class="n fit">{measure(e)}</td><td class="cut dim">{e.why?.replace(/^.*, s/, 'S')}</td><td class="n fit">{e.open ? 'ongoing' : span(e.t1 - e.t0)}</td><td class="n fit dim">{ago(e.t0, now())}</td>
-              </tr>
-            )}</For></tbody>
-          </table>
-          <p class="note" style={{ 'margin-top': '6px' }}>{set()} A drop that lasts for weeks is often a change in how the networks are run, so it stays an advisory.</p>
-        </section>
+        <Show when={wiki()?.news.length && !theatre()}>
+          <section>
+            <h3>In the news, chosen by Wikipedia’s editors</h3>
+            <ul style={{ 'margin-top': '3px', display: 'grid', gap: '3px' }}><For each={wiki()!.news.slice(0, 6)}>{(x) => <li class="prose" style={{ 'font-size': '11.5px', 'line-height': 1.4 }}>{x.text} <Out url={x.url}>Read more</Out></li>}</For></ul>
+          </section>
+        </Show>
         <section>
           <h3>Unrest and violence in the news{unrest().length ? `, ${num(unrest().length)}` : ''}</h3>
           <p class="note" style={{ margin: '3px 0 6px' }}>Read, labelled and placed by GDELT’s software from world news. Labels and places are sometimes wrong, so GIOS never rates these above an advisory.</p>
@@ -76,9 +75,38 @@ export function Society() {
         <section>
           <h3>Outbreak notices from WHO, 90 days</h3>
           <ul style={{ 'margin-top': '3px' }}><For each={health().slice(0, 12)} fallback={<li class="note">{none(place() ? `None for ${place()}.` : 'None.', 'health')}</li>}>{(e) => (
-            <li><button style={{ display: 'flex', gap: '8px', width: '100%', height: '22px', 'align-items': 'center' }} onClick={() => chooseEvent(e.id)}><span class={`cut l${Math.max(1, e.level)}`} style={{ flex: 1 }}>{e.title}</span><Show when={e.level >= 3}><Badge level={e.level} /></Show><span class="dim mono">{utcDay(e.t0)}</span></button></li>
+            <li><button style={{ display: 'flex', gap: '8px', width: '100%', height: '18.5px', 'align-items': 'center' }} onClick={() => chooseEvent(e.id)}><span class={`cut l${Math.max(1, e.level)}`} style={{ flex: 1 }}>{e.title}</span><Show when={e.level >= 3}><Badge level={e.level} /></Show><span class="dim mono">{utcDay(e.t0)}</span></button></li>
           )}</For></ul>
         </section>
+        <div class="two">
+          <section>
+            <h3>Forced to flee, by home country</h3>
+            <table class="rows" style={{ 'margin-top': '2px' }}>
+              <thead><tr><th>From</th><th class="n fit">Abroad</th><th class="n fit">Inside</th></tr></thead>
+              <tbody><For each={fled().slice(0, 12)} fallback={<tr><td colspan="3" class="dim all">{moved() ? 'UNHCR counts none.' : 'Not received yet.'}</td></tr>}>{([iso, m]) => <tr class="go" onClick={() => go(iso)}><td class="cut"><button class="pick">{countryName(iso)}</button></td><td class="n fit" title="Refugees, asylum seekers and others in need of protection">{short(m.fled + m.fledAsk + (m.oip ?? 0))}</td><td class="n fit" title="Displaced inside their own country">{short(m.idp)}</td></tr>}</For></tbody>
+            </table>
+            <p class="note" style={{ 'margin-top': '3px' }}>UNHCR, {fled()[0]?.[1].year ?? 'latest year'}. Palestinians under UNRWA are counted separately and not here.</p>
+          </section>
+          <section>
+            <h3>{theatre() ? 'Travel advice from the United States' : 'Where the US says do not travel'}</h3>
+            <table class="rows" style={{ 'margin-top': '2px' }}><thead><tr><th>Country</th><th class="fit">Level</th><th class="n fit">Changed</th></tr></thead>
+              <tbody><For each={worst().slice(0, 12)} fallback={<tr><td colspan="3" class="dim all">{advice() ? 'It publishes none for this place.' : 'Not received yet.'}</td></tr>}>{([iso, a]) => <tr class="go" onClick={() => go(iso)}><td class="cut"><button class="pick">{countryName(iso)}</button></td><td class="fit"><Steps level={a.level} /></td><td class="n fit dim">{utcDay(a.t)}</td></tr>}</For></tbody></table>
+            <p class="note" style={{ 'margin-top': '3px' }}>{!theatre() && worst().length > 12 ? `${worst().length} in all, the latest changes first. ` : ''}The Safety page has the reasons, and what the UK says.</p>
+          </section>
+        </div>
+        <Show when={wiki() && !theatre()}>
+          <div class="two">
+            <section>
+              <h3>Most read on Wikipedia, {utcDay(wiki()!.day)}</h3>
+              <table class="rows" style={{ 'margin-top': '2px' }}><tbody><For each={wiki()!.read.slice(0, 12)} fallback={<tr><td class="dim">No list for this day.</td></tr>}>{(r) => <tr title={r.about}><td class="cut"><Out url={r.url}>{r.title}</Out></td><td class="n fit">{short(r.views)}</td></tr>}</For></tbody></table>
+              <p class="note" style={{ 'margin-top': '3px' }}>English edition, page views in one day.</p>
+            </section>
+            <section>
+              <h3>On this day</h3>
+              <ul style={{ 'margin-top': '3px', display: 'grid', gap: '3px' }}><For each={wiki()!.past.slice(0, 7)}>{(x) => <li style={{ display: 'grid', 'grid-template-columns': '32px 1fr', 'line-height': 1.38 }}><span class="mono dim">{x.year}</span><span><Out url={x.url}>{x.text}</Out></span></li>}</For></ul>
+            </section>
+          </div>
+        </Show>
         <Show when={one() && one()!.tone.length > 3} fallback={
           <section>
             <h3>How the world’s news reads, by country</h3>

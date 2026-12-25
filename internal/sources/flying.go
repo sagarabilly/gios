@@ -151,7 +151,7 @@ func ParseMETAR(b []byte, env *Env) (*Result, error) {
 		a.Temp, a.Dew = append(a.Temp, opt(f("temp_c"))), append(a.Dew, opt(f("dewpoint_c")))
 		a.Dir, a.Speed, a.Gust = append(a.Dir, opt(f("wind_dir_degrees"))), append(a.Speed, opt(f("wind_speed_kt"))), append(a.Gust, opt(f("wind_gust_kt")))
 		a.Vis, a.QNH = append(a.Vis, vis), append(a.QNH, optRound(opt(f("altim_in_hg")), 33.8639, 0))
-		a.Wx, a.Ceil, a.Cat = append(a.Wx, strings.Clone(f("wx_string"))), append(a.Ceil, ceil), append(a.Cat, strings.Clone(f("flight_category")))
+		a.Wx, a.Ceil, a.Cat = append(a.Wx, strings.Clone(f("wx_string"))), append(a.Ceil, ceil), append(a.Cat, category(f("flight_category")))
 		a.Raw = append(a.Raw, plain(f("raw_text"), 400))
 	}
 	if len(a.ID) < 20 {
@@ -167,6 +167,16 @@ func ParseMETAR(b []byte, env *Env) (*Result, error) {
 
 // Limits outside which a reading is a broken sensor, not weather.
 var sane = map[string][2]float64{"temp": {-70, 54}, "spd": {0, 110}, "qnh": {900, 1070}}
+
+// category keeps the four known names. The file says "null" where a report
+// lacks the visibility or the ceiling to work one out.
+func category(s string) string {
+	switch s {
+	case "VFR", "MVFR", "IFR", "LIFR":
+		return strings.Clone(s)
+	}
+	return ""
+}
 
 // rank picks the extremes. One faulty thermometer would otherwise always win,
 // so a reading has to agree with the airports around it.

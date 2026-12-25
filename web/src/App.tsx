@@ -1,18 +1,29 @@
 import { createEffect, createMemo, createSignal, ErrorBoundary, For, onCleanup, onMount, Show, type JSX } from 'solid-js'
 import { Dynamic } from 'solid-js/web'
-import { analysis, alerts, boot, chooseEvent, chooseCity, chooseTheatre, city, connect, desk, feeds, isAcked, link, page, selected, setPage, setPlayhead, setRelation, playhead, relation, rev, stats, theatre, type Page } from './state'
+import { analysis, alerts, boot, chooseEvent, chooseCity, chooseTheatre, city, connect, desk, feeds, isAcked, journal, link, page, PAGES, selected, setPage, setPlayhead, setRelation, playhead, relation, rev, stats, theatre, type Page } from './state'
 import './lib/chime'
+import { PAGE } from './lib/icons'
+import { isOn, station } from './lib/tuner'
 import { calm } from './lib/theme'
-import { Bar } from './ui/Bar'
-import { Goto, PAGES } from './ui/Goto'
+import { Bar, Logo } from './ui/Bar'
+import { Goto } from './ui/Goto'
 import { Left } from './ui/Left'
-import { Leaving } from './ui/bits'
+import { Icon, Leaving } from './ui/bits'
 import { Scope } from './ui/Scope'
 import { Strip } from './ui/Strip'
 import { Timeline } from './ui/Timeline'
-import { Alerts, Evidence } from './pages/Alerts'
+import { About } from './pages/About'
+import { Alerts } from './pages/Alerts'
+import { Evidence } from './pages/Evidence'
 import { Fire } from './pages/Fire'
+import { Flying } from './pages/Flying'
+import { Guide } from './pages/Guide'
 import { Links } from './pages/Links'
+import { Log } from './pages/Log'
+import { Networks } from './pages/Networks'
+import { Overview } from './pages/Overview'
+import { Planet } from './pages/Planet'
+import { Radio } from './pages/Radio'
 import { Report } from './pages/Report'
 import { Seismic } from './pages/Seismic'
 import { Society } from './pages/Society'
@@ -20,9 +31,12 @@ import { Space } from './pages/Space'
 import { System } from './pages/System'
 import { Weather } from './pages/Weather'
 
-const SCREENS: Record<Page, () => JSX.Element> = { alerts: Alerts, links: Links, seismic: Seismic, weather: Weather, fire: Fire, space: Space, society: Society, report: Report, system: System }
+const SCREENS: Record<Page, () => JSX.Element> = {
+  overview: Overview, alerts: Alerts, links: Links, seismic: Seismic, weather: Weather, fire: Fire, flying: Flying, planet: Planet, space: Space, society: Society,
+  networks: Networks, guide: Guide, radio: Radio, report: Report, log: Log, system: System, about: About,
+}
 /** Instrument pages get more room; the globe gives way. */
-const width = (p: Page) => (p === 'alerts' ? '408px' : p === 'report' ? '600px' : '680px')
+const width = (p: Page) => (p === 'alerts' ? '400px' : p === 'overview' || p === 'report' || p === 'radio' || p === 'about' ? '580px' : '640px')
 
 export function App() {
   const [failed, setFailed] = createSignal('')
@@ -43,7 +57,10 @@ export function App() {
         else if (playhead() !== null) setPlayhead(null)
         else if (city()) chooseCity(null)
         else if (theatre()) chooseTheatre(null)
-      } else if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey && /^[1-9]$/.test(e.key)) setPage(PAGES[+e.key - 1][0])
+      } else if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const p = PAGES.find((x) => PAGE[x].key === e.key.toLowerCase())
+        if (p) setPage(p)
+      }
     }
     addEventListener('keydown', key)
     onCleanup(() => removeEventListener('keydown', key))
@@ -66,7 +83,7 @@ export function App() {
           <Scope />
           <Timeline />
         </main>
-        <section class="right" aria-label={PAGES.find((x) => x[0] === page())![1]}>
+        <section class="right" aria-label={PAGE[page()].name}>
           <Show when={page()} keyed>{(p) => <ErrorBoundary fallback={(e) => <p class="empty">This page could not be drawn: {String(e.message ?? e)}</p>}>
             <Dynamic component={SCREENS[p]} />
           </ErrorBoundary>}</Show>
@@ -87,11 +104,13 @@ function Rail() {
     links: String(analysis()?.relations.filter((r) => r.grade === 'consistent' || r.grade === 'stated').length || ''),
     report: desk()?.busy ? '…' : '',
     system: String(feeds.filter((f) => f.state === 'failing' || f.state === 'resting').length || ''),
+    log: String(journal().filter((e) => e.lv >= 2 && e.cat !== 'event' && e.t > Date.now() - 3.6e6).length || ''),
+    radio: isOn(station()) ? '♪' : '',
   }))
   return (
     <nav class="rail" aria-label="Pages">
-      <For each={PAGES}>{([k, name, about], i) => (
-        <button aria-current={page() === k} title={`${about}. Key ${i() + 1}`} onClick={() => setPage(k)}><b class={k === 'system' ? 'l2' : ''}>{badge()[k]}</b>{name}</button>
+      <For each={PAGES}>{(k) => (
+        <button aria-current={page() === k} aria-label={PAGE[k].name} title={`${PAGE[k].about}. Key ${PAGE[k].key.toUpperCase()}`} onClick={() => setPage(k)}><Icon d={PAGE[k].icon} size={17} /><span>{PAGE[k].name}</span><b class={k === 'system' || k === 'log' ? 'l2' : ''}>{badge()[k]}</b></button>
       )}</For>
     </nav>
   )
@@ -106,8 +125,7 @@ function Start(p: { failed: string }) {
   ]
   return (
     <div class="start" role="status">
-      <h1>GIOS</h1>
-      <p class="dim">Global Intelligence Overseer System</p>
+      <div class="row" style={{ gap: '16px' }}><Logo size={54} /><div><h1>GIOS</h1><p class="dim">Global Intelligence Overseer System</p></div></div>
       <ul class="mono"><For each={steps()}>{([a, b]) => <li><span>{a}</span><span class={b === 'ready' ? 'good' : b === 'no answer' ? 'l2' : ''}>{b}</span></li>}</For></ul>
       <Show when={p.failed}><p class="note">GIOS could not reach its own server on this computer ({p.failed}). Close this window and start GIOS again.</p></Show>
     </div>

@@ -269,6 +269,7 @@ func fetchWikipedia(ctx context.Context, env *Env) (*Result, error) {
 	return ParseWikipedia(r.Body, env)
 }
 
+// ParseWikipedia reads the front page's own feed.
 func ParseWikipedia(b []byte, env *Env) (*Result, error) {
 	type page struct {
 		Title  string
@@ -331,7 +332,7 @@ func ParseWikipedia(b []byte, env *Env) (*Result, error) {
 		Past []past  `json:"past"`
 	}{News: []story{}, Read: []read{}, Past: []past{}, Day: unix(strings.TrimSuffix(in.Most.Date, "Z"))}
 	for _, n := range in.News {
-		s := story{Text: plain(comment.ReplaceAllString(n.Story, ""), 320)}
+		s := story{Text: stray.ReplaceAllString(plain(comment.ReplaceAllString(n.Story, ""), 320), "$1$2")}
 		if len(n.Links) > 0 {
 			s.URL = link(n.Links[0])
 		}
@@ -713,6 +714,9 @@ type Camera struct {
 	T       int64   `json:"t"`
 	Night   bool    `json:"night,omitempty"`
 }
+
+// The space that a removed link leaves before a comma or full stop.
+var stray = regexp.MustCompile(`\s+([.,;)])(\s|$)`)
 
 var camCode = regexp.MustCompile(`^[A-Za-z0-9_-]{2,40}$`)
 

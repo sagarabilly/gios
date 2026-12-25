@@ -1,8 +1,10 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
-import type { City, CityNow, Ev } from '../lib/types'
-import { compass, measure, num, plural, signed, sky, span } from '../lib/fmt'
-import { beat, boot, chooseCity, chooseEvent, city, cityNow, countryName, events, inScope, layers, none, now, rev, selected, setLayer, theatre, theatreInfo } from '../state'
+import type { Airports, Buoys, City, CityNow, Ev, Metar } from '../lib/types'
+import { airportName, inCountry } from '../lib/flying'
+import { compass, coords, measure, num, plural, signed, sky, span } from '../lib/fmt'
+import { beat, boot, chooseCity, chooseEvent, city, cityNow, countryName, data, events, inScope, layers, none, now, place, rev, selected, setLayer, theatre } from '../state'
 import { Badge, Choice, Key } from '../ui/bits'
+import { lookAt } from '../ui/Scope'
 
 type Sort = 'temp' | 'off' | 'wind' | 'rain'
 
@@ -11,7 +13,7 @@ export function Weather() {
   const [sort, setSort] = createSignal<Sort>('off')
   const live = (kind: Ev['kind']) => {
     rev()
-    theatreInfo()
+    theatre()
     city()
     return [...events.values()].filter((e) => e.kind === kind && inScope(e) && (e.open || e.t1 > beat() - 86400) && e.t0 < beat() + 3 * 86400).sort((a, b) => b.level - a.level || b.t0 - a.t0)
   }
@@ -34,7 +36,6 @@ export function Weather() {
     const key: Record<Sort, (n: CityNow) => number> = { temp: (n) => n.temp!, off: (n) => Math.abs(off(n)), wind: (n) => n.wind ?? 0, rain: (n) => n.rain ?? 0 }
     return list.sort((a, b) => key[sort()](b.n) - key[sort()](a.n)).slice(0, 16)
   })
-  const place = () => city()?.name ?? theatreInfo()?.name
   return (
     <>
       <div class="head"><h2>Weather</h2><span class="fill" />
@@ -58,7 +59,7 @@ export function Weather() {
             <h3>Warnings and floods by country</h3>
             <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fill, minmax(190px, 1fr))', gap: '0 14px', 'margin-top': '4px' }}>
               <For each={by()}>{([iso, [n, hard]]) => (
-                <div style={{ display: 'grid', 'grid-template-columns': '1fr 70px 26px', gap: '7px', height: '21px', 'align-items': 'center' }}>
+                <div style={{ display: 'grid', 'grid-template-columns': '1fr 70px 26px', gap: '7px', height: '17px', 'align-items': 'center' }}>
                   <span class="cut">{countryName(iso)}</span>
                   <span style={{ display: 'flex', height: '7px', gap: '1px' }}><i style={{ width: `${(hard / by()[0][1][0]) * 100}%`, background: 'var(--amber)' }} /><i style={{ width: `${((n - hard) / Math.max(...by().map((x) => x[1][0]))) * 100}%`, background: '#5f7687' }} /></span>
                   <span class="n">{n}</span>
@@ -68,8 +69,9 @@ export function Weather() {
             <p class="note" style={{ 'margin-top': '6px' }}>Amber marks cautions. Countries differ in how freely they warn and in whether they share their feed, so this does not rank danger. India, Pakistan, Nigeria, Brazil, Bangladesh, Ethiopia and Japan send nothing to the WMO hub.</p>
           </section>
         </Show>
-        <section>
-          <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}><h3 style={{ flex: 1 }}>Cities now</h3><Choice<Sort> label="Sort" value={sort()} onPick={setSort} options={[['off', 'Unusual'], ['temp', 'Hot'], ['wind', 'Windy'], ['rain', 'Wet']]} /></div>
+        <Measured />
+        <Show when={cities().length}><section>
+          <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}><h3 style={{ flex: 1 }}>Cities now, modelled</h3><Choice<Sort> label="Sort" value={sort()} onPick={setSort} options={[['off', 'Unusual'], ['temp', 'Hot'], ['wind', 'Windy'], ['rain', 'Wet']]} /></div>
           <table class="rows" style={{ 'margin-top': '5px' }}>
             <thead><tr><th>City</th><th class="n fit">°C</th><th class="n fit" title="Against the past 30 days at this hour">vs month</th><th>Sky</th><th class="n fit">Wind, kt</th><th class="n fit">Rain, mm/h</th></tr></thead>
             <tbody><For each={cities()}>{({ c, n }) => (
@@ -79,13 +81,47 @@ export function Weather() {
               </tr>
             )}</For></tbody>
           </table>
-          <Show when={!cities().length}><p class="note">City weather has not arrived yet.</p></Show>
-        </section>
+        </section></Show>
         <Show when={layers.field !== 'none'}><p class="note">The coloured field is a NOAA GFS forecast, not a measurement. <Key onPress={() => setLayer('isobars', !layers.isobars)}>{layers.isobars ? 'Hide' : 'Show'} pressure lines</Key></p></Show>
       </div></div>
     </>
   )
 }
+/** The extremes that instruments read right now, on land and at sea. */
+function Measured() {
+  const metar = data<Metar>('metar')
+  const ports = data<Airports>('airports')
+  const buoys = data<Buoys>('buoys')
+  const here = createMemo(() => (metar() && ports() && theatre() ? inCountry(metar()!, ports()!, theatre()!) : null))
+  const top = (all: number[] | undefined, v: (number | null)[] | undefined, s: 1 | -1) => (here() ? [...here()!].filter((i) => v?.[i] != null).sort((a, b) => (v![b]! - v![a]!) * s) : (all ?? [])).slice(0, 6)
+  const minus = (x: string) => x.replace('-', '−')
+  const waves = createMemo(() => { const b = buoys(); return b ? b.wave.map((v, i) => [v, i] as const).filter((x): x is readonly [number, number] => x[0] !== null).sort((x, y) => y[0] - x[0]).slice(0, 6).map((x) => x[1]) : [] })
+  const Col = (p: { name: string; rows: number[]; v: (i: number) => string }) => (
+    <section>
+      <h3>{p.name}</h3>
+      <table class="rows" style={{ 'margin-top': '2px' }}><tbody><For each={p.rows} fallback={<tr><td class="dim">{metar() ? 'No report' : 'Not received yet'}</td></tr>}>{(i) => <tr class="go" title={metar()!.raw[i]} onClick={() => lookAt(metar()!.lat[i], metar()!.lon[i], 0.3)}><td class="cut">{airportName(ports(), metar()!.id[i])} <span class="dim">{theatre() ? '' : ports()?.[metar()!.id[i]]?.[2]}</span></td><td class="n fit">{p.v(i)}</td></tr>}</For></tbody></table>
+    </section>
+  )
+  return (
+    <section>
+      <h3>Measured now, at {metar() ? num(here()?.length ?? metar()!.id.length) : '…'} airports{theatre() ? '' : ` and ${buoys() ? num(buoys()!.id.length) : '…'} buoys`}</h3>
+      <div class="three" style={{ 'margin-top': '5px' }}>
+        <Col name="Hottest" rows={top(metar()?.hot, metar()?.temp, 1)} v={(i) => `${minus(num(metar()!.temp[i]))}°C`} />
+        <Col name="Coldest" rows={top(metar()?.cold, metar()?.temp, -1)} v={(i) => `${minus(num(metar()!.temp[i]))}°C`} />
+        <Col name="Windiest" rows={top(metar()?.windy, metar()?.spd, 1)} v={(i) => `${num(metar()!.spd[i])} kt`} />
+        <Show when={!theatre()} fallback={<Col name="Lowest pressure" rows={top(metar()?.low, metar()?.qnh, -1)} v={(i) => `${num(metar()!.qnh[i])} hPa`} />}>
+          <Col name="Lowest pressure" rows={top(metar()?.low, metar()?.qnh, -1)} v={(i) => `${num(metar()!.qnh[i])} hPa`} />
+          <Col name="Highest pressure" rows={top(metar()?.high, metar()?.qnh, 1)} v={(i) => `${num(metar()!.qnh[i])} hPa`} />
+          <section>
+            <h3>Highest waves</h3>
+            <table class="rows" style={{ 'margin-top': '2px' }}><tbody><For each={waves()} fallback={<tr><td class="dim">Not received yet</td></tr>}>{(i) => <tr class="go" onClick={() => lookAt(buoys()!.lat[i], buoys()!.lon[i], 0.4)}><td class="cut">{coords(buoys()!.lat[i], buoys()!.lon[i], 0)} <span class="dim">{buoys()!.id[i]}</span></td><td class="n fit">{num(buoys()!.wave[i], 1)} m</td></tr>}</For></tbody></table>
+          </section>
+        </Show>
+      </div>
+    </section>
+  )
+}
+
 const NO_FEED = new Set(['IND', 'PAK', 'NGA', 'BRA', 'BGD', 'ETH', 'JPN'])
 const silent = (iso: string | null) => (iso && NO_FEED.has(iso) ? 'This country does not share its warnings with the WMO hub, so there may be warnings GIOS cannot see. Check the national weather service.' : none('No warning is in force.', 'weather'))
 
@@ -108,12 +144,12 @@ export function List(p: { title: string; list: Ev[]; empty: string; most?: numbe
       <h3>{p.title}{p.list.length ? `, ${p.list.length}` : ''}</h3>
       <ul style={{ 'margin-top': '3px' }}>
         <For each={p.list.slice(0, most())} fallback={<li class="note">{p.empty}</li>}>{(e) => (
-          <li><button style={{ display: 'flex', gap: '8px', width: '100%', height: '22px', 'align-items': 'center' }} aria-current={selected() === e.id} title={e.why} onClick={() => chooseEvent(e.id)}>
+          <li><button style={{ display: 'flex', gap: '8px', width: '100%', height: '18.5px', 'align-items': 'center' }} aria-current={selected() === e.id} title={e.why} onClick={() => chooseEvent(e.id)}>
             <span class={`cut l${Math.max(1, e.level)}`} style={{ flex: 1 }}>{e.title}</span><Show when={e.level >= 3}><Badge level={e.level} /></Show><span class="dim mono" style={{ 'font-size': '11px' }}>{e.t0 > now() ? `in ${span(e.t0 - now())}` : span(now() - e.t0)}</span>
           </button></li>
         )}</For>
       </ul>
-      <Show when={p.list.length > (p.most ?? 16)}><button class="swap" style={{ color: 'var(--cyan)', height: '22px' }} onClick={() => setAll(!all())}>{all() ? 'Show fewer' : `Show all ${plural(p.list.length, 'entry', 'entries')}`}</button></Show>
+      <Show when={p.list.length > (p.most ?? 16)}><button class="swap" style={{ color: 'var(--cyan)', height: '18.5px' }} onClick={() => setAll(!all())}>{all() ? 'Show fewer' : `Show all ${plural(p.list.length, 'entry', 'entries')}`}</button></Show>
     </section>
   )
 }

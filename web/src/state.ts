@@ -3,11 +3,12 @@
  * picture once and then only changes. Filtering, scrubbing through time and
  * ranking all happen here, so they answer at once.
  */
-import { batch, createMemo, createRoot, createSignal, untrack, type Accessor } from 'solid-js'
+import { batch, createMemo, createResource, createRoot, createSignal, untrack, type Accessor } from 'solid-js'
 import { createStore, reconcile } from 'solid-js/store'
-import type { Analysis, Boot, City, CityNow, Desk, Ev, Feed, Kind, Level, Relation, Stats, Theatre } from './lib/types'
+import type { Analysis, Boot, City, CityNow, Desk, Entry, Ev, Feed, Kind, Land, Level, Relation, Safety, Stats, Theatre } from './lib/types'
 import { distance } from './lib/sphere'
 import { isOver } from './lib/spell'
+import { merge } from './lib/journal'
 
 export async function get<T>(path: string): Promise<T> {
   const r = await fetch(path)
@@ -157,6 +158,8 @@ export const hushed = createRoot(() =>
     return quiet.filter(early).length * 2 > quiet.length ? 'waiting' : 'silent'
   }),
 )
+/** Whether any of these feeds has kept silent for too long to trust what is missing from its data. */
+export const asleep = (...ids: string[]) => silent().some((f) => ids.includes(f.id))
 /** What stands where a list is empty: the calm words only if someone would have told otherwise. */
 export const none = (calm: string, ...of: Kind[]) => {
   const why = of.map((k) => blind().get(k))
@@ -204,10 +207,54 @@ export const cityNow = createRoot(() => {
 })
 export const stats = createRoot(() => data<Record<string, Stats>>('stats'))
 
+/** Emergency numbers of every country, asked for once, by whoever needs them first. */
+export const safety = createRoot(() => {
+  const [all, setAll] = createSignal<Safety>()
+  let asked = false
+  return () => {
+    if (!asked) {
+      asked = true
+      get<Safety>('/api/safety').then(setAll, () => (asked = false))
+    }
+    return all()
+  }
+})
+
+// ----------------------------------------------------------------- journal
+
+/** What GIOS has done and noticed, oldest first. */
+export const [journal, setJournal] = createSignal<Entry[]>([])
+const write = (more: Entry[]) => setJournal(merge(journal(), more, 6000))
+/** The song or programme each radio station says it is playing. */
+export const [playing, setPlaying] = createSignal<{ id: string; title: string }>({ id: '', title: '' })
+
 // ------------------------------------------------------------- selection
 
-export type Page = 'alerts' | 'links' | 'seismic' | 'weather' | 'fire' | 'space' | 'society' | 'report' | 'system'
-export const [page, setPage] = createSignal<Page>('alerts')
+export const PAGES = ['overview', 'alerts', 'links', 'seismic', 'weather', 'fire', 'flying', 'planet', 'space', 'society', 'networks', 'guide', 'radio', 'report', 'log', 'system', 'about'] as const
+export type Page = (typeof PAGES)[number]
+/** What the user has set, kept in this browser and nowhere else. */
+export interface Settings {
+  start: Page; home: number // a city's number, or 0 to go by this computer's clock
+  watch: number // km around home
+  notify: boolean; volume: number
+  follow: boolean // the globe shows what the open page is about
+}
+const recall = <V extends object>(key: string, or: V): V => {
+  try {
+    return { ...or, ...(JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<V>) }
+  } catch {
+    return { ...or }
+  }
+}
+export const [settings, keepSettings] = createStore<Settings>(recall('gios.settings', { start: 'overview', home: 0, watch: 500, notify: false, volume: 0.7, follow: true }))
+export function setSetting<K extends keyof Settings>(k: K, v: Settings[K]) {
+  keepSettings(k as any, v as any)
+  localStorage.setItem('gios.settings', JSON.stringify({ ...settings }))
+}
+
+const [page, movePage] = createSignal<Page>(PAGES.includes(settings.start) ? settings.start : 'overview')
+export { page }
+/** The country being looked at, by its three letters. Any country will do, not only the monitored ones. */
 export const [theatre, setTheatre] = createSignal<string | null>(null)
 export const [city, setCity] = createSignal<City | null>(null)
 /** The street map replaces the globe while a city is open. */
@@ -216,7 +263,14 @@ export const [selected, setSelected] = createSignal<string | null>(null)
 export const [relation, setRelation] = createSignal<string | null>(null)
 
 export const theatreInfo = createRoot(() => createMemo<Theatre | undefined>(() => boot()?.theatres.find((t) => t.iso3 === theatre())))
-export const countryName = (iso?: string) => (iso && boot()?.countries[iso]) || ''
+export const countryName = (iso?: string | null) => (iso && boot()?.countries[iso]) || ''
+/** The open country's outline, centre and region. */
+export const land = createRoot(() => {
+  const [l] = createResource(theatre, (iso) => get<Land>(`/api/country/${iso}`).catch(() => undefined))
+  return () => (l.latest?.iso3 === theatre() ? l.latest : undefined)
+})
+/** The name of what the pages are narrowed to, or nothing for the whole world. */
+export const place = () => city()?.name ?? theatreInfo()?.name ?? countryName(theatre())
 export const kindInfo = (k: Kind) => boot()?.kinds.find((x) => x.kind === k)
 export const kindCode = (k: Kind) => kindInfo(k)?.code ?? 'NEW'
 
@@ -367,22 +421,56 @@ export interface Layers {
   field: 'none' | 'temp' | 'rain' | 'wind' | 'press'
   clouds: boolean; night: boolean; borders: boolean; wind: boolean; isobars: boolean; aurora: boolean
   fires: boolean; flights: boolean; sats: boolean; links: boolean; labels: boolean; graticule: boolean
+  plates: boolean; volcanoes: boolean; airports: boolean; sigmets: boolean; sea: boolean
+  /** One set of satellite measurements laid over the map, and one fact by which countries are shaded. */
+  overlay: string; shade: string
 }
 const defaults: Layers = {
   base: 'tactical', field: 'none', clouds: true, night: true, borders: true, wind: true, isobars: false, aurora: true,
   fires: true, flights: true, sats: false, links: true, labels: true, graticule: true,
+  plates: false, volcanoes: false, airports: false, sigmets: false, sea: false, overlay: '', shade: '',
 }
-const saved = (() => {
-  try {
-    return JSON.parse(localStorage.getItem('gios.layers') ?? '{}') as Partial<Layers>
-  } catch {
-    return {}
-  }
-})()
-export const [layers, setLayerStore] = createStore<Layers>({ ...defaults, ...saved })
+const [chosen, setChosen] = createStore<Layers>(recall('gios.layers', defaults))
+/** What each page adds to the globe or clears away while it is open. */
+export const PAGE_LAYERS: Partial<Record<Page, Partial<Layers>>> = {
+  seismic: { plates: true, volcanoes: true, wind: false, fires: false, flights: false },
+  weather: { sea: true, flights: false, fires: false },
+  fire: { flights: false, wind: true },
+  flying: { airports: true, sigmets: true, flights: true, fires: false, wind: false },
+  planet: { overlay: 'sst', clouds: false, wind: false, fires: false, flights: false, aurora: false },
+  space: { sats: true, aurora: true, flights: false, fires: false, wind: false },
+  society: { flights: false, wind: false, fires: false },
+  guide: { shade: 'advice', clouds: false, wind: false, fires: false, flights: false },
+}
+/** Changes made by hand while a page is open. They last until another page is opened. */
+const [byPage, setByPage] = createSignal<Partial<Layers>>({})
+const preset = (k: keyof Layers): unknown => {
+  if (!settings.follow) return undefined
+  const own = byPage()
+  return k in own ? own[k] : PAGE_LAYERS[page()]?.[k]
+}
+/** The layers as they stand: what the user chose, changed by the open page if that is wanted. */
+export const layers = new Proxy(chosen, { get: (_, k) => preset(k as keyof Layers) ?? chosen[k as keyof Layers] }) as Readonly<Layers>
+export const layerList = (): Layers => Object.fromEntries((Object.keys(defaults) as (keyof Layers)[]).map((k) => [k, layers[k]])) as unknown as Layers
 export function setLayer<K extends keyof Layers>(k: K, v: Layers[K]) {
-  setLayerStore(k as any, v as any)
-  localStorage.setItem('gios.layers', JSON.stringify({ ...layers }))
+  if (settings.follow && k in (PAGE_LAYERS[page()] ?? {})) return void setByPage({ ...byPage(), [k]: v })
+  setChosen(k as any, v as any)
+  localStorage.setItem('gios.layers', JSON.stringify({ ...chosen }))
+}
+export function setPage(p: Page) {
+  batch(() => {
+    if (p !== page()) setByPage({})
+    movePage(p)
+  })
+}
+/** Follows a reference from the journal: an event, a link, a country or a page. */
+export function follow(ref?: string) {
+  if (!ref) return
+  const [what, id] = [ref.slice(0, ref.indexOf(':')), ref.slice(ref.indexOf(':') + 1)]
+  if (what === 'page') setPage(id as Page)
+  else if (what === 'guide') batch(() => (chooseTheatre(id), setPage('guide')))
+  else if (what === 'rel') batch(() => (setPage('links'), chooseRelation(id)))
+  else chooseEvent(ref)
 }
 
 // ------------------------------------------------------------- connection
@@ -394,16 +482,19 @@ export async function connect() {
     setFeeds([])
   })
   const load = async () => {
-    const [s, a, r] = await Promise.all([
+    const [s, a, r, l] = await Promise.all([
       get<{ feeds: Feed[] }>('/api/sources'),
       get<Analysis | null>('/api/analysis'),
       get<{ days: string[] | null; desk: Desk }>('/api/reports'),
+      get<Entry[] | null>('/api/log'),
     ])
     batch(() => {
       setFeeds(reconcile(s.feeds, { key: 'id' }))
       setAnalysis(a)
       setDesk(r.desk)
       setReportDays(r.days ?? [])
+      if (l?.length && l.at(-1)!.id < (journal().at(-1)?.id ?? 0)) setJournal([]) // the program was started anew
+      write(l ?? [])
     })
   }
   const es = new EventSource('/api/stream')
@@ -434,6 +525,8 @@ export async function connect() {
   })
   es.addEventListener('analysis', () => void get<Analysis | null>('/api/analysis').then(setAnalysis, () => {}))
   es.addEventListener('report', () => void refreshReports())
+  es.addEventListener('log', (m) => write(JSON.parse(m.data)))
+  es.addEventListener('playing', (m) => setPlaying(JSON.parse(m.data)))
   es.onerror = () => setLink('lost')
 }
 export async function refreshReports() {

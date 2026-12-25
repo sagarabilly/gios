@@ -1,0 +1,482 @@
+import { createMemo, createResource, createSignal, For, Show, type JSX } from 'solid-js'
+import type { Advice, Airports, Buoys, City, Entry, Ev, Faa, Fleet, Guide as Local, Ice, Kev, Kind, Launch, Metar, Nino, Series, Sigmet, Station, Uprooted, Warming, Wiki } from '../lib/types'
+import { ADVICE, adviceLevel } from '../lib/facts'
+import { airportName, CATEGORIES, CATEGORY, hazard, inCountry, nearestReport } from '../lib/flying'
+import { ago, airInk, aqi, clock, compass, describeAge, isoDay, measure, num, plural, short, signed, sky, span, stormScale, utc, utcDay, xrayClass } from '../lib/fmt'
+import { moon, moonPath, nextMoon, nextPass } from '../lib/heavens'
+import { homeCity, nearHome } from '../lib/home'
+import { PAGE } from '../lib/icons'
+import { population, worldPopulation } from '../lib/people'
+import { AMBER, INK, LEVEL_INK, RED } from '../lib/theme'
+import { isOn, toggle } from '../lib/tuner'
+import {
+  activeAll, alerts, analysis, asleep, beat, blind, boot, chooseCity, chooseEvent, chooseTheatre, cityNow, countryName, data, events, fed, feeds, follow, get, inScope, journal, live, none, now, place, rev, safety, setPage, settings, stats, theatre, time, type Page,
+} from '../state'
+import { useWidth, Glyph, Icon, Live } from '../ui/bits'
+import { Spark, type Pt } from '../ui/chart'
+import { NumberLine, Steps } from '../ui/safe'
+import { nth, PLAY, STOP } from '../ui/Strip'
+import { Bands } from './Fire'
+import { json2satrec } from 'satellite.js'
+
+/** One small instrument. Its name opens the page that has the rest. */
+function Tile(p: { name: string; page: Page; side?: JSX.Element; wide?: boolean; go?: () => void; children: JSX.Element }) {
+  return (
+    <section class="tile" classList={{ wide: p.wide }} aria-label={p.name}>
+      <header><button onClick={() => (p.go ? p.go() : setPage(p.page))} title={PAGE[p.page].about}><Icon d={PAGE[p.page].icon} size={12} /><span class="cut">{p.name}</span></button><span>{p.side}</span></header>
+      {p.children}
+    </section>
+  )
+}
+function Kv(p: { k: JSX.Element; v: JSX.Element; ink?: string; go?: () => void; title?: string }) {
+  return <Show when={p.go} fallback={<div class="kv" title={p.title}><span class="dim">{p.k}</span><span class={p.ink}>{p.v}</span></div>}><button class="kv" title={p.title} onClick={() => p.go!()}><span>{p.k}</span><span class={p.ink}>{p.v}</span></button></Show>
+}
+const minus = (s: string) => s.replace('-', '−')
+
+/** Every instrument at a glance, for the world or for the place that is open. */
+export function Overview() {
+  const pick = (k: Kind, back = 1) => {
+    rev()
+    const t = live() ? beat() : time()
+    return [...events.values()].filter((e) => e.kind === k && inScope(e) && e.t0 <= t && (e.open || Math.max(e.t0, e.t1) > t - back * 86400))
+  }
+  const local = () => !!theatre()
+  return (
+    <>
+      <div class="head"><h2>Overview</h2><span class="dim cut">{place() || 'Whole world'}</span><span class="fill" /><Show when={!live()} fallback={<span class="dim mono">{utcDay(now())}, {utc(now())} UTC</span>}><span class="l2">Alerts and events as they stood then</span></Show></div>
+      <div class="scroll">
+        <div class="tiles">
+          <Urgent />
+          <Show when={local()} fallback={<Home />}><Sos iso={theatre()!} /></Show>
+          <Quakes list={pick('quake')} />
+          <Weather storm={pick('storm')} flood={pick('flood')} warn={pick('weather')} drought={pick('drought')} />
+          <Stations />
+          <Show when={!local()} fallback={<Trip iso={theatre()!} />}><Seas tsunami={pick('tsunami', 3)} /></Show>
+          <Volcano list={pick('volcano')} />
+          <Fires list={pick('fire')} />
+          <Air />
+          <Flying />
+          <Show when={!local()} fallback={<Listen iso={theatre()!} />}><Sun /><Sky /><Planet /></Show>
+          <Networks list={pick('outage', 3)} />
+          <Society health={pick('health', 30)} unrest={pick('unrest', 3)} />
+          <Findings />
+          <People />
+          <News />
+          <Show when={!local()}><Reading /></Show>
+          <Feeds />
+          <Lines />
+        </div>
+        <Show when={!local()}><p class="note" style={{ padding: '7px 10px 12px' }}>White is measured or reported, magenta is calculated. Press a title for the whole page, or a country on the globe to turn every instrument to that country.</p></Show>
+      </div>
+    </>
+  )
+}
+
+// ---------------------------------------------------------------- urgent
+
+function Urgent() {
+  const n = (l: number) => alerts().filter((e) => e.level === l).length
+  const list = createMemo(() => alerts().filter((e) => e.level >= 2).slice(0, 5))
+  const dark = () => blind().size
+  return (
+    <Tile name="Needs attention" page="alerts" wide side={dark() ? <span class="l2">{plural(dark(), 'kind')} not known</span> : `${plural(n(1), 'advisory', 'advisories')}`}>
+      <div class="row" style={{ gap: '12px', 'align-items': 'flex-start' }}>
+        <div style={{ flex: 'none' }}>
+          <div class="big" classList={{ l3: n(3) > 0, dim: !n(3) }}><Live v={n(3)} /></div><div class="dim" style={{ 'font-size': '9.5px' }}>warnings</div>
+          <div class="big" classList={{ l2: n(2) > 0, dim: !n(2) }} style={{ 'margin-top': '3px' }}><Live v={n(2)} /></div><div class="dim" style={{ 'font-size': '9.5px' }}>cautions</div>
+        </div>
+        <div class="fill"><For each={list()} fallback={<p class="dim">{dark() ? 'Some feeds have not answered, so there may be alerts GIOS cannot see.' : `Nothing serious ${place() ? `in ${place()} ` : ''}right now.`}</p>}>{(e) => (
+          <button class="kv" onClick={() => chooseEvent(e.id)} title={e.why}><span class="row" style={{ gap: '5px' }}><span class={`l${e.level}`}><Glyph kind={e.kind} size={11} /></span><span class="cut">{e.title}</span></span><span class="dim">{describeAge(e, time()).replace(/^for /, '')}</span></button>
+        )}</For></div>
+      </div>
+    </Tile>
+  )
+}
+
+/** The city the reader most likely sits in, or the one named in the settings. */
+function Home() {
+  const metar = data<Metar>('metar')
+  const h = createMemo(() => homeCity())
+  const n = () => h() && cityNow(h()!.id)
+  const close = createMemo(() => (beat(), nearHome()))
+  const real = createMemo(() => h() && nearestReport(metar(), h()!.lat, h()!.lon, 45))
+  return (
+    <Tile name={h() ? `Near ${h()!.name}` : 'Near you'} page="overview" go={() => h() && chooseCity(h()!)} side={h() && clock(now(), h()!.tz)}>
+      <Show when={h()} fallback={<p class="dim">No monitored city shares your clock. Choose one under System, Settings.</p>}>{(c) => (
+        <>
+          <div class="big calc">{num(n()?.temp)}°<small>{sky(n()?.code)}</small></div>
+          <Show when={real()}>{(r) => <Kv k={`Measured, ${num(r().km)} km away`} v={`${minus(num(metar()!.temp[r().i]))}°`} title={metar()!.raw[r().i]} />}</Show>
+          <Kv k="Air quality" v={aqi(n()?.aqi)} ink={airInk(n()?.aqi)} />
+          <Show when={close()[0]} fallback={<Kv k={`Within ${num(settings.watch)} km`} v="no alert" ink="good" />}>{(x) => <Kv k={x().e.title} v={`${num(x().km)} km`} ink={`l${x().e.level}`} go={() => chooseEvent(x().e.id)} title={x().e.why} />}</Show>
+          <button class="kv" onClick={() => { chooseTheatre(c().iso3); setPage('guide') }}><NumberLine iso={c().iso3} /></button>
+        </>
+      )}</Show>
+    </Tile>
+  )
+}
+
+function Sos(p: { iso: string }) {
+  const n = () => safety()?.countries[p.iso]
+  const rows = () => (['any', 'police', 'ambulance', 'fire'] as const).filter((k) => n()?.core[k])
+  return (
+    <Tile name="Emergency numbers" page="guide">
+      <Show when={rows().length} fallback={<p class="dim">{safety() ? 'No list gives a number for this place.' : 'Loading'}</p>}>
+        <For each={rows()}>{(k) => <Kv k={{ any: 'Any emergency', police: 'Police', ambulance: 'Ambulance', fire: 'Fire' }[k]} v={<b style={{ 'font-size': '12px' }}>{n()!.core[k]!.map((x) => x.n).slice(0, 2).join(', ')}</b>} />}</For>
+        <Show when={n()?.more?.[0]}>{(m) => <Kv k={m().for} v={m().n} title={m().for} />}</Show>
+      </Show>
+    </Tile>
+  )
+}
+function Trip(p: { iso: string }) {
+  const advice = data<Record<string, Advice>>('advice')
+  const [g] = createResource(() => p.iso, (iso) => get<Local>(`/api/guide/${iso}`).catch(() => null))
+  const a = () => advice()?.[p.iso]
+  const day = () => g.latest?.holidays.find((h) => h.date >= isoDay(now()))
+  return (
+    <Tile name="Travel advice" page="guide" side={a() && utcDay(a()!.t)}>
+      <Show when={a()} fallback={<p class="dim">{advice() ? 'The US publishes none for this place.' : 'Not received yet'}</p>}>{(x) => <><div class="row" style={{ gap: '6px' }}><Steps level={x().level} /><span class={`cut l${adviceLevel(x().level)}`}>{ADVICE[x().level]}</span></div><p class="dim" style={{ 'font-size': '10px', display: '-webkit-box', '-webkit-line-clamp': 2, '-webkit-box-orient': 'vertical', overflow: 'hidden', margin: '2px 0' }}>{x().why}</p></>}</Show>
+      <Show when={day()}>{(h) => <Kv k={`Next holiday: ${h().name}`} v={h().date === isoDay(now()) ? 'today' : utcDay(Date.parse(h().date + 'T00:00Z') / 1000)} />}</Show>
+    </Tile>
+  )
+}
+
+// ---------------------------------------------------------------- hazards
+
+function Quakes(p: { list: Ev[] }) {
+  const [w, ref] = useWidth()
+  const H = 34
+  const list = () => p.list.filter((e) => (e.mag ?? 0) >= 2.5)
+  const big = () => list().filter((e) => (e.mag ?? 0) >= 4.5).length
+  const top = () => [...list()].sort((a, b) => (b.mag ?? 0) - (a.mag ?? 0))[0]
+  const from = () => (live() ? beat() : time()) - 86400
+  return (
+    <Tile name="Earthquakes" page="seismic" side="24 h">
+      <div class="big">{blind().has('quake') ? '–' : <Live v={big()} />}<small>of M 4.5+, {num(p.list.length)} in all</small></div>
+      <div ref={ref} style={{ margin: '3px 0 2px' }}><svg width={w()} height={H} role="img" aria-label="Earthquakes of the past day by time and magnitude" style={{ display: 'block' }}>
+        <line x1="0" x2={w()} y1={H - 0.5} y2={H - 0.5} stroke="#2a3b49" />
+        <For each={list()}>{(e) => { const x = () => ((e.t0 - from()) / 86400) * w(), y = () => H - Math.max(2, (((e.mag ?? 0) - 2) / 6) * H); return <line x1={x()} x2={x()} y1={H} y2={y()} stroke={(e.mag ?? 0) >= 4.5 ? LEVEL_INK[Math.max(1, e.level)] : '#44596a'} stroke-width={(e.mag ?? 0) >= 4.5 ? 1.8 : 1}><title>{e.title}</title></line> }}</For>
+      </svg></div>
+      <Show when={top()} fallback={<p class="dim">{none('None recorded.', 'quake')}</p>}>{(e) => <Kv k={e().title.replace(/^M [\d.]+, /, '')} v={`M ${e().mag?.toFixed(1)}`} ink={`l${Math.max(1, e().level)}`} go={() => chooseEvent(e().id)} />}</Show>
+    </Tile>
+  )
+}
+
+function Weather(p: { storm: Ev[]; flood: Ev[]; warn: Ev[]; drought: Ev[] }) {
+  const top = () => [...p.storm].sort((a, b) => (b.now ?? b.mag ?? 0) - (a.now ?? a.mag ?? 0))[0]
+  const count = (l: Ev[], k: Kind) => (l.length ? num(l.length) : blind().has(k) ? 'not known' : 'none')
+  const bad = (l: Ev[]) => l.filter((e) => e.level >= 2).length
+  const ink = (l: Ev[]) => (l.some((e) => e.level === 3) ? 'l3' : bad(l) ? 'l2' : '')
+  return (
+    <Tile name="Storms and floods" page="weather">
+      <Show when={top()} fallback={<Kv k="Tropical cyclones" v={count(p.storm, 'storm')} />}>{(e) => <><button class={`big l${Math.max(1, e().level)} cut`} style={{ display: 'block', width: '100%', 'font-size': '14px' }} onClick={() => chooseEvent(e().id)}>{e().title.replace(/^(Tropical (Cyclone|Storm|Depression)|Typhoon|Hurricane) /, '')}</button><Kv k={`${plural(p.storm.length, 'cyclone')}, strongest`} v={measure(e())} /></>}</Show>
+      <Kv k="Official warnings" v={count(p.warn, 'weather')} ink={ink(p.warn)} go={() => setPage('weather')} />
+      <Kv k="Floods" v={count(p.flood, 'flood')} ink={ink(p.flood)} go={() => setPage('weather')} />
+      <Kv k="Droughts" v={count(p.drought, 'drought')} ink={ink(p.drought)} go={() => setPage('weather')} />
+    </Tile>
+  )
+}
+
+/** Thermometers and wind vanes at airports: measured, not modelled. */
+function Stations() {
+  const metar = data<Metar>('metar')
+  const ports = data<Airports>('airports')
+  const x = createMemo(() => {
+    const m = metar(), a = ports(), iso = theatre()
+    if (!m || !a) return null
+    if (!iso) return { n: m.id.length, hot: m.hot[0], cold: m.cold[0], windy: m.windy[0], low: m.low[0] }
+    const l = inCountry(m, a, iso)
+    const best = (v: (number | null)[], s: 1 | -1) => l.reduce<number | undefined>((b, i) => (v[i] !== null && (b === undefined || v[i]! * s > v[b]! * s) ? i : b), undefined)
+    return { n: l.length, hot: best(m.temp, 1), cold: best(m.temp, -1), windy: best(m.spd, 1), low: best(m.qnh, -1) }
+  })
+  const row = (name: string, i: number | undefined, v: (m: Metar, i: number) => string) => <Show when={i !== undefined}><Kv k={<>{name} <span class="dim">{airportName(ports(), metar()!.id[i!]).split(',')[0]}{theatre() ? '' : ` ${ports()?.[metar()!.id[i!]]?.[2] ?? ''}`}</span></>} v={v(metar()!, i!)} title={metar()!.raw[i!]} go={() => setPage('flying')} /></Show>
+  return (
+    <Tile name="Measured now" page="weather" side={x() ? plural(x()!.n, 'station') : ''}>
+      <Show when={x()?.n} fallback={<p class="dim">{x() ? 'No airport here shares its report.' : asleep('metar') ? 'The airport reports have not arrived lately.' : 'Waiting for the airport reports.'}</p>}>
+        {row('Hottest', x()!.hot, (m, i) => `${minus(num(m.temp[i]))}°C`)}
+        {row('Coldest', x()!.cold, (m, i) => `${minus(num(m.temp[i]))}°C`)}
+        {row('Windiest', x()!.windy, (m, i) => `${num(m.spd[i])} kt`)}
+        {row('Lowest pressure', x()!.low, (m, i) => `${num(m.qnh[i])} hPa`)}
+      </Show>
+    </Tile>
+  )
+}
+
+function Seas(p: { tsunami: Ev[] }) {
+  const buoys = data<Buoys>('buoys')
+  const best = (v: (number | null)[] | undefined, s: 1 | -1) => v?.reduce<number>((b, x, i) => (x !== null && (b < 0 || x * s > v[b]! * s) ? i : b), -1) ?? -1
+  const wave = createMemo(() => best(buoys()?.wave, 1))
+  const warm = createMemo(() => best(buoys()?.sea, 1))
+  const wind = createMemo(() => best(buoys()?.wind, 1))
+  const at = (i: number) => `${Math.abs(buoys()!.lat[i]).toFixed(0)}°${buoys()!.lat[i] >= 0 ? 'N' : 'S'} ${Math.abs(buoys()!.lon[i]).toFixed(0)}°${buoys()!.lon[i] >= 0 ? 'E' : 'W'}`
+  const worst = () => [...p.tsunami].sort((a, b) => b.level - a.level || b.t0 - a.t0)[0]
+  return (
+    <Tile name="Seas" page="weather" side={buoys() ? plural(buoys()!.id.length, 'buoy') : ''}>
+      <Show when={wave() >= 0} fallback={<p class="dim">{asleep('buoys') ? 'The buoys have not reported lately.' : 'Waiting for the buoys.'}</p>}>
+        <div class="big">{num(buoys()!.wave[wave()], 1)}<small>m, highest waves, {at(wave())}</small></div>
+        <Show when={wind() >= 0}><Kv k={`Strongest wind, ${at(wind())}`} v={`${num(buoys()!.wind[wind()])} kt`} /></Show>
+        <Show when={warm() >= 0}><Kv k={`Warmest water, ${at(warm())}`} v={`${num(buoys()!.sea[warm()], 1)}°C`} /></Show>
+      </Show>
+      <Show when={worst()} fallback={<Kv k="Tsunami bulletins, 3 days" v={blind().has('tsunami') ? 'not known' : 'none'} />}>{(e) => <Kv k={e().title} v={`${ago(e().t0, now())} ago`} ink={`l${e().level}`} go={() => chooseEvent(e().id)} />}</Show>
+    </Tile>
+  )
+}
+
+function Volcano(p: { list: Ev[] }) {
+  const ash = data<Sigmet[]>('sigmet')
+  const list = createMemo(() => [...p.list].sort((a, b) => b.level - a.level || b.t0 - a.t0))
+  const clouds = createMemo(() => (ash() ?? []).filter((s) => s.haz === 'VA' && s.to > beat()))
+  return (
+    <Tile name="Volcanoes" page="seismic" side={list().length ? `${list().length} restless` : ''}>
+      <For each={list().slice(0, theatre() ? 4 : 3)} fallback={<p class="dim">{none('None restless.', 'volcano')}</p>}>{(e) => <Kv k={e.title.replace(/ volcano\b.*$/, '')} v={/colour (\w+)/i.exec(e.why ?? '')?.[1] ?? (e.open ? 'active' : describeAge(e, now()))} ink={`l${e.level}`} go={() => chooseEvent(e.id)} title={e.why} />}</For>
+      <Show when={!theatre()}><Kv k="Ash warnings to pilots" v={ash() ? clouds().length || 'none' : '–'} ink={clouds().length ? 'l2' : ''} go={() => setPage('flying')} /></Show>
+    </Tile>
+  )
+}
+
+function Fires(p: { list: Ev[] }) {
+  const top = createMemo(() => p.list.filter((e) => e.unit === 'MW').sort((a, b) => (b.mag ?? 0) - (a.mag ?? 0)))
+  const area = createMemo(() => p.list.filter((e) => e.unit !== 'MW').sort((a, b) => (b.mag ?? 0) - (a.mag ?? 0))[0])
+  const seen = () => feeds.find((f) => f.id === 'firms')?.count
+  return (
+    <Tile name="Fires" page="fire" side={theatre() ? '' : '24 h, satellite'}>
+      <div class="big">{blind().has('fire') ? '–' : theatre() ? num(top().length) : short(seen())}<small>{theatre() ? 'groups of detections' : 'detections'}</small></div>
+      <For each={top().slice(0, 2)}>{(e) => <Kv k={e.title.replace(/^Fire cluster, /, '')} v={measure(e)} ink={`l${Math.max(1, e.level)}`} go={() => chooseEvent(e.id)} />}</For>
+      <Show when={area()}>{(e) => <Kv k={e().title.replace(/^Wildfire (in )?/, '')} v={measure(e())} ink={`l${Math.max(1, e().level)}`} go={() => chooseEvent(e().id)} />}</Show>
+      <Show when={!top().length && !area()}><p class="dim">{none('No fire stands out.', 'fire')}</p></Show>
+    </Tile>
+  )
+}
+
+function Air() {
+  const list = createMemo(() => (boot()?.theatres ?? []).filter((t) => !theatre() || t.iso3 === theatre()).flatMap((t) => t.cities).map((c) => ({ c, v: cityNow(c.id)?.aqi })).filter((x): x is { c: City; v: number } => x.v != null).sort((a, b) => b.v - a.v))
+  const bands = createMemo(() => list().reduce((n, { v }) => (n[v <= 50 ? 0 : v <= 100 ? 1 : v <= 150 ? 2 : v <= 200 ? 3 : v <= 300 ? 4 : 5]++, n), [0, 0, 0, 0, 0, 0]))
+  return (
+    <Tile name="Air quality" page="fire" side={list().length ? plural(list().length, 'city', 'cities') : ''}>
+      <Show when={list().length} fallback={<p class="dim">{theatre() && !boot()?.theatres.some((t) => t.iso3 === theatre()) ? 'GIOS follows city air only in the twelve monitored countries. The globe’s dust and haze pictures cover the rest.' : 'City air has not arrived yet.'}</p>}>
+        <div style={{ margin: '2px 0 4px' }}><Bands n={bands()} bare /></div>
+        <For each={list().slice(0, 3)}>{({ c, v }) => <Kv k={c.name} v={aqi(v)} ink={airInk(v)} go={() => chooseCity(c)} />}</For>
+        <Show when={list().length > 4}><Kv k={<>{list().at(-1)!.c.name} <span class="dim">cleanest</span></>} v={aqi(list().at(-1)!.v)} ink={airInk(list().at(-1)!.v)} go={() => chooseCity(list().at(-1)!.c)} /></Show>
+      </Show>
+    </Tile>
+  )
+}
+
+function Flying() {
+  const metar = data<Metar>('metar')
+  const ports = data<Airports>('airports')
+  const warn = data<Sigmet[]>('sigmet')
+  const faa = data<Faa[]>('faa')
+  const fleet = data<Fleet>('flights')
+  const n = createMemo(() => {
+    const m = metar(), out: Record<string, number> = {}
+    if (!m) return null
+    const rows = theatre() ? (ports() ? inCountry(m, ports()!, theatre()!) : []) : m.cat.map((_, i) => i)
+    for (const i of rows) if (m.cat[i]) out[m.cat[i]] = (out[m.cat[i]] ?? 0) + 1
+    return out
+  })
+  const sum = () => Object.values(n() ?? {}).reduce((a, b) => a + b, 0)
+  const by = createMemo(() => {
+    const m = new Map<string, number>()
+    for (const s of warn() ?? []) if (s.to > beat()) m.set(s.haz, (m.get(s.haz) ?? 0) + 1)
+    return [...m].sort((a, b) => b[1] - a[1])
+  })
+  return (
+    <Tile name="Flying weather" page="flying" side={sum() ? plural(sum(), 'airport') : ''}>
+      <Show when={sum()} fallback={<p class="dim">{metar() ? 'No airport here tells how far one can see.' : 'Waiting for the airport reports.'}</p>}>
+        <div class="bars" style={{ margin: '2px 0 3px' }}><For each={CATEGORIES}>{(c) => <Show when={n()![c]}><i title={`${CATEGORY[c].name}: ${n()![c]}`} style={{ flex: n()![c], background: CATEGORY[c].ink, opacity: c === 'VFR' ? 0.55 : 1 }} /></Show>}</For></div>
+        <Kv k="Clear enough to fly by sight" v={`${num(((n()!.VFR ?? 0) / sum()) * 100)}%`} />
+        <Kv k="Only by instruments" v={num((n()!.IFR ?? 0) + (n()!.LIFR ?? 0))} ink={(n()!.LIFR ?? 0) + (n()!.IFR ?? 0) > sum() * 0.2 ? 'l2' : ''} />
+      </Show>
+      <Show when={!theatre()} fallback={<Show when={theatre() === 'USA' && faa()?.length}><Kv k="FAA delays and closures" v={faa()!.length} ink="l2" go={() => setPage('flying')} /></Show>}>
+        <Kv k={`Warnings: ${by().slice(0, 2).map(([h]) => hazard(h).toLowerCase()).join(', ') || 'none'}`} v={warn() ? by().reduce((a, b) => a + b[1], 0) : '–'} go={() => setPage('flying')} />
+        <Kv k="Aircraft located" v={fleet() && beat() - fleet()!.t < 3600 ? num(fleet()!.lat.length) : '–'} />
+      </Show>
+    </Tile>
+  )
+}
+
+// ------------------------------------------------------------- sky and planet
+
+function Sun() {
+  const [s] = createResource(() => fed('swpc-kp', 'swpc-wind', 'swpc-xray', 'swpc-context'), () => get<Series>(`/api/series?names=kp,sw.speed,sw.bz,xray&max=100&from=${now() - 86400}`))
+  const last = (k: string, h = 3) => { const p = s.latest?.[k]?.at(-1); return p && beat() - p[0] < h * 3600 ? p[1] : undefined }
+  const kp = () => last('kp', 9)
+  return (
+    <Tile name="Space weather" page="space" side={kp() === undefined ? '' : stormScale(kp()!) ? <span class={kp()! >= 6.6 ? 'l2' : 'l1'}>storm G{stormScale(kp()!)}</span> : <span class="good">quiet</span>}>
+      <div class="row" style={{ 'align-items': 'flex-end', gap: '10px' }}>
+        <div class="big"><Live v={kp()?.toFixed(1) ?? '–'} /><small>Kp</small></div>
+        <svg width="72" height="17" aria-hidden="true"><For each={(s.latest?.kp ?? []).slice(-8)}>{([, v], i) => <rect x={i() * 9} width="7.500" y={17 - Math.max(1.5, (v / 9) * 17)} height={Math.max(1.5, (v / 9) * 17)} fill={v >= 7.5 ? RED : v >= 6.5 ? AMBER : v >= 4.5 ? INK : '#8ba0b0'} />}</For></svg>
+      </div>
+      <Kv k="Solar wind" v={`${num(last('sw.speed'))} km/s`} />
+      <Kv k="Magnetic field Bz" v={last('sw.bz') === undefined ? '–' : `${signed(last('sw.bz')!, 1).replace('+', '')} nT`} />
+      <Kv k="Solar X-rays" v={xrayClass(last('xray') ?? 0)} />
+    </Tile>
+  )
+}
+
+function Sky() {
+  const launches = data<Launch[]>('launches')
+  const orbits = data<Record<string, any>[]>('satellites')
+  const next = createMemo(() => (launches() ?? []).filter((l) => l.t > beat() - 1800 && !['Success', 'Failure'].includes(l.status)).sort((a, b) => a.t - b.t)[0])
+  const m = createMemo(() => moon(beat()))
+  const full = createMemo(() => { const t = beat(); return [['Full moon', nextMoon(180, t)], ['New moon', nextMoon(0, t)]].sort((a, b) => (a[1] as number) - (b[1] as number))[0] as [string, number] })
+  // Worked out once an hour: three days of orbits for one place.
+  const pass = createMemo(() => {
+    const row = orbits()?.find((r) => /^ISS \(ZARYA\)/.test(r.OBJECT_NAME)), h = homeCity()
+    return row && h ? { h, p: nextPass(json2satrec(row as any), h.lat, h.lon, Math.floor(beat() / 3600) * 3600) } : null
+  })
+  const sure = (l: Launch) => ['', 'SEC', 'MIN', 'HR'].includes(l.prec ?? '')
+  return (
+    <Tile name="Sky" page="space">
+      <div class="row" style={{ gap: '9px', height: '30px' }}>
+        <svg width="26" height="26" viewBox="-13 -13 26 26" aria-hidden="true"><circle r="12" fill="#121b23" stroke="#2a3b49" /><path d={moonPath(m().angle, 12)} fill="#dfe6ea" transform={(homeCity()?.lat ?? 1) < 0 ? 'scale(-1,1)' : undefined} /></svg>
+        <div class="fill"><div class="cut">{m().name}</div><div class="dim" style={{ 'font-size': '10px' }}>{num(m().lit * 100)}% lit, {full()[0].toLowerCase()} {utcDay(full()[1])}</div></div>
+      </div>
+      <Show when={next()} fallback={<Kv k="Next launch" v={launches() ? 'none listed' : '–'} />}>{(l) => <Kv k={`${l().rocket}, ${l().load ?? l().who ?? ''}`} v={sure(l()) ? `T${l().t > now() ? '−' : '+'}${span(l().t - now())}` : utcDay(l().t)} go={() => setPage('space')} title={`Next launch: ${l().rocket}, ${l().load ?? ''}, from ${l().place ?? ''}`} />}</Show>
+      <Show when={pass()}>{(x) => <Kv k="Space station" v={x().p ? `${utcDay(x().p!.from) === utcDay(now()) ? '' : utcDay(x().p!.from) + ' '}${clock(x().p!.from, x().h.tz)}` : 'not in 3 days'} ink="calc" title={x().p ? `Visible from ${x().h.name} for ${span(x().p!.to - x().p!.from)}, up to ${num(x().p!.high)}° high, from the ${compass(x().p!.rise)} to the ${compass(x().p!.set)}, if the sky is clear` : `It does not cross ${x().h.name} in the dark while lit by the sun`} go={() => setPage('space')} />}</Show>
+    </Tile>
+  )
+}
+
+function Planet() {
+  const co2 = data<{ months: Pt[]; days: Pt[] }>('co2')
+  const warm = data<Warming>('warming')
+  const nino = data<Nino[]>('nino')
+  const ice = data<{ n?: Ice; s?: Ice }>('ice')
+  const row = (k: string, v: string, pts: Pt[], title?: string, zero = false) => <button class="kv" title={title} onClick={() => setPage('planet')}><span>{k}</span><Spark pts={pts} width={44} height={11} zero={zero} /><span style={{ width: '56px', 'text-align': 'right' }}>{v}</span></button>
+  return (
+    <Tile name="Planet" page="planet">
+      {row('CO₂', co2()?.days.length ? `${num(co2()!.days.at(-1)![1], 1)} ppm` : '–', co2()?.months.slice(-120) ?? [], 'Mauna Loa, NOAA')}
+      {row('Warming', warm()?.years.length ? `${signed(warm()!.years.at(-1)!.v, 2)}°C` : '–', (warm()?.years.slice(-80) ?? []).map((y): Pt => [y.y, y.v]), `${warm()?.years.at(-1)?.y ?? 'The year'} so far against 1850 to 1900, NOAA`)}
+      {row('Niño 3.4', nino()?.length ? `${signed(nino()!.at(-1)!.a, 1)}°C` : '–', (nino()?.slice(-120) ?? []).map((x): Pt => [x.t, x.a]), 'Central Pacific against normal, NOAA', true)}
+      <Kv k="Arctic sea ice" v={ice()?.n ? `${num(ice()!.n!.now, 1)} M km²` : '–'} title={ice()?.n ? `${nth(ice()!.n!.rank) || 'the'} lowest of ${ice()!.n!.of} years for this date` : undefined} go={() => setPage('planet')} />
+      <Kv k="Antarctic sea ice" v={ice()?.s ? `${num(ice()!.s!.now, 1)} M km²` : '–'} title={ice()?.s ? `${nth(ice()!.s!.rank) || 'the'} lowest of ${ice()!.s!.of} years for this date` : undefined} go={() => setPage('planet')} />
+    </Tile>
+  )
+}
+
+// ----------------------------------------------------------------- people
+
+function Networks(p: { list: Ev[] }) {
+  const kev = data<Kev>('kev')
+  const open = createMemo(() => p.list.filter((e) => e.open).sort((a, b) => b.level - a.level || (b.mag ?? 0) - (a.mag ?? 0)))
+  const week = () => kev()?.latest.filter((k) => k.t > beat() - 7 * 86400).length ?? 0
+  return (
+    <Tile name="Networks" page="networks" side={open().length ? `${open().length} disrupted` : ''}>
+      <For each={open().slice(0, 3)} fallback={<p class="dim">{none(`No internet disruption ${theatre() ? 'here' : 'now'}.`, 'outage')}</p>}>{(e) => <Kv k={countryName(e.iso3) || e.title} v={measure(e) || describeAge(e, now()).replace('for ', '')} ink={`l${Math.max(1, e.level)}`} go={() => chooseEvent(e.id)} title={e.why} />}</For>
+      <Show when={!theatre()}><Kv k="Flaws newly exploited" title="Software flaws that attackers were found to use, added by CISA in 7 days" v={kev() ? week() : '–'} go={() => setPage('networks')} /><Show when={kev()?.latest[0]}>{(k) => <Kv k={k().what} v={k().cve.replace('CVE-', '')} title={k().name} go={() => setPage('networks')} />}</Show></Show>
+    </Tile>
+  )
+}
+
+function Society(p: { health: Ev[]; unrest: Ev[] }) {
+  const moved = data<Record<string, Uprooted>>('displaced')
+  const latest = createMemo(() => [...p.health].sort((a, b) => b.t0 - a.t0))
+  const away = createMemo(() => {
+    const m = moved()
+    if (!m) return null
+    if (theatre()) return m[theatre()!] ? m[theatre()!].fled + m[theatre()!].idp + m[theatre()!].fledAsk : null
+    return Object.values(m).reduce((a, x) => a + x.fled + x.idp + x.fledAsk, 0)
+  })
+  return (
+    <Tile name="Society" page="society">
+      <Show when={away() !== null}><Kv k="Forced to flee" title={theatre() ? 'People from here who live as refugees, wait for asylum or are displaced inside the country, UNHCR' : 'Refugees, asylum seekers and people displaced inside their own country, UNHCR'} v={short(away())} go={() => setPage(theatre() ? 'guide' : 'society')} /></Show>
+      <Kv k="Unrest in the news" title="Reports placed by software in 3 days" v={p.unrest.length || (blind().has('unrest') ? 'not known' : 'none')} go={() => setPage('society')} />
+      <For each={latest().slice(0, 3)} fallback={<p class="dim">{none('No WHO outbreak notice in 30 days.', 'health')}</p>}>{(e) => <Kv k={e.title} v={utcDay(e.t0)} ink={`l${Math.max(1, e.level)}`} go={() => chooseEvent(e.id)} />}</For>
+    </Tile>
+  )
+}
+
+function Findings() {
+  const list = createMemo(() => (analysis()?.relations ?? []).filter((r) => (r.grade === 'stated' || r.grade === 'consistent') && (!theatre() || [r.a, r.b].some((id) => { const e = events.get(id); return e && inScope(e) }))).sort((a, b) => b.t - a.t))
+  const audit = () => analysis()?.audit
+  return (
+    <Tile name="Links" page="links" side={audit() ? <span class={audit()!.trust === 'nominal' ? 'good' : 'l2'} title="Patterns that cannot be real. If they fire, the engine is not to be trusted.">{audit()!.controlsFired} of {audit()!.controls} controls fired</span> : ''}>
+      <Show when={analysis()} fallback={<p class="dim">The engine starts once enough events are loaded.</p>}>
+        <div class="big">{list().length}<small>found, {num(audit()?.rejected)} set aside</small></div>
+        <For each={list().slice(0, 2)} fallback={<p class="dim">{theatre() ? 'None here.' : 'None now.'}</p>}>{(r) => <p class="dim" title={r.statement} style={{ 'font-size': '10px', display: '-webkit-box', '-webkit-line-clamp': 2, '-webkit-box-orient': 'vertical', overflow: 'hidden', 'margin-top': '2px' }}><button onClick={() => follow(`rel:${r.id}`)}>{events.get(r.a)?.title ?? '…'} <span class="calc">→</span> {events.get(r.b)?.title ?? '…'}</button></p>}</For>
+      </Show>
+    </Tile>
+  )
+}
+
+function People() {
+  const rate = createMemo(() => {
+    const all = stats()
+    if (!all) return null
+    let born = 0, died = 0
+    for (const iso of theatre() ? [theatre()!] : Object.keys(all)) {
+      const f = all[iso]?.facts, n = population(iso, beat())
+      if (!f || !n) continue
+      born += (n * (f.births?.v ?? 0)) / 1000 / 31556952
+      died += (n * (f.deaths?.v ?? 0)) / 1000 / 31556952
+    }
+    return { born, died }
+  })
+  const day = () => now() % 86400
+  const total = () => (theatre() ? population(theatre()!, now()) : worldPopulation(now()))
+  return (
+    <Tile name="People" page="society" side="estimated" go={() => (theatre() ? undefined : setPage('society'))}>
+      <div class="big calc" style={{ 'font-size': total()! > 1e9 ? '16px' : undefined }}>{num(total())}</div>
+      <Show when={rate()?.born}>
+        <Kv k="Born today" title="Since 00:00 UTC, at each country's latest birth rate" v={num(rate()!.born * day())} ink="calc" />
+        <Kv k="Died today" title="Since 00:00 UTC, at each country's latest death rate" v={num(rate()!.died * day())} ink="calc" />
+        <Kv k="Births each minute" v={num(rate()!.born * 60, rate()!.born * 60 < 10 ? 1 : 0)} ink="calc" />
+      </Show>
+    </Tile>
+  )
+}
+
+function News() {
+  const list = createMemo(() => activeAll().filter((e) => e.kind === 'news' && inScope(e)).sort((a, b) => b.t0 - a.t0).slice(0, 5))
+  return (
+    <Tile name="Headlines" page="alerts" wide side="22 newsrooms">
+      <For each={list()} fallback={<p class="dim">{none(`No headline names ${place() ?? 'a place'} lately.`, 'news')}</p>}>{(e) => <button class="kv" onClick={() => chooseEvent(e.id)}><span>{e.title}</span><span class="dim">{e.tag} {ago(e.t0, now())}</span></button>}</For>
+    </Tile>
+  )
+}
+
+function Reading() {
+  const wiki = data<Wiki>('wiki')
+  return (
+    <Tile name="Most read today" page="society" side="Wikipedia">
+      <For each={wiki()?.read.slice(0, 5)} fallback={<p class="dim">{wiki() ? 'No list for this day.' : 'Not received yet'}</p>}>{(r) => <Kv k={r.title} v={short(r.views)} title={r.about} go={() => setPage('society')} />}</For>
+    </Tile>
+  )
+}
+
+/** The country's stations, one press away from sound. */
+function Listen(p: { iso: string }) {
+  const [own] = createResource(() => get<Station[]>('/api/radio').catch(() => [] as Station[]))
+  const list = () => (own.latest ?? []).filter((s) => s.iso3 === p.iso).slice(0, 4)
+  return (
+    <Tile name="Radio" page="radio">
+      <For each={list()} fallback={<button class="kv" onClick={() => setPage('radio')}><span class="pick">Look for stations here</span><span /></button>}>{(s) => <button class="kv" onClick={() => toggle(s)}><span class="row" style={{ gap: '6px' }}><span class="pick"><Icon d={isOn(s) ? STOP : PLAY} size={11} fill /></span><span class="cut">{s.name}</span></span><span class="dim" style={{ 'font-size': '10px' }}>{s.place}</span></button>}</For>
+    </Tile>
+  )
+}
+
+// ---------------------------------------------------------------- machinery
+
+function Feeds() {
+  const all = createMemo(() => feeds.filter((f) => f.every > 0 || f.id === 'emsc-live'))
+  const [at, setAt] = createSignal('')
+  const kind = (s: string) => ({ ok: 'ok', done: 'ok', running: 'run', failing: 'bad', resting: 'bad' })[s] ?? 'wait'
+  const down = () => all().filter((f) => kind(f.state) === 'bad')
+  return (
+    <Tile name="Feeds" page="system" side={down().length ? <span class="l2">{down().length} down</span> : <span class="good">all working</span>}>
+      <div class="dots" style={{ margin: '4px 0 5px' }} onPointerLeave={() => setAt('')}><For each={all()}>{(f) => <i class={kind(f.state)} title={f.name} onPointerEnter={() => setAt(`${f.name}: ${f.last ? `${span(now() - f.last)} ago` : f.state}`)} />}</For></div>
+      <p class="dim cut" style={{ 'font-size': '10px' }}>{at() || (down().length ? down().map((f) => f.name).join(', ') : `${all().length} sources, each at its own pace`)}</p>
+      <p class="dim" style={{ 'font-size': '10px' }}>{num(events.size && (rev(), events.size))} events on record</p>
+    </Tile>
+  )
+}
+function Lines() {
+  const list = createMemo(() => journal().filter((e) => e.lv > 0).slice(-5).reverse())
+  const ink = (e: Entry) => (e.lv >= 2 ? `l${e.lv}` : '')
+  return (
+    <Tile name="Log" page="log" wide>
+      <For each={list()} fallback={<p class="dim">Nothing noted yet.</p>}>{(e) => <button class="kv" onClick={() => (e.ref ? follow(e.ref) : setPage('log'))}><span class={ink(e)}>{e.text}</span><span class="dim">{utc(e.t / 1000)}</span></button>}</For>
+    </Tile>
+  )
+}

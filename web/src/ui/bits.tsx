@@ -1,7 +1,8 @@
-import { createEffect, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js'
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from 'solid-js'
 import type { Kind, Level } from '../lib/types'
 import { GLYPHS } from '../lib/glyph'
 import { LEVELS } from '../lib/fmt'
+import { calm } from '../lib/theme'
 import { boot } from '../state'
 
 export function Glyph(p: { kind: Kind; size?: number }) {
@@ -11,6 +12,18 @@ export function Glyph(p: { kind: Kind; size?: number }) {
       <path d={GLYPHS[p.kind].f} fill="currentColor" />
     </svg>
   )
+}
+
+/** A line drawing, such as the symbol of a page. */
+export const Icon = (p: { d: string; size?: number; fill?: boolean }) => (
+  <svg width={p.size ?? 16} height={p.size ?? 16} viewBox="0 0 24 24" fill={p.fill ? 'currentColor' : 'none'} stroke={p.fill ? 'none' : 'currentColor'} stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d={p.d} /></svg>
+)
+
+/** A reading that glows for a moment when it changes, so the eye finds what moved. */
+export function Live(p: { v: string | number; class?: string }) {
+  let el!: HTMLSpanElement
+  createEffect(on(() => p.v, () => void (calm.matches || el.animate([{ opacity: 0.45, textShadow: '0 0 9px currentColor' }, { opacity: 1, textShadow: '0 0 0 transparent' }], { duration: 850, easing: 'ease-out' })), { defer: true }))
+  return <span ref={el} class={p.class}>{p.v}</span>
 }
 
 export function Badge(p: { level: Level }) {
@@ -49,7 +62,7 @@ export function useWidth(): [() => number, (el: HTMLElement) => void] {
  * Links that leave GIOS. News is indexed by software from thousands of sites
  * nobody has vetted, so any address outside the known publishers asks first.
  */
-const KNOWN = ['bbc.co.uk', 'bbc.com', 'theguardian.com', 'aljazeera.com', 'dw.com', 'france24.com', 'npr.org', 'un.org', 'who.int', 'abc.net.au', 'antaranews.com', 'thehindu.com', 'dawn.com', 'thedailystar.net', 'agenciabrasil.ebc.com.br', 'japantimes.co.jp', 'premiumtimesng.com', 'channelnewsasia.com', 'gov', 'europa.eu', 'go.id', 'go.jp', 'gdacs.org', 'emsc-csem.org', 'wmo.int', 'gatech.edu', 'si.edu', 'gfz.de', 'gfz-potsdam.de', 'worldbank.org', 'openstreetmap.org', 'openfreemap.org', 'accessnow.org', 'open-meteo.com', 'celestrak.org', 'opensky-network.org', 'gdeltproject.org', 'frankfurter.dev', 'adsb.fi', 'geonames.org', 'naturalearthdata.com']
+const KNOWN = ['bbc.co.uk', 'bbc.com', 'theguardian.com', 'aljazeera.com', 'dw.com', 'france24.com', 'npr.org', 'un.org', 'who.int', 'abc.net.au', 'antaranews.com', 'thehindu.com', 'dawn.com', 'thedailystar.net', 'agenciabrasil.ebc.com.br', 'japantimes.co.jp', 'premiumtimesng.com', 'channelnewsasia.com', 'gov', 'europa.eu', 'go.id', 'go.jp', 'gdacs.org', 'emsc-csem.org', 'wmo.int', 'gatech.edu', 'si.edu', 'gfz.de', 'gfz-potsdam.de', 'worldbank.org', 'openstreetmap.org', 'openfreemap.org', 'accessnow.org', 'open-meteo.com', 'celestrak.org', 'opensky-network.org', 'gdeltproject.org', 'frankfurter.dev', 'adsb.fi', 'geonames.org', 'naturalearthdata.com', 'wikipedia.org', 'wikidata.org', 'itu.int', 'gov.uk', 'gc.ca', 'unhcr.org', 'thespacedevs.com', 'rainviewer.com', 'vliz.be', 'ioc-sealevelmonitoring.org', 'radio-browser.info', 'date.nager.at', 'nager.at', 'githubusercontent.com', 'github.com', 'creativecommons.org', 'noaa.gov']
 export const [leaving, setLeaving] = createSignal<string | null>(null)
 export function vetted(url: string): boolean {
   try {

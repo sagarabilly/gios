@@ -379,7 +379,7 @@ func TestWikipediaIsCleaned(t *testing.T) {
 		t.Fatalf("%d stories, %d articles, %d anniversaries", len(w.News), len(w.Read), len(w.Past))
 	}
 	for _, n := range w.News {
-		if strings.ContainsAny(n.Text, "<>") || !strings.HasPrefix(n.URL, "https://en.wikipedia.org/") {
+		if strings.ContainsAny(n.Text, "<>") || strings.Contains(n.Text, " ,") || strings.HasSuffix(n.Text, " .") || !strings.HasPrefix(n.URL, "https://en.wikipedia.org/") {
 			t.Errorf("%+v", n)
 		}
 	}

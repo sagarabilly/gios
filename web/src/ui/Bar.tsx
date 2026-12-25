@@ -1,12 +1,12 @@
 import { createMemo, For } from 'solid-js'
 import type { Level } from '../lib/types'
-import { clock, plural, utc } from '../lib/fmt'
+import { clock, plural, utc, utcDay } from '../lib/fmt'
 import { acknowledge, alerts, blind, boot, city, feeds, hushed, inScope, isAcked, kinds, link, live, now, setPage, soloKind, tallies, theatreInfo } from '../state'
 
 /** The warning lights along the top. Dark means nothing to worry about, hatched means that GIOS cannot tell. */
 export function Bar(p: { test: boolean; onSearch: () => void }) {
   const lights = createMemo(() => (boot()?.kinds ?? []).filter((k) => k.kind !== 'news'))
-  const place = () => city() ?? theatreInfo()?.cities[0]
+  const here = () => city() ?? theatreInfo()?.cities[0]
   const history = createMemo(() => feeds.filter((f) => !f.every && (f.state === 'waiting' || f.state === 'running')).length)
   const failing = createMemo(() => feeds.filter((f) => f.state === 'failing' || f.state === 'resting').length)
   const state = createMemo<[word: string, small: string, ink: 'amber' | 'green', why?: string]>(() => {
@@ -17,10 +17,10 @@ export function Bar(p: { test: boolean; onSearch: () => void }) {
   })
   return (
     <header class="bar" classList={{ test: p.test }}>
-      <div class="mark">
-        <svg width="27" height="27" viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke="#e9eff3" stroke-width="4"><circle cx="32" cy="32" r="20" /><ellipse cx="32" cy="32" rx="8" ry="20" /><path d="M12 32h40" /></g><path d="M32 3v9M32 52v9M3 32h9M52 32h9" stroke="#ffb020" stroke-width="5" /></svg>
+      <button class="mark" title="About GIOS" onClick={() => setPage('about')}>
+        <Logo size={25} />
         <div><b>GIOS</b><small>Global Intelligence<br />Overseer System</small></div>
-      </div>
+      </button>
       <Master level={3} name="Warning" />
       <Master level={2} name="Caution" />
       <nav class="lamps" aria-label="Events by kind">
@@ -40,18 +40,22 @@ export function Bar(p: { test: boolean; onSearch: () => void }) {
       </nav>
       <div class="clocks">
         <b>{utc(now(), true)}<small>UTC</small></b>
-        <div>{place() ? `${clock(now(), place()!.tz)} in ${place()!.name}` : `${clock(now())} your time`}</div>
+        <div>{utcDay(now(), true)}, {here() ? `${clock(now(), here()!.tz)} in ${here()!.name}` : `${clock(now())} here`}</div>
       </div>
       <button class="search" onClick={p.onSearch} aria-label="Go to a place, event or page">
         <span>Go to</span><small>press /</small>
       </button>
-      <button class="search" style={{ width: '92px', color: `var(--${state()[2]})` }} onClick={() => setPage('system')} title={state()[3] ?? 'Data feeds'}>
+      <button class="search" style={{ width: '88px', color: `var(--${state()[2]})` }} onClick={() => setPage('system')} title={state()[3] ?? 'Data feeds'}>
         <span>{state()[0]}</span>
         <small>{state()[1]}</small>
       </button>
     </header>
   )
 }
+
+export const Logo = (p: { size: number }) => (
+  <svg width={p.size} height={p.size} viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke="#e9eff3" stroke-width="4"><circle cx="32" cy="32" r="20" /><ellipse cx="32" cy="32" rx="8" ry="20" /><path d="M12 32h40" /></g><path d="M32 3v9M32 52v9M3 32h9M52 32h9" stroke="#ffb020" stroke-width="5" /></svg>
+)
 
 /** Lit while anything at this level is unacknowledged. Pressing it acknowledges. */
 function Master(p: { level: Level; name: string }) {

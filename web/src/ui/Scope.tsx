@@ -1,18 +1,20 @@
 import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js'
-import type { City, Ev, Fleet, Kind, Level, Theatre } from '../lib/types'
+import type { Ev, Fleet, Kind, Land, Level, Theatre } from '../lib/types'
 import { ago, aqi, clock, coords, isoDay, measure, num, plural, sky, span, stamp, utc, utcDay } from '../lib/fmt'
 import { levelAt } from '../lib/spell'
 import { distance, EARTH_KM } from '../lib/sphere'
 import { KIND_ORDER } from '../lib/glyph'
 import { CityMap } from '../city/CityMap'
 import { calm } from '../lib/theme'
+import { homeCity } from '../lib/home'
 import { FIELDS, Globe, type Target } from '../globe/globe'
 import { Hud } from '../globe/hud'
 import {
-  beat, activeAll, alerts, binary, boot, chooseCity, chooseEvent, chooseTheatre, city, cityMap, cityNow, countryName, data, dataAt, drawn, event, events, get, hours, inScope, kindInfo, kindOn,
-  kinds, layers, live, minLevel, now, playhead, relation, rev, selected, setCityMap, setHours, setKinds, setLayer, setMinLevel, setPlayhead, theatre, theatreInfo, time, toggleKind, wall, WINDOWS, type Layers,
+  beat, activeAll, alerts, binary, boot, chooseCity, chooseEvent, chooseTheatre, city, cityMap, cityNow, countryName, data, dataAt, drawn, event, events, hours, inScope, kindInfo, kindOn,
+  kinds, land, layerList, layers, live, minLevel, now, playhead, relation, rev, selected, setCityMap, setHours, setKinds, setLayer, setMinLevel, setPlayhead, theatre, theatreInfo, time, toggleKind, WINDOWS, type Layers,
 } from '../state'
 import { Choice, Glyph, Key, kindName } from './bits'
+import { NumberLine } from './safe'
 
 let globe: Globe | null = null
 /** Look at a place from the globe's current view, without changing the selection. */
@@ -30,7 +32,7 @@ export function Scope() {
   const [up, setUp] = createSignal(false)
 
   onMount(() => {
-    const g = (globe = new Globe(canvas, glass, { ...layers }))
+    const g = (globe = new Globe(canvas, glass, untrack(layerList)))
     if (import.meta.env.DEV) (window as any).globe = g
     const o = new ResizeObserver(() => g.resize(box.clientWidth, box.clientHeight))
     o.observe(box)
@@ -47,7 +49,7 @@ export function Scope() {
         g.choosePlane(i)
       } else if (t.type === 'country') {
         const iso = boot()?.ids[t.id]
-        if (boot()?.theatres.some((x) => x.iso3 === iso)) chooseTheatre(theatre() === iso ? null : iso!)
+        if (iso) chooseTheatre(theatre() === iso ? null : iso)
         else chooseEvent(null)
       }
     }
@@ -67,7 +69,7 @@ export function Scope() {
     })
     createEffect(() => {
       const day = playhead() === null ? '' : isoDay(Math.min(playhead()!, now() - 86400))
-      g.apply({ ...layers }, day)
+      g.apply(layerList(), day)
     })
     // Live, only the longest window matters. Replay needs the whole record.
     const floor = () => (live() ? beat() - 7.2 * 86400 : 0)
@@ -100,6 +102,13 @@ export function Scope() {
       const d = distance(a.lat, a.lon, b.lat, b.lon) / EARTH_KM
       g.flyTo((a.lat + b.lat) / 2, Math.abs(a.lon - b.lon) > 180 ? (a.lon + b.lon + 360) / 2 : (a.lon + b.lon) / 2, Math.max(0.4, Math.min(3.2, d * 2.4)))
     }))
+    const idOf = (iso: string) => Number(Object.entries(boot()?.ids ?? {}).find(([, x]) => x === iso)?.[0] ?? 0)
+    /** High enough to see a country's largest piece, but never so low that nothing around it helps. */
+    const spread = (l: Land) => {
+      const ring = l.polys.map((p) => p[0]).sort((a, b) => b.length - a.length)[0] ?? []
+      const far = ring.reduce((m, [lo, la]) => Math.max(m, distance(l.lat, l.lon, la, lo)), 0) / EARTH_KM
+      return Math.max(0.12, Math.min(1.6, far * 2.7))
+    }
     /** Centred on where a country's cities are, which is not where atlases put its name. */
     const frame = (t: Theatre) => {
       const mid = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2
@@ -107,17 +116,17 @@ export function Scope() {
       const far = Math.max(...t.cities.map((c) => distance(lat, lon, c.lat, c.lon))) / EARTH_KM
       g.flyTo(lat, lon, Math.max(0.16, Math.min(1.9, far * 4.6)))
     }
-    createEffect(on(theatreInfo, async (t, before) => {
-      Hud.focus = t?.iso3 ?? null
-      if (!t) {
-        g.outline(0, null)
-        if (before) g.flyTo(g.view.lat * 0.4, g.view.lon, g.fit())
-        return
-      }
-      if (!city() && !selected()) frame(t)
-      g.outline(t.id, null)
-      const c = await get<{ polys: [number, number][][][] }>(`/api/country/${t.iso3}`).catch(() => null)
-      if (c && theatre() === t.iso3) g.outline(t.id, c.polys)
+    createEffect(on(theatre, (iso, before) => {
+      Hud.focus = iso
+      g.outline(iso ? idOf(iso) : 0, null)
+      if (!iso) return void (before && g.flyTo(g.view.lat * 0.4, g.view.lon, g.fit()))
+      const t = untrack(theatreInfo)
+      if (t && !untrack(city) && !untrack(selected)) frame(t)
+    }))
+    createEffect(on(land, (l) => {
+      if (!l) return
+      g.outline(idOf(l.iso3), l.polys)
+      if (!untrack(theatreInfo) && !untrack(selected)) g.flyTo(l.lat, l.lon, spread(l))
     }))
     // Fly down to a city, then hand over to its street map.
     createEffect(on(city, (c, before) => {
@@ -228,19 +237,6 @@ export function Scope() {
   )
 }
 
-/**
- * The likeliest monitored city near the reader: same time zone, or failing
- * that the same clock, preferring the country in the browser's language
- * setting. Nothing is looked up and nothing leaves this computer.
- */
-export function homeCity(): City | undefined {
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const here = clock(wall())
-  const lands = new Set(navigator.languages.map((l) => l.split('-')[1]))
-  const score = (c: City) => (c.tz === tz ? 4 : 0) + (lands.has(boot()!.theatres.find((t) => t.iso3 === c.iso3)!.iso2) ? 2 : 0)
-  return boot()?.theatres.flatMap((t) => t.cities).filter((c) => clock(wall(), c.tz) === here).sort((a, b) => score(b) - score(a) || b.pop - a.pop)[0]
-}
-
 function Tip(p: { t: Target }) {
   const t = () => p.t
   return (
@@ -274,7 +270,7 @@ function Tip(p: { t: Target }) {
             <>
               <b>{countryName(iso())}</b>
               <div class="dim">{plural(n(), 'active alert')}</div>
-              <Show when={boot()?.theatres.some((x) => x.iso3 === iso())}><div>{theatre() === iso() ? 'Click to leave' : 'Click to open'}</div></Show>
+              <Show when={iso()}><div><NumberLine iso={iso()!} /></div><div>{theatre() === iso() ? 'Click to leave' : 'Click to open'}</div></Show>
             </>
           )
         }}

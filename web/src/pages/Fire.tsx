@@ -4,9 +4,11 @@ import { countryAt } from '../lib/countries'
 import { airInk, aqi, aqiBand, num, plural, span } from '../lib/fmt'
 import { distance } from '../lib/sphere'
 import { MAGENTA } from '../lib/theme'
-import { beat, binary, boot, chooseCity, chooseEvent, city, cityNow, countryName, events, get, inScope, none, now, rev, selected, theatre, theatreInfo } from '../state'
+import { beat, binary, boot, chooseCity, chooseEvent, city, cityNow, countryName, events, get, inScope, none, now, place, rev, selected, theatre } from '../state'
 import { BarChart, TimeChart } from '../ui/chart'
-import { Choice } from '../ui/bits'
+import { Choice, Key } from '../ui/bits'
+import { OVERLAYS } from '../lib/overlays'
+import { layers, setLayer } from '../state'
 
 type Pollutant = 'aqi' | 'pm25' | 'o3' | 'no2' | 'dust'
 const NAMES: Record<Pollutant, [string, string]> = { aqi: ['US AQI', ''], pm25: ['PM2.5', 'µg/m³'], o3: ['Ozone', 'µg/m³'], no2: ['NO₂', 'µg/m³'], dust: ['Dust', 'µg/m³'] }
@@ -21,12 +23,12 @@ export function Fire() {
     if (!b) return null
     const n = Math.floor(b.byteLength / 12)
     const f = new Float32Array(b), w = new Uint16Array(b), c = new Uint8Array(b)
-    const t = theatreInfo(), at = city()
+    const t = theatre(), at = city()
     const hours = new Array(24).fill(0)
     let count = 0, sure = 0, near = 0, top = 0
     for (let i = 0; i < n; i++) {
       const lat = f[i * 3], lon = f[i * 3 + 1]
-      if (at ? distance(at.lat, at.lon, lat, lon) > 400 : t && !inside(t.iso3, lat, lon)) continue
+      if (at ? distance(at.lat, at.lon, lat, lon) > 400 : t && !inside(t, lat, lon)) continue
       const mw = w[i * 6 + 4] / 10
       count++
       if (mw > top) top = mw
@@ -39,7 +41,7 @@ export function Fire() {
   })
   const fires = createMemo(() => {
     rev()
-    theatreInfo()
+    theatre()
     city()
     return [...events.values()].filter((e) => e.kind === 'fire' && inScope(e) && (e.open || e.t1 > beat() - 86400))
   })
@@ -61,10 +63,9 @@ export function Fire() {
   })
   const worst = () => city() ?? cities()[0]?.c
   const [past] = createResource(() => worst()?.id, (id) => get<Series>(`/api/series?names=aqi.${id}&from=${now() - 30 * 86400}&max=360`))
-  const place = () => city()?.name ?? theatreInfo()?.name
   return (
     <>
-      <div class="head"><h2>Fire and air</h2><span class="fill" /><span class="dim cut">{place() ?? 'Worldwide'}</span></div>
+      <div class="head"><h2>Fire and air</h2><span class="dim cut">{place() || 'Worldwide'}</span></div>
       <div class="scroll"><div class="page">
         <Show when={seen()} fallback={<p class="empty">Waiting for the satellite fire file, which arrives every three hours.</p>}>{(s) => (
           <section>
@@ -97,8 +98,12 @@ export function Fire() {
         </Show>
 
         <section>
+          <h3>Seen from space</h3>
+          <div class="keys" style={{ 'margin-top': '4px' }}><For each={['haze', 'smoke', 'so2'] as const}>{(o) => <Key on={layers.overlay === o} title={OVERLAYS.find((x) => x.id === o)!.about} onPress={() => setLayer('overlay', layers.overlay === o ? '' : o)}>{OVERLAYS.find((x) => x.id === o)!.name} on the globe</Key>}</For></div>
+        </section>
+        <section>
           <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}><h3 style={{ flex: 1 }}>{cities().length ? `Air in ${plural(cities().length, 'city', 'cities')}` : 'Air in the cities'}</h3><Choice<Pollutant> label="Pollutant" value={by()} onPick={setBy} options={(Object.keys(NAMES) as Pollutant[]).map((k) => [k, NAMES[k][0]] as const)} /></div>
-          <Show when={cities().length} fallback={<p class="note" style={{ 'margin-top': '4px' }}>City air has not arrived yet.</p>}>
+          <Show when={cities().length} fallback={<p class="note" style={{ 'margin-top': '4px' }}>{theatre() && !boot()?.theatres.some((t) => t.iso3 === theatre()) ? 'GIOS follows city air only in the twelve monitored countries.' : 'City air has not arrived yet.'}</p>}>
           <Bands n={bands()} />
           <table class="rows" style={{ 'margin-top': '6px' }}>
             <thead><tr><th>City</th><th class="n fit">{NAMES[by()][0]}</th><th>Band</th><th class="n fit">PM2.5</th><th class="n fit" title="Average of the past month">Month</th></tr></thead>
@@ -129,12 +134,12 @@ function FireRow(p: { e: Ev; unit: string }) {
 
 const BAND = ['Good', 'Moderate', 'Sensitive groups', 'Unhealthy', 'Very unhealthy', 'Hazardous']
 const BAND_INK = ['#2f4a45', '#3f5561', '#8ba0b0', '#8f6a1f', '#ffb020', '#ff4a3d']
-function Bands(p: { n: number[] }) {
+export function Bands(p: { n: number[]; bare?: boolean }) {
   const sum = () => p.n.reduce((a, b) => a + b, 0) || 1
   return (
-    <div style={{ 'margin-top': '7px' }}>
-      <div style={{ display: 'flex', gap: '2px', height: '10px' }}><For each={p.n}>{(n, i) => <Show when={n}><i title={`${BAND[i()]}: ${n}`} style={{ flex: n / sum(), background: BAND_INK[i()] }} /></Show>}</For></div>
-      <div class="legend" style={{ 'flex-wrap': 'wrap', 'margin-top': '4px', color: 'var(--dim)', 'font-size': '11px', gap: '2px 12px' }}><For each={p.n}>{(n, i) => <span><i style={{ width: '8px', height: '8px', background: BAND_INK[i()] }} />{BAND[i()]} {n}</span>}</For></div>
+    <div style={{ 'margin-top': p.bare ? 0 : '6px' }}>
+      <div class="bars" style={{ height: p.bare ? '7px' : '9px' }}><For each={p.n}>{(n, i) => <Show when={n}><i title={`${BAND[i()]}: ${n}`} style={{ flex: n / sum(), background: BAND_INK[i()] }} /></Show>}</For></div>
+      <Show when={!p.bare}><div class="legend" style={{ 'flex-wrap': 'wrap', 'margin-top': '4px', color: 'var(--dim)', 'font-size': '10px', gap: '2px 12px' }}><For each={p.n}>{(n, i) => <span><i style={{ width: '8px', height: '8px', background: BAND_INK[i()] }} />{BAND[i()]} {n}</span>}</For></div></Show>
     </div>
   )
 }

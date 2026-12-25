@@ -1,20 +1,25 @@
-import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
+import { createMemo, createResource, createSignal, For, Show, type JSX } from 'solid-js'
 import type { Feed, HostUse } from '../lib/types'
 import { num, plural, span, stamp } from '../lib/fmt'
-import { beat, events, feeds, get, link, now, rev } from '../state'
-import { Choice, Out } from '../ui/bits'
-import { setSound, sound } from '../lib/chime'
+import { homeCity } from '../lib/home'
+import { PAGE } from '../lib/icons'
+import { allowed, setNotify } from '../lib/notify'
+import { setVolume } from '../lib/tuner'
+import { beat, boot, events, feeds, get, link, now, PAGES, rev, setPage, setSetting, settings, type Page } from '../state'
+import { Choice, Key, Out } from '../ui/bits'
+import { chime, setSound, sound } from '../lib/chime'
 
 const STATE: Record<Feed['state'], [string, string]> = {
   ok: ['Working', 'good'], running: ['Fetching', 'good'], waiting: ['Waiting', 'dim'], idle: ['Asleep', 'dim'], done: ['Complete', 'dim'], resting: ['Paused', 'l2'], failing: ['Failing', 'l2'],
 }
 const CLASS: Record<string, string> = { official: 'Government or UN', academic: 'University or institute', open: 'Open data project', media: 'Newsroom' }
 type Source = { feeds: Feed[]; hosts: HostUse[]; since: Record<string, number>; aside: string[] }
+type View = 'feeds' | 'hosts' | 'set'
 const RECORDS: [string, string][] = [['usgs', 'Earthquakes, M 4.5+'], ['gdacs', 'Disaster alerts'], ['eonet', 'Natural events'], ['kp', 'Geomagnetic storms'], ['bolide', 'Fireballs'], ['who', 'Outbreak notices'], ['ioda', 'Internet disruptions'], ['aqi', 'City air quality'], ['gdelt', 'Unrest reports'], ['flare', 'Solar flares'], ['firms', 'Satellite fires'], ['nws', 'US warnings'], ['wmo', 'World warnings'], ['tsu', 'Tsunami bulletins']]
 
-/** Where every number comes from, how fresh it is and what it may be used for. */
+/** Where every number comes from, how fresh it is, and the settings. */
 export function System() {
-  const [view, setView] = createSignal<'feeds' | 'hosts' | 'about'>('feeds')
+  const [view, setView] = createSignal<View>('feeds')
   const [src] = createResource(() => Math.floor(beat() / 60), () => get<Source>('/api/sources'))
   const live = createMemo(() => feeds.filter((f) => f.every > 0 || f.id === 'emsc-live'))
   const past = createMemo(() => feeds.filter((f) => !(f.every > 0 || f.id === 'emsc-live')))
@@ -23,18 +28,18 @@ export function System() {
   const sum = (k: 'requests' | 'bytes') => (src.latest?.hosts ?? []).reduce((a, h) => a + h[k], 0)
   return (
     <>
-      <div class="head"><h2>Sources and system</h2><span class="fill" /><Choice<'feeds' | 'hosts' | 'about'> label="View" value={view()} onPick={setView} options={[['feeds', 'Feeds'], ['hosts', 'Traffic'], ['about', 'About']]} /></div>
+      <div class="head"><h2>System</h2><span class="fill" /><Choice<View> label="View" value={view()} onPick={setView} options={[['feeds', 'Feeds'], ['hosts', 'Traffic'], ['set', 'Settings']]} /></div>
       <div class="scroll"><div class="page">
         <div class="quad">
           <div><span>Feeds working</span><b class={down() > 2 ? 'l2' : 'good'}>{asked() - down()} of {asked()}</b></div>
           <div><span>Events held</span><b>{(rev(), num(events.size))}</b></div>
           <div><span>Requests today</span><b>{num(sum('requests'))}</b></div>
-          <div><span>Downloaded today</span><b>{num(sum('bytes') / 1e6)} MB</b></div>
+          <div><span>Downloaded today</span><b>{num(sum('bytes') / 1e6)}<small>MB</small></b></div>
         </div>
         <Show when={link() === 'lost'}><p class="l2">The connection to the local server is lost. Trying again.</p></Show>
         <Show when={src.latest?.aside.length}><p class="note">A damaged database was found when GIOS started, so a new one was begun. The old one is still in the data folder as {src.latest!.aside.join(', ')}. Delete it if you do not need its past reports.</p></Show>
         <Show when={view() === 'feeds'}>
-          <FeedTable list={live()} title="Live feeds" />
+          <FeedTable list={live()} title={`Live feeds, ${live().length}`} />
           <FeedTable list={past()} title="History, downloaded once" />
           <section>
             <h3>How far back each record is complete</h3>
@@ -50,13 +55,13 @@ export function System() {
             <p class="note" style={{ 'margin-bottom': '6px' }}>GIOS can only reach the hosts in this list. Everything else is refused inside the program, and nothing about you is sent: requests carry a generic name and no account.</p>
             <table class="rows">
               <thead><tr><th>Host</th><th>Used for</th><th class="n fit">Requests</th><th class="n fit">Daily limit</th><th class="n fit">MB</th><th class="n fit">Errors</th></tr></thead>
-              <tbody><For each={src.latest?.hosts}>{(h) => (
-                <tr title={h.org}><td class="cut">{h.host}</td><td class="cut dim">{h.for}</td><td class="n fit">{num(h.requests)}</td><td class="n fit dim">{h.daily ? `${num(h.cost)} / ${num(h.daily)}` : ''}</td><td class="n fit">{(h.bytes / 1e6).toFixed(1)}</td><td class={`n fit ${h.errors ? 'l2' : 'dim'}`}>{h.errors || '·'}</td></tr>
+              <tbody><For each={[...(src.latest?.hosts ?? [])].sort((a, b) => Number(b.requests > 0) - Number(a.requests > 0) || a.host.localeCompare(b.host))}>{(h) => (
+                <tr title={h.org}><td class="cut">{h.host}</td><td class="cut dim">{h.for}</td><td class="n fit">{h.requests ? num(h.requests) : <span class="dim">·</span>}</td><td class="n fit dim">{h.daily ? `${num(h.cost)} / ${num(h.daily)}` : ''}</td><td class="n fit">{h.bytes ? (h.bytes / 1e6).toFixed(1) : <span class="dim">·</span>}</td><td class={`n fit ${h.errors ? 'l2' : 'dim'}`}>{h.errors || '·'}</td></tr>
               )}</For></tbody>
             </table>
           </section>
         </Show>
-        <Show when={view() === 'about'}><About /></Show>
+        <Show when={view() === 'set'}><Settings /></Show>
       </div></div>
     </>
   )
@@ -68,14 +73,14 @@ function FeedTable(p: { list: Feed[]; title: string }) {
     <section>
       <h3>{p.title}</h3>
       <table class="rows" style={{ 'margin-top': '3px' }}>
-        <thead><tr><th>Feed</th><th>From</th><th class="fit">State</th><th class="n fit">Every</th><th class="n fit">Updated</th></tr></thead>
+        <thead><tr><th>Feed</th><th>From</th><th class="fit">State</th><th class="n fit">Records</th><th class="n fit">Every</th><th class="n fit">Updated</th></tr></thead>
         <tbody><For each={p.list}>{(f) => (
           <>
             <tr class="go" aria-expanded={open() === f.id} onClick={() => setOpen(open() === f.id ? null : f.id)}>
-              <td class="cut"><button style={{ color: 'var(--cyan)' }}>{f.name}</button></td><td class="cut dim">{f.org}</td><td class={`fit ${STATE[f.state][1]}`}>{STATE[f.state][0]}</td><td class="n fit dim">{f.every ? span(f.every) : f.id === 'emsc-live' ? 'live' : 'once'}</td><td class="n fit">{f.last ? span(now() - f.last) : '–'}</td>
+              <td class="cut"><button class="pick">{f.name}</button></td><td class="cut dim">{f.org}</td><td class={`fit ${STATE[f.state][1]}`}>{STATE[f.state][0]}</td><td class="n fit dim">{f.count ? num(f.count) : '·'}</td><td class="n fit dim">{f.every ? span(f.every) : f.id === 'emsc-live' ? 'live' : 'once'}</td><td class="n fit">{f.last ? span(now() - f.last) : '–'}</td>
             </tr>
             <Show when={open() === f.id}>
-              <tr><td colspan="5" style={{ height: 'auto', padding: '7px 10px 9px', 'max-width': 'none', background: 'var(--raise)' }}>
+              <tr><td colspan="6" class="all" style={{ padding: '7px 10px 9px', background: 'var(--raise)' }}>
                 <dl class="pairs">
                   <dt>Publisher</dt><dd>{f.org}. {CLASS[f.class] ?? f.class}</dd><dt>Site</dt><dd><Out url={f.home}>{f.home}</Out></dd><dt>Terms</dt><dd>{f.terms}</dd>
                   <dt>Last answer</dt><dd class="mono">{f.last ? `${stamp(f.last)}, ${plural(f.count, 'record')}${f.took ? `, ${num(f.took)} ms` : ''}` : 'none yet'}</dd>
@@ -91,32 +96,39 @@ function FeedTable(p: { list: Feed[]; title: string }) {
   )
 }
 
-function About() {
-  const credit: [string, string, string][] = [
-    ['Earthquakes', 'USGS, EMSC, BMKG, JMA', 'https://earthquake.usgs.gov/'], ['Disaster alerts', 'GDACS, United Nations and European Commission', 'https://www.gdacs.org/'], ['Fires and imagery', 'NASA FIRMS, EONET and GIBS', 'https://www.earthdata.nasa.gov/'],
-    ['Volcanoes', 'Smithsonian Global Volcanism Program', 'https://volcano.si.edu/'], ['City weather and air', 'Open-Meteo and Copernicus CAMS, CC BY 4.0', 'https://open-meteo.com/'], ['Weather model and space weather', 'NOAA', 'https://www.swpc.noaa.gov/'],
-    ['Geomagnetic index', 'GFZ Potsdam, CC BY 4.0', 'https://kp.gfz.de/'], ['Aircraft', 'OpenSky Network and ADSB.lol', 'https://opensky-network.org/'], ['Internet outages', 'IODA, Georgia Tech', 'https://ioda.inetintel.cc.gatech.edu/'],
-    ['News events', 'The GDELT Project', 'https://www.gdeltproject.org/'], ['Population and economy', 'World Bank, CC BY 4.0', 'https://data.worldbank.org/'], ['Outbreaks', 'World Health Organization', 'https://www.who.int/emergencies/disease-outbreak-news'],
-    ['City maps', '© OpenStreetMap contributors, via OpenFreeMap', 'https://www.openstreetmap.org/copyright'], ['Borders and coasts', 'Natural Earth, public domain', 'https://www.naturalearthdata.com/'], ['Cities and place names', 'GeoNames, CC BY 4.0', 'https://www.geonames.org/'],
-  ]
+function Item(p: { name: string; about: JSX.Element; children: JSX.Element }) {
+  return <div class="item"><div><b>{p.name}</b><p class="note">{p.about}</p></div><div>{p.children}</div></div>
+}
+const onOff = [['off', 'Off'], ['on', 'On']] as const
+
+/** Kept in this browser window only. */
+function Settings() {
+  const auto = createMemo(() => { const named = settings.home; return named ? undefined : homeCity()?.name })
   return (
-    <>
-      <section class="prose"><h3>What the colours mean</h3>
-        <dl class="pairs" style={{ 'margin-top': '5px', 'font-size': '12px' }}>
-          <For each={[['White', 'ink', 'Measured or reported by a source'], ['Magenta', 'magenta', 'Calculated or forecast, by a model or by GIOS'], ['Cyan', 'cyan', 'Can be selected'], ['Green', 'green', 'Normal'], ['Amber', 'amber', 'Caution: be aware'], ['Red', 'red', 'Warning: serious now']]}>
-            {([name, ink, about]) => <><dt style={{ color: `var(--${ink})` }}>{name}</dt><dd>{about}</dd></>}
-          </For>
-        </dl>
-      </section>
-      <section class="prose">
-        <div style={{ display: 'flex', 'align-items': 'center', gap: '10px' }}><h3 style={{ flex: 1 }}>Sound</h3><Choice<'on' | 'off'> label="Sound" value={sound() ? 'on' : 'off'} onPick={(v) => setSound(v === 'on')} options={[['off', 'Off'], ['on', 'On']]} /></div>
-        <p class="note">Two short notes when a new warning, the red level, comes in.</p>
-      </section>
-      <section class="prose"><h3>What GIOS is not</h3><p class="note">It is not an emergency service. Feeds can be late, wrong or missing, and agencies revise their numbers. When safety is at stake, follow your local authorities.</p></section>
-      <section><h3>Thanks to</h3><dl class="pairs" style={{ 'margin-top': '5px' }}><For each={credit}>{([a, b, u]) => <><dt>{a}</dt><dd><Out url={u}>{b}</Out></dd></>}</For></dl></section>
-      <section><h3>Keys</h3><dl class="pairs" style={{ 'margin-top': '5px' }}>
-        <dt class="mono">/</dt><dd>Go to a place, event or page</dd><dt class="mono">1 to 9</dt><dd>Pages</dd><dt class="mono">Esc</dt><dd>Step back out</dd><dt class="mono">Arrows, + and −</dt><dd>Turn and zoom the globe, or move along the timeline</dd>
-      </dl></section>
-    </>
+    <section class="items">
+      <Item name="Home city" about={<>The Overview, notes about nearby events and the sky passes use it. {auto() ? `Guessed from your clock: ${auto()}.` : ''}</>}>
+        <select class="field" aria-label="Home city" onChange={(e) => setSetting('home', +e.currentTarget.value)}>
+          <option value="0" selected={!settings.home}>Guess from my clock</option>
+          <For each={[...(boot()?.theatres ?? [])].sort((a, b) => a.name.localeCompare(b.name))}>{(t) => <optgroup label={t.name}><For each={[...t.cities].sort((a, b) => a.name.localeCompare(b.name))}>{(c) => <option value={c.id} selected={settings.home === c.id}>{c.name}</option>}</For></optgroup>}</For>
+        </select>
+      </Item>
+      <Item name="Distance to watch" about="Events closer than this to your home city count as near you.">
+        <Choice<number> label="Distance to watch" value={settings.watch} onPick={(v) => setSetting('watch', v)} options={[[100, '100 km'], [250, '250'], [500, '500'], [1000, '1,000']]} />
+      </Item>
+      <Item name="Notes on the desktop" about={allowed() === 'denied' ? <span class="l2">Notifications are blocked for this page in the browser’s settings.</span> : 'For every new warning, and for cautions near your home city, while the window is not in use.'}>
+        <Choice<'on' | 'off'> label="Notes on the desktop" value={settings.notify && allowed() === 'granted' ? 'on' : 'off'} onPick={(v) => void setNotify(v === 'on')} options={onOff} />
+      </Item>
+      <Item name="Sound" about="Two short notes when a new warning, the red level, comes in.">
+        <div class="keys"><Key onPress={() => chime()}>Try</Key><Choice<'on' | 'off'> label="Sound" value={sound() ? 'on' : 'off'} onPick={(v) => setSound(v === 'on')} options={onOff} /></div>
+      </Item>
+      <Item name="Globe follows the page" about="Seismic brings up plate boundaries, Flying the airports, Planet a satellite measurement, and so on. Off, the globe keeps the layers you chose.">
+        <Choice<'on' | 'off'> label="Globe follows the page" value={settings.follow ? 'on' : 'off'} onPick={(v) => setSetting('follow', v === 'on')} options={onOff} />
+      </Item>
+      <Item name="First page" about="What the right side shows when GIOS opens.">
+        <select class="field" aria-label="First page" onChange={(e) => setSetting('start', e.currentTarget.value as Page)}><For each={PAGES}>{(k) => <option value={k} selected={settings.start === k}>{PAGE[k].name}</option>}</For></select>
+      </Item>
+      <Item name="Radio volume" about="Also under the player."><input type="range" min="0" max="1" step="0.02" aria-label="Radio volume" value={settings.volume} onInput={(e) => setVolume(+e.currentTarget.value)} /></Item>
+      <p class="note">Settings stay in this window’s own storage on this computer. What GIOS is, how to read it and what leaves the computer is on the <button class="pick" onClick={() => setPage('about')}>About page</button>.</p>
+    </section>
   )
 }

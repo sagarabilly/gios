@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, Show, type JSX } from 'solid-js'
-import { num, stamp, utc, utcDay } from '../lib/fmt'
+import { num, stamp, utcDay } from '../lib/fmt'
 import { CYAN, INK } from '../lib/theme'
+import { niceTicks, timeTicks } from '../lib/ticks'
 import { useWidth } from './bits'
 
 export type Pt = [number, number]
@@ -8,33 +9,6 @@ export interface Track { name: string; pts: Pt[]; ink?: string; area?: boolean; 
 export interface Ref { v: number; label: string; ink?: string }
 
 const HOUR = 3600, DAY = 86400
-
-export function timeTicks(from: number, to: number, most: number): { t: number; label: string }[] {
-  const steps = [HOUR, 2 * HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 5 * DAY, 7 * DAY, 14 * DAY]
-  const step = steps.find((s) => (to - from) / s <= most)
-  const out: { t: number; label: string }[] = []
-  if (!step) {
-    const d = new Date(from * 1000)
-    d.setUTCDate(1)
-    d.setUTCHours(0, 0, 0, 0)
-    const jump = Math.ceil((to - from) / DAY / 30.4 / most)
-    for (let m = d.getUTCMonth() + 1; ; m += jump) {
-      const t = Date.UTC(d.getUTCFullYear(), m, 1) / 1000
-      if (t > to) return out
-      if (t >= from) out.push({ t, label: utcDay(t).split(' ')[1] })
-    }
-  }
-  for (let t = Math.ceil(from / step) * step; t <= to; t += step) out.push({ t, label: t % DAY === 0 ? utcDay(t) : utc(t) })
-  return out
-}
-export function niceTicks(lo: number, hi: number, most: number): number[] {
-  const raw = (hi - lo) / most || 1
-  const mag = 10 ** Math.floor(Math.log10(raw))
-  const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((s) => (hi - lo) / s <= most) ?? mag * 10
-  const out = []
-  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-6; v += step) out.push(+v.toPrecision(12))
-  return out
-}
 
 /**
  * Measurements over time. The value under the pointer, or the latest one,
@@ -99,9 +73,10 @@ export function TimeChart(p: {
   const readout = () => {
     const l = p.tracks.map((t) => ({ t, q: point(t) })).filter((e) => e.q)
     if (!l.length) return ''
-    const when = at() === null ? '' : `${stamp(l[0].q![0])}  `
+    const when = at() === null ? '' : `${moment(l[0].q![0])}  `
     return when + l.map((e) => `${p.tracks.length > 1 ? e.t.name + ' ' : ''}${fmt(e.q![1])}`).join('  ') + (p.unit ? ` ${p.unit}` : '')
   }
+  const moment = (t: number) => (p.to - p.from > 400 * DAY ? utcDay(t, true).replace(/^\d+ /, '') : stamp(t))
   const move = (e: PointerEvent) => {
     const b = (e.currentTarget as Element).getBoundingClientRect()
     setAt(Math.max(p.from, Math.min(p.to, p.from + ((e.clientX - b.left - L) / (b.width - L - R)) * (p.to - p.from))))
@@ -112,13 +87,13 @@ export function TimeChart(p: {
         <h3>{p.title}</h3>
         <span class="read">
           <Show when={p.tracks.length > 1} fallback={readout()}>
-            <Show when={at() !== null}><span class="dim">{stamp(at()!)}</span></Show>
+            <Show when={at() !== null}><span class="dim">{moment(at()!)}</span></Show>
             <span class="legend"><For each={p.tracks}>{(t) => <span><i style={{ color: t.ink ?? INK }} />{t.name} {point(t) ? fmt(point(t)![1]) : '–'}</span>}</For><span>{p.unit}</span></span>
           </Show>
         </span>
         <button class="swap" onClick={() => setTable(!table())} aria-label={table() ? 'Show the chart' : 'Show the numbers'}>{table() ? 'Chart' : 'Table'}</button>
       </figcaption>
-      <Show when={!table()} fallback={<Numbers tracks={p.tracks} fmt={fmt} unit={p.unit} />}>
+      <Show when={!table()} fallback={<Numbers tracks={p.tracks} fmt={fmt} unit={p.unit} when={moment} />}>
         <svg height={H()} onPointerMove={move} onPointerLeave={() => setAt(null)} role="img" aria-label={`${p.title}: ${readout()}`}>
           <For each={yt()}>{(v) => (
             <g>
@@ -156,13 +131,13 @@ export function TimeChart(p: {
           <rect x={L} y="0" width={Math.max(0, w() - L)} height={H()} fill="transparent" />
         </svg>
       </Show>
-      <Show when={p.note}><p class="note" style={{ 'font-size': '11px' }}>{p.note}</p></Show>
+      <Show when={p.note}><p class="note" style={{ 'font-size': '10px' }}>{p.note}</p></Show>
     </figure>
   )
 }
 const short = (v: number) => (Math.abs(v) >= 1e6 ? `${+(v / 1e6).toPrecision(3)}M` : Math.abs(v) >= 1e4 ? `${+(v / 1e3).toPrecision(3)}K` : String(+v.toPrecision(4)))
 
-function Numbers(p: { tracks: Track[]; fmt: (v: number) => string; unit?: string }) {
+function Numbers(p: { tracks: Track[]; fmt: (v: number) => string; unit?: string; when: (t: number) => string }) {
   const rows = () => {
     const by = new Map<number, (number | null)[]>()
     p.tracks.forEach((t, i) => t.pts.forEach(([a, v]) => (by.get(a) ?? by.set(a, p.tracks.map(() => null)).get(a)!)[i] = v))
@@ -172,7 +147,7 @@ function Numbers(p: { tracks: Track[]; fmt: (v: number) => string; unit?: string
     <div class="tab">
       <table class="rows">
         <thead><tr><th>Time (UTC)</th><For each={p.tracks}>{(t) => <th class="n">{t.name}{p.unit ? `, ${p.unit}` : ''}</th>}</For></tr></thead>
-        <tbody><For each={rows()}>{([t, v]) => <tr><td class="mono">{stamp(t).replace(' UTC', '')}</td><For each={v}>{(x) => <td class="n">{x === null ? '–' : p.fmt(x)}</td>}</For></tr>}</For></tbody>
+        <tbody><For each={rows()}>{([t, v]) => <tr><td class="mono">{p.when(t).replace(' UTC', '')}</td><For each={v}>{(x) => <td class="n">{x === null ? '–' : p.fmt(x)}</td>}</For></tr>}</For></tbody>
       </table>
     </div>
   )

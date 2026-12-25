@@ -1,12 +1,14 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
-import type { Ev } from '../lib/types'
+import type { Camera, Ev, Peak } from '../lib/types'
 import { ago, num, plural, stamp, utcDay } from '../lib/fmt'
 import { gutenberg, type Law } from '../lib/law'
 import { INK, LEVEL_INK, MAGENTA } from '../lib/theme'
-import { beat, chooseEvent, city, events, inScope, none, now, rev, selected, theatreInfo } from '../state'
+import { beat, chooseEvent, city, data, events, inScope, none, now, place, rev, selected, theatre } from '../state'
 import { BarChart } from '../ui/chart'
 import { Badge, Choice, useWidth } from '../ui/bits'
-import { SOURCE } from './Alerts'
+import { lookAt } from '../ui/Scope'
+import { SOURCE } from './Evidence'
+import { Cams, inTheDark } from './Closer'
 
 const RANGES = [[1, '24 h'], [7, '7 d'], [30, '30 d'], [365, '1 y']] as const
 
@@ -15,14 +17,13 @@ export function Seismic() {
   const [days, setDays] = createSignal<number>(7)
   const all = createMemo(() => {
     rev()
-    theatreInfo()
+    theatre()
     city()
     return [...events.values()].filter((e) => e.kind === 'quake' && inScope(e)).sort((a, b) => b.t0 - a.t0)
   })
   const list = createMemo(() => all().filter((e) => e.t0 > beat() - days() * 86400))
   // Only magnitude 4.5 and up is complete worldwide over the whole year.
   const big = createMemo(() => list().filter((e) => (e.mag ?? 0) >= 4.5))
-  const place = () => city()?.name ?? theatreInfo()?.name
   const daily = createMemo(() => {
     const t = beat(), n = days() === 1 ? 24 : days() === 365 ? 52 : days()
     const size = days() === 1 ? 3600 : days() === 365 ? 7 * 86400 : 86400
@@ -47,6 +48,14 @@ export function Seismic() {
   }
   const bulletins = createMemo(() => others('tsunami', 30))
   const volcanoes = createMemo(() => others('volcano', 1))
+  const cams = data<Camera[]>('cameras')
+  const peaks = data<Peak[]>('volcanoes')
+  const holocene = createMemo(() => (peaks() ?? []).filter((v) => !theatre() || v.iso3 === theatre()).sort((a, b) => (b.last ?? -1e5) - (a.last ?? -1e5)))
+  // One view of each volcano, those in daylight first.
+  const views = createMemo(() => {
+    const seen = new Set<number>()
+    return (cams() ?? []).map((c) => ({ c, dark: inTheDark(c, peaks()) })).sort((a, b) => Number(a.dark) - Number(b.dark) || b.c.t - a.c.t).filter(({ c }) => !seen.has(c.vnum) && seen.add(c.vnum)).map((x) => x.c)
+  })
   return (
     <>
       <div class="head"><h2>Earthquakes, tsunamis and volcanoes</h2><span class="fill" /><Choice<number> label="Time range" value={days()} onPick={setDays} options={RANGES} /></div>
@@ -68,6 +77,9 @@ export function Seismic() {
             )}</For></tbody>
           </table>
         </section>
+        <Show when={(!theatre() || theatre() === 'USA') && views().length}>
+          <section><h3>Volcanoes on camera now</h3><Cams list={views()} most={8} /></section>
+        </Show>
         <div class="two">
           <section>
             <h3>Tsunami bulletins, 30 days</h3>
@@ -79,10 +91,20 @@ export function Seismic() {
           <section>
             <h3>Restless volcanoes{volcanoes().length ? `, ${volcanoes().length}` : ''}</h3>
             <ul style={{ 'margin-top': '4px' }}><For each={volcanoes().slice(0, 24)} fallback={<li class="note">{none('None listed.', 'volcano')}</li>}>{(e) => (
-              <li><button style={{ display: 'flex', gap: '8px', width: '100%', height: '22px', 'align-items': 'center' }} onClick={() => chooseEvent(e.id)}><span class={`cut l${Math.max(1, e.level)}`} style={{ flex: 1 }}>{e.title.replace(/ volcano/, '')}</span><span class="dim" style={{ 'font-size': '10.5px' }}>{SOURCE[e.src]?.split(' ')[0]}</span><Show when={e.level > 1}><Badge level={e.level} /></Show></button></li>
+              <li><button style={{ display: 'flex', gap: '8px', width: '100%', height: '18.5px', 'align-items': 'center' }} onClick={() => chooseEvent(e.id)}><span class={`cut l${Math.max(1, e.level)}`} style={{ flex: 1 }}>{e.title.replace(/ volcano/, '')}</span><span class="dim" style={{ 'font-size': '10.5px' }}>{SOURCE[e.src]?.split(' ')[0]}</span><Show when={e.level > 1}><Badge level={e.level} /></Show></button></li>
             )}</For></ul>
           </section>
         </div>
+        <Show when={theatre() && holocene().length}>
+          <section>
+            <h3>{plural(holocene().length, 'volcano', 'volcanoes')} in {place()} active in the past 12,000 years</h3>
+            <table class="rows" style={{ 'margin-top': '2px' }}>
+              <thead><tr><th>Volcano</th><th>Type</th><th class="n fit">Height</th><th class="n fit">Last eruption</th></tr></thead>
+              <tbody><For each={holocene().slice(0, 30)}>{(v) => <tr class="go" onClick={() => lookAt(v.lat, v.lon, 0.12)}><td class="cut"><button class="pick">{v.name}</button></td><td class="cut dim">{v.type}</td><td class="n fit">{v.elev === null ? '–' : `${num(v.elev)} m`}</td><td class="n fit">{v.last === null ? 'not dated' : v.last < 0 ? `about ${num(-v.last)} BC` : v.last}</td></tr>}</For></tbody>
+            </table>
+            <p class="note" style={{ 'margin-top': '3px' }}>Smithsonian Institution, Global Volcanism Program, Volcanoes of the World.</p>
+          </section>
+        </Show>
       </div></div>
     </>
   )
@@ -92,7 +114,7 @@ export function Seismic() {
 function Depth(p: { list: Ev[] }) {
   const [w, ref] = useWidth()
   const [at, setAt] = createSignal<Ev | null>(null)
-  const H = 168, L = 34, T = 8
+  const H = 146, L = 34, T = 8
   const top = () => Math.max(7, ...p.list.map((e) => e.mag ?? 0)) + 0.2
   const x = (m: number) => L + ((m - 4.4) / (top() - 4.4)) * (w() - L - 6)
   const y = (d: number) => T + Math.sqrt(Math.min(700, Math.max(0, d)) / 700) * (H - T - 18)
@@ -121,7 +143,7 @@ function Depth(p: { list: Ev[] }) {
 
 function Frequency(p: { law: Law | null }) {
   const [w, ref] = useWidth()
-  const H = 168, L = 34, T = 8
+  const H = 146, L = 34, T = 8
   return (
     <figure class="chart" ref={ref}>
       <figcaption class="cap"><h3>How rare is stronger?</h3><span class="read calc">{p.law ? `b = ${p.law.b.toFixed(2)} ± ${p.law.err.toFixed(2)}` : ''}</span></figcaption>

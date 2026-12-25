@@ -5,7 +5,7 @@ import { KIND_ORDER } from '../lib/glyph'
 import { AMBER, CYAN, DIM, INK, LEVEL_INK } from '../lib/theme'
 import { activeAt, beat, chooseEvent, events, get, inScope, kindCode, kindOn, live, minLevel, now, playhead, rev, selected, setPlayhead, theatreInfo, city } from '../state'
 import { Choice, Key } from './bits'
-import { timeTicks } from './chart'
+import { timeTicks } from '../lib/ticks'
 
 const RANGES = [[86400, '24 h'], [7 * 86400, '7 d'], [30 * 86400, '30 d'], [365 * 86400, '1 y']] as const
 const SPEEDS: Record<number, number> = { 86400: 1800, [7 * 86400]: 4 * 3600, [30 * 86400]: 16 * 3600, [365 * 86400]: 5 * 86400 }

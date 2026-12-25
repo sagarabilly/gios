@@ -5,7 +5,7 @@ import { KIND_ORDER } from '../lib/glyph'
 import { MAGENTA } from '../lib/theme'
 import { analysis, event, kindCode, now } from '../state'
 import { Badge, Choice, Glyph, kindName, Out } from '../ui/bits'
-import { GRADES, Link, Name } from './Alerts'
+import { GRADES, Link, Name } from './Evidence'
 
 type View = 'found' | 'tests' | 'matrix' | 'groups'
 

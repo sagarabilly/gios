@@ -1,10 +1,13 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
-import type { Series } from '../lib/types'
-import { ago, num, plural, stamp, utc, utcDay, xrayClass } from '../lib/fmt'
+import type { Launch, Series } from '../lib/types'
+import { ago, clock, compass, num, plural, span, stamp, utc, utcDay, xrayClass } from '../lib/fmt'
+import { moon, moonPath, nextMoon, nextPass, type Pass } from '../lib/heavens'
+import { homeCity } from '../lib/home'
 import { AMBER, INK, MAGENTA, RED } from '../lib/theme'
 import { beat, binary, chooseEvent, data, dataAt, events, fed, get, none, now, rev } from '../state'
 import { BarChart, TimeChart, type Pt } from '../ui/chart'
 import { Choice, Out, useWidth } from '../ui/bits'
+import { json2satrec } from 'satellite.js'
 
 interface Day { DateStamp: string; R: { Scale: string | null; MinorProb: string | null; MajorProb: string | null }; S: { Scale: string | null; Prob: string | null }; G: { Scale: string | null; Text: string | null } }
 interface Region { region: number; latitude: number | null; longitude: number | null; area: number | null; number_spots: number | null; mag_class: string | null; m_flare_probability: number | null; x_flare_probability: number | null }
@@ -86,7 +89,7 @@ export function Space() {
         <div class="two">
           <section>
             <h3>Flares and storms, 30 days</h3>
-            <ul style={{ 'margin-top': '3px' }}><For each={flares()} fallback={<li class="note">{none('None recorded.', 'space')}</li>}>{(e) => <li><button style={{ display: 'flex', width: '100%', gap: '8px', height: '22px', 'align-items': 'center' }} onClick={() => chooseEvent(e.id)}><span class={`cut l${Math.max(1, e.level)}`} style={{ flex: 1 }}>{e.title}</span><span class="dim mono">{ago(e.t0, now())}</span></button></li>}</For></ul>
+            <ul style={{ 'margin-top': '3px' }}><For each={flares()} fallback={<li class="note">{none('None recorded.', 'space')}</li>}>{(e) => <li><button style={{ display: 'flex', width: '100%', gap: '8px', height: '18.5px', 'align-items': 'center' }} onClick={() => chooseEvent(e.id)}><span class={`cut l${Math.max(1, e.level)}`} style={{ flex: 1 }}>{e.title}</span><span class="dim mono">{ago(e.t0, now())}</span></button></li>}</For></ul>
             <h3 style={{ 'margin-top': '12px' }}>Ejections from the sun</h3>
             <Show when={cme()?.length} fallback={<p class="note" style={{ 'margin-top': '3px' }}>{cme() ? 'NASA lists none in the past days.' : 'NASA has not answered yet. Its free key allows few requests a day, so this can take a while.'}</p>}>
               <table class="rows" style={{ 'margin-top': '3px' }}><thead><tr><th>Left the sun</th><th class="n fit">km/s</th><th class="n fit">Reaches Earth</th></tr></thead><tbody>
@@ -97,16 +100,108 @@ export function Space() {
           <section>
             <h3>Notices from NOAA</h3>
             <ul style={{ 'margin-top': '3px' }}><For each={solar()?.alerts?.slice(0, 9)} fallback={<li class="note">{none('None.', 'space')}</li>}>{(a) => (
-              <li><details><summary style={{ display: 'flex', gap: '8px', height: '22px', 'align-items': 'center', cursor: 'pointer' }}><span class="cut" style={{ flex: 1 }}>{sentence(a.head)}</span><span class="dim mono">{ago(a.t, now())}</span></summary><p class="note" style={{ padding: '2px 0 8px' }}>{a.body}</p></details></li>
+              <li><details><summary style={{ display: 'flex', gap: '8px', height: '18.5px', 'align-items': 'center', cursor: 'pointer' }}><span class="cut" style={{ flex: 1 }}>{sentence(a.head)}</span><span class="dim mono">{ago(a.t, now())}</span></summary><p class="note" style={{ padding: '2px 0 8px' }}>{a.body}</p></details></li>
             )}</For></ul>
             <p class="note" style={{ 'margin-top': '6px' }}>Storms can disturb power grids, satellites and radio, and push the aurora toward the equator. <Out url="https://www.swpc.noaa.gov/phenomena/geomagnetic-storms">How NOAA explains them</Out></p>
           </section>
         </div>
+        <Ahead />
+        <div class="two"><Launches /><Above /></div>
+        <Show when={solar()?.regions?.length}>
+          <section>
+            <h3>Sunspot groups facing Earth</h3>
+            <table class="rows" style={{ 'margin-top': '2px' }}>
+              <thead><tr><th>Group</th><th class="n fit">Place on the disc</th><th class="n fit" title="Millionths of the visible half of the sun. Earth would cover about 170">Area</th><th class="n fit">Spots</th><th class="fit">Magnetic type</th><th class="n fit">M flare</th><th class="n fit">X flare</th></tr></thead>
+              <tbody><For each={[...solar()!.regions].sort((a, b) => (b.m_flare_probability ?? 0) - (a.m_flare_probability ?? 0) || (b.area ?? 0) - (a.area ?? 0))}>{(r) => (
+                <tr><td class="cut mono">AR {r.region}</td><td class="n fit">{r.latitude === null ? '–' : `${Math.abs(r.latitude)}°${r.latitude < 0 ? 'S' : 'N'} ${Math.abs(r.longitude ?? 0)}°${(r.longitude ?? 0) < 0 ? 'E' : 'W'}`}</td><td class="n fit">{num(r.area)}</td><td class="n fit">{num(r.number_spots)}</td><td class="fit dim">{MAGNETIC[r.mag_class ?? ''] ?? r.mag_class ?? '–'}</td><td class={`n fit calc`}>{r.m_flare_probability == null ? '–' : `${r.m_flare_probability}%`}</td><td class="n fit calc">{r.x_flare_probability == null ? '–' : `${r.x_flare_probability}%`}</td></tr>
+              )}</For></tbody>
+            </table>
+            <p class="note" style={{ 'margin-top': '3px' }}>Chances are NOAA’s forecast for one day. The more tangled the magnetic type, the more likely a flare.</p>
+          </section>
+        </Show>
         <Asteroids list={neo() ?? []} />
       </div></div>
     </>
   )
 }
+const MAGNETIC: Record<string, string> = { A: 'simple', B: 'paired', BG: 'mixed', G: 'mixed', BD: 'tangled', BGD: 'very tangled', D: 'tangled', GD: 'tangled' }
+
+/** NOAA's outlook for one turn of the sun. */
+function Ahead() {
+  const out = data<{ t: number; flux: number; a: number; kp: number }[]>('outlook27')
+  const list = createMemo(() => (out() ?? []).filter((d) => d.t > beat() - 86400))
+  const storm = () => list().filter((d) => d.kp >= 5)
+  return (
+    <Show when={list().length}>
+      <BarChart title="The next 27 days, one turn of the sun" height={92} max={9} fmt={(v) => v.toFixed(0)} refs={[{ v: 5, label: 'storm', ink: '#8ba0b0' }]} read={storm().length ? `storm possible ${storm().slice(0, 3).map((d) => utcDay(d.t)).join(', ')}` : 'no storm expected'}
+        bars={list().map((d) => ({ name: `${utcDay(d.t)}, radio flux ${d.flux}`, label: utcDay(d.t).split(' ')[0], v: d.kp, ink: MAGENTA, hollow: true }))}>
+        <span class="dim" style={{ 'font-size': '10px' }}>Largest Kp of each day, forecast by NOAA</span>
+      </BarChart>
+    </Show>
+  )
+}
+
+const STATUS: Record<string, string> = { Go: 'good', Success: 'good', TBC: 'dim', TBD: 'dim', Hold: 'l2', Failure: 'l3', 'Partial Failure': 'l2', 'In Flight': 'calc' }
+/** Rockets about to leave, and how the last ones went. */
+function Launches() {
+  const all = data<Launch[]>('launches')
+  const list = createMemo(() => [...(all() ?? [])].sort((a, b) => a.t - b.t))
+  const near = () => { const l = list(), i = l.findIndex((x) => x.t > beat()); return l.slice(Math.max(0, (i < 0 ? l.length : i) - 3), (i < 0 ? l.length : i) + 9) }
+  const exact = (l: Launch) => ['', 'SEC', 'MIN', 'HR'].includes(l.prec ?? '')
+  return (
+    <section>
+      <h3>Rocket launches</h3>
+      <table class="rows" style={{ 'margin-top': '2px' }}><tbody><For each={near()} fallback={<tr><td class="dim">{all() ? 'None listed.' : 'Not received yet.'}</td></tr>}>{(l) => (
+        <tr title={[l.load, l.who, l.place, l.orbit && `orbit: ${l.orbit}`].filter(Boolean).join('\n')}><td class="fit mono dim">{exact(l) ? stamp(l.t).replace(' UTC', '') : utcDay(l.t)}</td><td class="cut">{l.rocket} <span class="dim">{l.load}</span></td><td class={`n fit ${STATUS[l.status] ?? 'dim'}`}>{l.t > now() && exact(l) && l.t < now() + 2 * 86400 ? `T−${span(l.t - now())}` : l.status}</td></tr>
+      )}</For></tbody></table>
+      <p class="note" style={{ 'margin-top': '3px' }}>From <Out url="https://thespacedevs.com/llapi">Launch Library</Out>, kept by volunteers. Go means cleared to launch.</p>
+    </section>
+  )
+}
+
+/** What can be seen from home with the naked eye. */
+function Above() {
+  const orbits = data<Record<string, any>[]>('satellites')
+  const h = createMemo(() => homeCity())
+  const hour = createMemo(() => Math.floor(beat() / 3600) * 3600)
+  const seen = createMemo(() => {
+    const at = h()
+    if (!at || !orbits()) return []
+    const out: { name: string; p: Pass }[] = []
+    for (const [name, like] of [['Space station', /^ISS \(ZARYA\)/], ['Tiangong', /^CSS \(TIANHE\)/], ['Hubble', /^HST$/]] as const) {
+      const row = orbits()!.find((r) => like.test(r.OBJECT_NAME))
+      if (!row) continue
+      const rec = json2satrec(row as any)
+      let t = hour()
+      for (let i = 0; i < (name === 'Space station' ? 3 : 2); i++) {
+        const p = nextPass(rec, at.lat, at.lon, t, 96 - (t - hour()) / 3600)
+        if (!p) break
+        out.push({ name, p })
+        t = p.to + 600
+      }
+    }
+    return out.sort((a, b) => a.p.from - b.p.from)
+  })
+  const m = createMemo(() => moon(beat()))
+  return (
+    <section>
+      <h3>Above {h()?.name ?? 'your city'}</h3>
+      <div class="row" style={{ gap: '10px', margin: '5px 0' }}>
+        <svg width="34" height="34" viewBox="-17 -17 34 34" aria-hidden="true"><circle r="16" fill="#121b23" stroke="#2a3b49" /><path d={moonPath(m().angle, 16)} fill="#dfe6ea" transform={(h()?.lat ?? 1) < 0 ? 'scale(-1,1)' : undefined} /></svg>
+        <div><div>{m().name}, {num(m().lit * 100)}% lit</div><div class="dim">Full {utcDay(nextMoon(180, beat()))}, new {utcDay(nextMoon(0, beat()))}</div></div>
+      </div>
+      <table class="rows"><thead><tr><th>Seen from</th><th class="n fit">Local time</th><th class="n fit">For</th><th class="n fit">Up to</th><th class="n fit">From, to</th></tr></thead>
+        <tbody><For each={seen()} fallback={<tr><td colspan="5" class="dim all">{orbits() ? 'Nothing passes in the dark while lit by the sun in the next four days.' : 'Orbits have not arrived yet.'}</td></tr>}>{({ name, p }) => <tr><td class="cut">{name}</td><td class="n fit calc">{utcDay(p.from + offset(h()!.tz, p.from))} {clock(p.from, h()!.tz)}</td><td class="n fit calc">{span(p.to - p.from)}</td><td class="n fit calc">{num(p.high)}°</td><td class="n fit dim">{compass(p.rise)}, {compass(p.set)}</td></tr>}</For></tbody></table>
+      <p class="note" style={{ 'margin-top': '3px' }}>Worked out here from orbits by CelesTrak. It needs a clear sky. The home city is set under System.</p>
+    </section>
+  )
+}
+/** Seconds a time zone is ahead of UTC. */
+const offset = (tz: string, t: number) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(t * 1000).map((x) => [x.type, +x.value]))
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) / 1000 - Math.floor(t / 60) * 60
+}
+
 const sentence = (s: string) => {
   const [a, ...b] = s.split(': ')
   return b.length ? `${a[0]}${a.slice(1).toLowerCase()}: ${b.join(': ')}` : s
