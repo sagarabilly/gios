@@ -466,6 +466,7 @@ export function CityMap(p: { c: City }) {
         <div>elevation <b>{num(p.c.elev)}</b> m{wind()?.wind != null ? <>, wind <b class="calc">{String(Math.round((wind()!.dir ?? 0) / 10) * 10 || 360).padStart(3, '0')}°/{num(wind()!.wind)}</b> kt</> : ''}</div>
         <div><Show when={live() && traffic()} fallback={away()}>{craft() ? <><b>{craft()!.ac.length}</b> aircraft in range, {span(Math.max(0, now() - craft()!.t))} ago</> : quiet() ? 'no aircraft data right now' : 'asking for aircraft'}</Show></div>
       </div>
+      <div class="feet">
       <Show when={radar() && live()}>
         <div class="readout wet">
           <div class="row" style={{ gap: '7px' }}>
@@ -475,13 +476,14 @@ export function CityMap(p: { c: City }) {
             </>}</Show>
           </div>
           <Show when={shot()}>
-            <Show when={echo() !== 'nothing'} fallback={<div>No rain in view. Some places have no radar.</div>}>
-              <div class="classes"><For each={RAIN_INK}>{(ink, i) => <span><i style={{ background: ink }} />{['light', '', 'steady', '', 'heavy', '', 'violent', ''][i()]}</span>}</For></div>
+            <Show when={echo() !== 'nothing'} fallback={<div>The radar shows no rain here. Not every place is in reach of one.</div>}>
+              <div class="classes"><For each={RAIN_INK}>{(ink, i) => <span><i style={{ background: ink }} />{['faint', 'light', '', 'steady', '', 'heavy', '', 'violent', ''][i()]}</span>}</For></div>
             </Show>
           </Show>
         </div>
       </Show>
       <div class="readout credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, OpenFreeMap. Aircraft: ADSB.lol. Radar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer">RainViewer</a></div>
+      </div>
       <div class="keys" style={{ position: 'absolute', right: '10px', bottom: '10px' }}>
         <Key onPress={() => home()}>Centre</Key><Key class="icon" label="Zoom in" onPress={() => zoomBy(0.6)}>+</Key><Key class="icon" label="Zoom out" onPress={() => zoomBy(-0.6)}>−</Key>
       </div>

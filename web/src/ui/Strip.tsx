@@ -52,7 +52,7 @@ export function Strip() {
       <button class="gauge" onClick={() => setPage('space')} title="Speed of the solar wind reaching Earth">
         <span>Solar wind{nowadays()}</span><b><Live v={num(last('sw.speed'))} /><small>km/s</small></b><Spark pts={pts('sw.speed')} width={84} height={12} />
       </button>
-      <button class="gauge" onClick={() => setPage('space')} title="North-south part of the solar wind's magnetic field. Strongly negative values feed geomagnetic storms.">
+      <button class="gauge spare" onClick={() => setPage('space')} title="North-south part of the solar wind's magnetic field. Strongly negative values feed geomagnetic storms.">
         <span>Field Bz{nowadays()}</span><b><Live v={last('sw.bz') === undefined ? '–' : signed(last('sw.bz')!, 1).replace('+', '')} /><small>nT</small></b><Spark pts={pts('sw.bz')} width={84} height={12} zero />
       </button>
       <button class="gauge" onClick={() => setPage('space')} title="Solar X-ray brightness, given as a flare class">
@@ -70,16 +70,16 @@ export function Strip() {
       <button class="gauge" onClick={() => setPage('planet')} title={`Carbon dioxide measured at Mauna Loa, Hawaii, NOAA${co2()?.days.at(-1) ? `, ${utcDay(co2()!.days.at(-1)![0])}` : ''}. Before industry it was about 280.`}>
         <span>Carbon dioxide</span><b>{num(co2()?.days.at(-1)?.[1], 1)}<small>ppm</small></b><Spark pts={co2()?.months.slice(-60) ?? []} width={84} height={12} />
       </button>
-      <button class="gauge" onClick={() => setPage('planet')} title="Global temperature of this year so far, against the average of 1850 to 1900. NOAA.">
+      <button class="gauge spare" onClick={() => setPage('planet')} title="Global temperature of this year so far, against the average of 1850 to 1900. NOAA.">
         <span>Warming</span><b>{warming()?.years.length ? signed(warming()!.years.at(-1)!.v, 2) : '–'}<small>°C</small></b><Spark pts={(warming()?.years.slice(-70) ?? []).map((y): Pt => [y.y, y.v])} width={84} height={12} />
       </button>
-      <button class="gauge" onClick={() => setPage('planet')} title="Sea surface temperature of the central Pacific against normal. Above +0.5 is El Niño territory, below −0.5 La Niña.">
+      <button class="gauge spare" onClick={() => setPage('planet')} title="Sea surface temperature of the central Pacific against normal. Above +0.5 is El Niño territory, below −0.5 La Niña.">
         <span>Niño 3.4</span><b>{nino()?.length ? signed(nino()!.at(-1)!.a, 1) : '–'}<small>°C</small></b><Spark pts={(nino()?.slice(-104) ?? []).map((x): Pt => [x.t, x.a])} width={84} height={12} zero />
       </button>
       <button class="gauge" onClick={() => setPage('planet')} title="Area of the Arctic Ocean with at least 15 percent ice, and its rank among all years for this date. 1 is the least ice.">
         <span>Arctic sea ice</span><b>{num(ice()?.n?.now, 2)}<small>M km²</small></b><span>{ice()?.n ? `${nth(ice()!.n!.rank)} lowest` : ''}</span>
       </button>
-      <div class="gauge" style={{ 'flex-basis': '112px' }} title="World Bank counts carried forward at current growth rates">
+      <div class="gauge long" title="World Bank counts carried forward at current growth rates">
         <span>People, estimated</span><b class="calc">{num(worldPopulation(now()))}</b><span>World Bank</span>
       </div>
       <Tuner />

@@ -69,10 +69,22 @@ func (h *Hub) tell(up []*event, before map[string]model.Level) {
 	}
 }
 
-// links writes about relations that the engine shows for the first time.
+// links writes about relations that the engine shows for the first time, and
+// about its tests when they come out differently. They run every minute or so.
 func (h *Hub) links(a, was *correlate.Analysis) {
-	h.Journal.Addf("engine", journal.Routine, "", "page:links", "%s tests in %.1f s: %d links shown, %d rejected, %d of %d control patterns fired",
-		thousands(a.Audit.Tests), float64(a.Audit.Millis)/1000, a.Audit.Shown, a.Audit.Rejected, a.Audit.ControlsFired, a.Audit.Controls)
+	result := func(a *correlate.Analysis) string {
+		strong := 0
+		for _, r := range a.Relations {
+			if r.Grade == correlate.Stated || r.Grade == correlate.Consistent {
+				strong++
+			}
+		}
+		return fmt.Sprintf("%d beyond coincidence, %d everyday ones, %d set aside as chance, %d of %d controls fired",
+			strong, a.Audit.Shown-strong, a.Audit.Rejected, a.Audit.ControlsFired, a.Audit.Controls)
+	}
+	if now := result(a); was == nil || now != result(was) {
+		h.Journal.Addf("engine", journal.Routine, "", "page:links", "%s tests: %s", thousands(a.Audit.Tests), now)
+	}
 	if was == nil {
 		return
 	}

@@ -39,11 +39,11 @@ function Theatres() {
       <ul class="theatres">
         <li><div class="cap"><span /><span /><span class="n">capital</span><span class="n">°C</span><span class="n">air</span><span class="n">alerts</span><span class="n">people</span></div></li>
         <li><button aria-current={!theatre()} onClick={() => chooseTheatre(null)}>
-          <span class="code">ALL</span><span class="cut" style={{ 'grid-column': '2 / 6' }}>Whole world, {plural(Object.keys(boot()?.countries ?? {}).length, 'country', 'countries')}</span><Pips two={total()} /><span class="n calc">{short(worldPopulation(beat()))}</span>
+          <span class="code">ALL</span><span class="cut" style={{ 'grid-column': 'span 4' }}>Whole world, {plural(Object.keys(boot()?.countries ?? {}).length, 'country', 'countries')}</span><Pips two={total()} /><span class="n calc">{short(worldPopulation(beat()))}</span>
         </button></li>
         <Show when={other()}>{(iso) => (
           <li><button aria-current="true" onClick={() => chooseTheatre(null)}>
-            <span class="code">{iso()}</span><span class="cut" style={{ 'grid-column': '2 / 6' }}>{countryName(iso())}</span><Pips two={two(iso())} /><span class="n calc">{short(population(iso(), beat()))}</span>
+            <span class="code">{iso()}</span><span class="cut" style={{ 'grid-column': 'span 4' }}>{countryName(iso())}</span><Pips two={two(iso())} /><span class="n calc">{short(population(iso(), beat()))}</span>
           </button></li>
         )}</Show>
         <For each={list()}>{(t) => {

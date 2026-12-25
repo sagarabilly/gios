@@ -399,6 +399,13 @@ func TestTravelAdvice(t *testing.T) {
 	if x := a["ARE"]; x == nil || x.Level != 3 || x.Name != "Reconsider Travel" || x.T == 0 || strings.Contains(x.Why, "<") {
 		t.Errorf("United Arab Emirates: %+v", x)
 	}
+	// The department's two-letter codes are its own. Gaza's page, coded "IS",
+	// must not end up as advice about Iceland, nor Tonga's, "TN", as Tunisia's.
+	for iso, level := range map[string]int{"ISL": 1, "PSE": 4, "ISR": 3, "TON": 1, "TUN": 2, "XKX": 2, "NER": 4, "NGA": 3, "CHN": 2, "CHE": 1} {
+		if x := a[iso]; x == nil || x.Level != level {
+			t.Errorf("%s: %+v, want level %d", iso, x, level)
+		}
+	}
 	if err := ParseUKIndex(fixture(t, "advice-uk.json"), a); err != nil {
 		t.Fatal(err)
 	}

@@ -31,7 +31,7 @@ function Directory() {
   const home = () => homeCity()?.iso3
   return (
     <>
-      <div class="head"><h2>Safety</h2><span class="dim cut">whom to call, in {rows().length} countries</span><span class="fill" /><Choice<Sort> label="Sort" value={sort()} onPick={setSort} options={[['name', 'A to Z'], ['level', 'By advice']]} /></div>
+      <div class="head"><h2>Safety</h2><span class="dim cut">whom to call, in {rows().filter((r) => numbersOf(r.n)).length} countries and territories</span><span class="fill" /><Choice<Sort> label="Sort" value={sort()} onPick={setSort} options={[['name', 'A to Z'], ['level', 'By advice']]} /></div>
       <div class="row" style={{ padding: '7px 11px', 'border-bottom': '1px solid var(--line)' }}>
         <input class="field fill" type="text" placeholder="Find a country or a number" aria-label="Find a country or a number" spellcheck={false} value={q()} onInput={(e) => setQ(e.currentTarget.value)} />
         <Show when={home()}>{(iso) => <Key onPress={() => chooseTheatre(iso())}>{countryName(iso())}</Key>}</Show>

@@ -232,12 +232,16 @@ func ParseKEV(b []byte, env *Env) (*Result, error) {
 	per := map[int64]int{}
 	first := time.Date(now.Year(), now.Month()-23, 1, 0, 0, 0, 0, time.UTC)
 	for _, v := range in.All {
+		what := v.Product
+		if !strings.HasPrefix(strings.ToLower(what), strings.ToLower(v.Vendor)) {
+			what = v.Vendor + " " + what
+		}
 		t := unix(v.Added)
 		if t == 0 || !cveName.MatchString(v.CVE) {
 			continue
 		}
 		if len(latest) < 60 {
-			latest = append(latest, hole{v.CVE, plain(v.Vendor+" "+v.Product, 70), plain(v.Name, 160), t, plain(v.About, 360), v.Ransom == "Known"})
+			latest = append(latest, hole{v.CVE, plain(what, 70), plain(v.Name, 160), t, plain(v.About, 360), v.Ransom == "Known"})
 		}
 		if d := time.Unix(t, 0).UTC(); !d.Before(first) {
 			per[time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC).Unix()]++
@@ -386,19 +390,23 @@ type Advice struct {
 }
 
 var (
-	usLevel = regexp.MustCompile(`Level ([1-4]): (.+)$`)
+	usLevel = regexp.MustCompile(`^(.*?)[\s–—-]*Level ([1-4]): (.+)$`)
 	usPage  = regexp.MustCompile(`/destination\.([a-z]{3})\.html$`)
 )
 
+// usOwn holds the department's own codes for places that GIOS knows by another.
+var usOwn = map[string]string{"XGZ": "PSE", "XWB": "PSE", "XKS": "XKX"}
+
 // ParseUSAdvice reads the State Department's list. Worse levels win where two
-// pages cover one country.
+// pages cover one country. A page is matched by the code in its address, or by
+// its full title. The two-letter categories are never used: they look like ISO
+// codes and are not, so that "IS" is Israel there and Iceland here.
 func ParseUSAdvice(b []byte, env *Env) (map[string]*Advice, error) {
 	var in []struct {
-		Title    string
-		Link     string
-		Category []string
-		Summary  string
-		Updated  string
+		Title   string
+		Link    string
+		Summary string
+		Updated string
 	}
 	if err := json.Unmarshal(b, &in); err != nil {
 		return nil, fmt.Errorf("unexpected format: %w", err)
@@ -410,21 +418,21 @@ func ParseUSAdvice(b []byte, env *Env) (map[string]*Advice, error) {
 			continue
 		}
 		iso := ""
-		if p := usPage.FindStringSubmatch(x.Link); p != nil && env.Geo.ByISO3(strings.ToUpper(p[1])) != nil {
-			iso = strings.ToUpper(p[1])
-		} else if len(x.Category) > 0 {
-			if c := env.Geo.ByISO2(x.Category[0]); c != nil {
-				iso = c.ISO3
+		if p := usPage.FindStringSubmatch(x.Link); p != nil {
+			if iso = strings.ToUpper(p[1]); usOwn[iso] != "" {
+				iso = usOwn[iso]
 			}
+		} else if c := env.Geo.ByName(m[1]); c != nil {
+			iso = c.ISO3
 		}
-		if iso == "" {
-			continue
+		if env.Geo.ByISO3(iso) == nil {
+			continue // an overseas part of a country, which GIOS does not list
 		}
-		level, _ := strconv.Atoi(m[1])
+		level, _ := strconv.Atoi(m[2])
 		if old := out[iso]; old != nil && old.Level >= level {
 			continue
 		}
-		out[iso] = &Advice{Level: level, Name: m[2], Why: stray.ReplaceAllString(plain(strings.ReplaceAll(x.Summary, "</p>", "</p> "), 700), "$1$2"), T: unix(x.Updated), URL: safeURL(x.Link)}
+		out[iso] = &Advice{Level: level, Name: m[3], Why: stray.ReplaceAllString(plain(strings.ReplaceAll(x.Summary, "</p>", "</p> "), 700), "$1$2"), T: unix(x.Updated), URL: safeURL(x.Link)}
 	}
 	if len(out) < 100 {
 		return nil, fmt.Errorf("only %d countries", len(out))

@@ -8,8 +8,8 @@ const KEEP = 160
 
 export const frames = () => get<{ frames: Frame[] }>('/api/radar').then((r) => r.frames)
 
-/** The palette the pictures come in, called Universal Blue, by strength of the echo. */
-export const RAIN_INK = ['#88ddee', '#2aaee2', '#0077aa', '#005588', '#ffee00', '#ffaa00', '#ff4400', '#c00000'] as const
+/** The palette the pictures come in, called Universal Blue, by strength of the echo. The first is often drizzle that dries on its way down. */
+export const RAIN_INK = ['#a89a6c', '#88ddee', '#2aaee2', '#0077aa', '#005588', '#ffee00', '#ffaa00', '#ff4400', '#c00000'] as const
 
 interface Square { img: ImageBitmap | null; state: 'loading' | 'ready' | 'none'; echo: boolean; used: number }
 

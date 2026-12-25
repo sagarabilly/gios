@@ -82,8 +82,8 @@ function Urgent() {
     <Tile name="Needs attention" page="alerts" wide side={dark() ? <span class="l2">{plural(dark(), 'kind')} not known</span> : `${plural(n(1), 'advisory', 'advisories')}`}>
       <div class="row" style={{ gap: '12px', 'align-items': 'flex-start' }}>
         <div style={{ flex: 'none' }}>
-          <div class="big" classList={{ l3: n(3) > 0, dim: !n(3) }}><Live v={n(3)} /></div><div class="dim" style={{ 'font-size': '9.5px' }}>warnings</div>
-          <div class="big" classList={{ l2: n(2) > 0, dim: !n(2) }} style={{ 'margin-top': '3px' }}><Live v={n(2)} /></div><div class="dim" style={{ 'font-size': '9.5px' }}>cautions</div>
+          <div class="big" classList={{ l3: n(3) > 0, dim: !n(3) }}><Live v={n(3)} /></div><div class="dim" style={{ 'font-size': '9.5px' }}>{n(3) === 1 ? 'warning' : 'warnings'}</div>
+          <div class="big" classList={{ l2: n(2) > 0, dim: !n(2) }} style={{ 'margin-top': '3px' }}><Live v={n(2)} /></div><div class="dim" style={{ 'font-size': '9.5px' }}>{n(2) === 1 ? 'caution' : 'cautions'}</div>
         </div>
         <div class="fill"><For each={list()} fallback={<p class="dim">{dark() ? 'Some feeds have not answered, so there may be alerts GIOS cannot see.' : `Nothing serious ${place() ? `in ${place()} ` : ''}right now.`}</p>}>{(e) => (
           <button class="kv" onClick={() => chooseEvent(e.id)} title={e.why}><span class="row" style={{ gap: '5px' }}><span class={`l${e.level}`}><Glyph kind={e.kind} size={11} /></span><span class="cut">{e.title}</span></span><span class="dim">{describeAge(e, time()).replace(/^for /, '')}</span></button>
@@ -342,7 +342,7 @@ function Planet() {
   const warm = data<Warming>('warming')
   const nino = data<Nino[]>('nino')
   const ice = data<{ n?: Ice; s?: Ice }>('ice')
-  const row = (k: string, v: string, pts: Pt[], title?: string, zero = false) => <button class="kv" title={title} onClick={() => setPage('planet')}><span>{k}</span><Spark pts={pts} width={44} height={11} zero={zero} /><span style={{ width: '56px', 'text-align': 'right' }}>{v}</span></button>
+  const row = (k: string, v: string, pts: Pt[], title?: string, zero = false) => <button class="kv" title={title} onClick={() => setPage('planet')}><span>{k}</span><Spark pts={pts} width={40} height={11} zero={zero} /><span style={{ width: '62px', 'text-align': 'right' }}>{v}</span></button>
   return (
     <Tile name="Planet" page="planet">
       {row('CO₂', co2()?.days.length ? `${num(co2()!.days.at(-1)![1], 1)} ppm` : '–', co2()?.months.slice(-120) ?? [], 'Mauna Loa, NOAA')}
