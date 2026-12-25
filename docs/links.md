@@ -2,7 +2,7 @@
 
 GIOS can measure timing, distance and rarity. It cannot see causes, so it never says that it does.
 
-![How each question was tested](links.png)
+![How each question was tested](links.webp)
 
 1. **One event, one entry.** Reports of the same earthquake or storm from several agencies are merged first, so an event cannot confirm itself.
 2. **Questions are fixed in advance.** There are 11, such as "tropical cyclone, then flooding along its track". Each has a documented mechanism, a published reference and a fixed time window. Choosing them after seeing the data is how false patterns are made.

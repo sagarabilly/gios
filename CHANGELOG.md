@@ -34,6 +34,12 @@ A denser interface, and much more to see in it.
 - Settings: home city, distance to watch, notes on the desktop, sound, first page.
 - Search finds pages, countries, cities, airports, stations and events.
 
+### Corrected
+
+- Articles that companies pay for no longer appear among the headlines, and The Daily Star from Bangladesh, whose feed was not understood, is heard.
+- Right after the start, nothing claims to be calm before the feeds that would know have answered.
+- A feed that fails is asked again after 30 seconds, and a single failure no longer counts as trouble.
+
 ## 1.0.0 (25 December 2026)
 
 First version: the globe with live events from 45 feeds, a timeline that replays the past, the correlation engine with its self-tests, city maps with live aircraft, and the daily report.
