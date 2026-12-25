@@ -3,7 +3,7 @@ import { createMemo, createResource, createSignal, For, Match, Show, Switch } fr
 import { num, span, stamp } from '../lib/fmt'
 import { PAGE } from '../lib/icons'
 import { REPO } from '../lib/project'
-import { analysis, events, feeds, get, now, PAGES, rev, setPage } from '../state'
+import { analysis, events, feeds, get, inTrouble, liveFeeds, now, PAGES, rev, setPage } from '../state'
 import { Logo } from '../ui/Bar'
 import { Choice, Out } from '../ui/bits'
 
@@ -14,7 +14,7 @@ type View = 'what' | 'limits' | 'build' | 'thanks'
 export function About() {
   const [view, setView] = createSignal<View>('what')
   const [a] = createResource(() => get<Facts>('/api/about').catch(() => null))
-  const working = createMemo(() => feeds.filter((f) => f.every > 0 && (f.state === 'ok' || f.state === 'running')).length)
+  const working = () => liveFeeds().filter((f) => !inTrouble(f) && (f.last > 0 || f.state === 'ok')).length
   return (
     <>
       <div class="head"><h2>About</h2><span class="fill" /><Choice<View> label="Part" value={view()} onPick={setView} options={[['what', 'What it is'], ['limits', 'Limits and privacy'], ['build', 'Version'], ['thanks', 'Sources and thanks']]} /></div>
@@ -23,11 +23,11 @@ export function About() {
           <Match when={view() === 'what'}>
             <div class="row" style={{ gap: '16px' }}><Logo size={62} /><div><div style={{ font: '700 25px/1.1 var(--text)', 'letter-spacing': '0.05em' }}>GIOS</div><div class="dim" style={{ 'font-size': '12px' }}>Global Intelligence Overseer System{a.latest ? `, version ${a.latest.version}` : ''}</div></div></div>
             <section class="prose">
-              <p style={{ 'margin-top': 0 }}>GIOS watches the planet from one window: earthquakes, storms, fires, air, volcanoes, floods, the sun, flights, networks, outbreaks and the news. It reads {feeds.filter((f) => f.every > 0).length || 'dozens of'} public sources on their own schedules, puts what they say on one globe and one timeline, and keeps a record on this computer.</p>
+              <p style={{ 'margin-top': 0 }}>GIOS watches the planet from one window: earthquakes, storms, fires, air, volcanoes, floods, the sun, flights, networks, outbreaks and the news. It reads {liveFeeds().length || 'dozens of'} public feeds, each at its own pace, puts what they say on one globe and one timeline, and keeps a record on this computer.</p>
               <p>It also looks for links between events. That is easy to get wrong, because on a busy planet something always happens after something else. So every link is tested against chance, shown with the case for it and the case against it, and never called a cause.</p>
             </section>
             <div class="quad">
-              <div><span>Events on record</span><b>{(rev(), num(events.size))}</b></div><div><span>Feeds working</span><b>{working()}</b></div>
+              <div><span>Events on record</span><b>{(rev(), num(events.size))}</b></div><div><span>Feeds working</span><b>{working()} of {liveFeeds().length}</b></div>
               <div><span>Links tested</span><b>{num(analysis()?.audit.tests)}</b></div><div><span>Set aside</span><b>{num(analysis()?.audit.rejected)}</b></div><div><span>Running for</span><b>{a.latest ? span(now() - a.latest.began) : '–'}</b></div>
             </div>
             <div class="two">

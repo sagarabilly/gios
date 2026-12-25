@@ -157,6 +157,10 @@ describe('silence is not calm', () => {
     const f = (o: object) => s.inTrouble(feed('usgs', 60, o) as never)
     expect([f({}), f({ state: 'failing', fails: 1 }), f({ state: 'failing', fails: 2 }), f({ state: 'running', fails: 2 }), f({ state: 'resting' }), f({ state: 'idle', fails: 3 })]).toEqual([false, false, true, true, true, false])
   })
+  it('counts the feeds that keep coming, not the one-off readings', () => {
+    s.setFeeds([feed('usgs', 60), feed('usgs-year', 60, { every: 0, state: 'done' }), feed('emsc-live', 60, { every: 0 }), feed('metar', -1, { state: 'idle' })] as never)
+    expect(s.liveFeeds().map((f) => f.id)).toEqual(['usgs', 'emsc-live', 'metar'])
+  })
   it('leaves out feeds that rest on purpose, and says nothing about replays', () => {
     s.setFeeds([feed('opensky', -1, { state: 'idle' }), feed('usgs-year', -1, { every: 0 }), feed('usgs', -1)] as never)
     expect(s.silent().map((f) => f.id)).toEqual(['usgs'])

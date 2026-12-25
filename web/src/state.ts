@@ -120,6 +120,8 @@ function apply(d: { seq: number; up?: Ev[]; gone?: string[] }) {
 // ------------------------------------------------- feeds and shared data
 
 export const [feeds, setFeeds] = createStore<Feed[]>([])
+/** The feeds that keep coming, without the one-off readings of the past. Every page counts these. */
+export const liveFeeds = createRoot(() => createMemo(() => feeds.filter((f) => f.every > 0 || f.id === 'emsc-live')))
 /** Changes whenever one of these feeds delivers, so charts refresh with their data. */
 export const fed = (...ids: string[]) => feeds.filter((f) => ids.includes(f.id)).map((f) => f.last).join()
 

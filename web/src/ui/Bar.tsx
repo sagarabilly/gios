@@ -1,7 +1,7 @@
 import { createMemo, For } from 'solid-js'
 import type { Level } from '../lib/types'
 import { clock, plural, utc, utcDay } from '../lib/fmt'
-import { acknowledge, alerts, blind, boot, city, feeds, hushed, inScope, inTrouble, isAcked, kinds, link, live, now, setPage, soloKind, tallies, theatreInfo } from '../state'
+import { acknowledge, alerts, blind, boot, city, feeds, hushed, inScope, inTrouble, isAcked, kinds, link, live, liveFeeds, now, setPage, soloKind, tallies, theatreInfo } from '../state'
 
 /** The warning lights along the top. Dark means nothing to worry about, hatched means that GIOS cannot tell. */
 export function Bar(p: { test: boolean; onSearch: () => void }) {
@@ -13,7 +13,7 @@ export function Bar(p: { test: boolean; onSearch: () => void }) {
     if (link() === 'lost') return ['Stopped', 'no program', 'amber', 'This window has lost the GIOS program behind it. It tries again by itself.']
     if (link() === 'starting' || hushed() === 'waiting') return ['Starting', 'asking feeds', 'green']
     if (hushed()) return ['No data', 'no feed answers', 'amber', 'No feed has answered lately. Check the internet connection. GIOS tries again every minute.']
-    return ['Live', history() ? 'adding history' : failing() ? `${plural(failing(), 'feed')} down` : `${feeds.length} feeds`, failing() > 2 ? 'amber' : 'green']
+    return ['Live', history() ? 'adding history' : failing() ? `${plural(failing(), 'feed')} down` : `${liveFeeds().length} feeds`, failing() > 2 ? 'amber' : 'green']
   })
   return (
     <header class="bar" classList={{ test: p.test }}>

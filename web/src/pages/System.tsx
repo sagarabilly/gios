@@ -5,7 +5,7 @@ import { homeCity } from '../lib/home'
 import { PAGE } from '../lib/icons'
 import { allowed, setNotify } from '../lib/notify'
 import { setVolume } from '../lib/tuner'
-import { beat, boot, events, feeds, get, inTrouble, link, now, PAGES, rev, setPage, setSetting, settings, type Page } from '../state'
+import { beat, boot, events, feeds, get, inTrouble, link, liveFeeds, now, PAGES, rev, setPage, setSetting, settings, type Page } from '../state'
 import { Choice, Key, Out } from '../ui/bits'
 import { chime, setSound, sound } from '../lib/chime'
 
@@ -21,8 +21,7 @@ const RECORDS: [string, string][] = [['usgs', 'Earthquakes, M 4.5+'], ['gdacs', 
 export function System() {
   const [view, setView] = createSignal<View>('feeds')
   const [src] = createResource(() => Math.floor(beat() / 60), () => get<Source>('/api/sources'))
-  const live = createMemo(() => feeds.filter((f) => f.every > 0 || f.id === 'emsc-live'))
-  const past = createMemo(() => feeds.filter((f) => !(f.every > 0 || f.id === 'emsc-live')))
+  const past = createMemo(() => feeds.filter((f) => !liveFeeds().includes(f)))
   const asked = createMemo(() => feeds.filter((f) => f.state !== 'idle').length) // idle ones are read only while needed
   const down = createMemo(() => feeds.filter(inTrouble).length)
   const sum = (k: 'requests' | 'bytes') => (src.latest?.hosts ?? []).reduce((a, h) => a + h[k], 0)
@@ -39,7 +38,7 @@ export function System() {
         <Show when={link() === 'lost'}><p class="l2">The connection to the local server is lost. Trying again.</p></Show>
         <Show when={src.latest?.aside.length}><p class="note">A damaged database was found when GIOS started, so a new one was begun. The old one is still in the data folder as {src.latest!.aside.join(', ')}. Delete it if you do not need its past reports.</p></Show>
         <Show when={view() === 'feeds'}>
-          <FeedTable list={live()} title={`Live feeds, ${live().length}`} />
+          <FeedTable list={liveFeeds()} title={`Live feeds, ${liveFeeds().length}`} />
           <FeedTable list={past()} title="History, downloaded once" />
           <section>
             <h3>How far back each record is complete</h3>
