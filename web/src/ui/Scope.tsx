@@ -23,10 +23,11 @@ const reach = (e: Ev) => (e.r && e.r > 100 ? Math.max(0.35, Math.min(1.8, (e.r /
 export function Scope() {
   let canvas!: HTMLCanvasElement, glass!: HTMLCanvasElement, box!: HTMLDivElement
   const [tip, setTip] = createSignal<{ t: Target; x: number; y: number } | null>(null)
-  const [view, setView] = createSignal({ lat: 0, lon: 0, alt: 3 })
+  const [view, setView] = createSignal({ lat: 0, lon: 0, alt: 3, pictures: 'coming' as Globe['pictures'] })
   const [sheet, setSheet] = createSignal<'' | 'layers' | 'filter'>('')
   const [patrol, setPatrol] = createSignal(false)
   const [plane, setPlane] = createSignal(-1)
+  const [up, setUp] = createSignal(false)
 
   onMount(() => {
     const g = (globe = new Globe(canvas, glass, { ...layers }))
@@ -35,6 +36,7 @@ export function Scope() {
     o.observe(box)
     g.onHover = (t, x, y) => setTip(t ? { t, x, y } : null)
     g.onView = () => setPatrol(false)
+    g.onReady = () => setUp(true)
     g.onPick = (t) => {
       if (!t) return void chooseEvent(null)
       if (t.type === 'event') chooseEvent(t.ev.id)
@@ -49,7 +51,7 @@ export function Scope() {
         else chooseEvent(null)
       }
     }
-    const pulse = setInterval(() => setView({ ...g.view }), 250)
+    const pulse = setInterval(() => setView({ ...g.view, pictures: g.pictures }), 250)
     onCleanup(() => {
       clearInterval(pulse)
       o.disconnect()
@@ -160,8 +162,8 @@ export function Scope() {
   const field = createMemo(() => (layers.field === 'none' ? null : FIELDS[layers.field]))
   return (
     <div class="scope" ref={box}>
-      <canvas ref={canvas} aria-hidden="true" />
-      <canvas ref={glass} class="hud" tabindex="0" role="application" aria-label="Globe. Drag or use the arrow keys to turn it, plus and minus to zoom, Enter to select what is in the middle." />
+      <canvas ref={canvas} classList={{ rising: !up() }} aria-hidden="true" />
+      <canvas ref={glass} class="hud" classList={{ rising: !up() }} tabindex="0" role="application" aria-label="Globe. Drag or use the arrow keys to turn it, plus and minus to zoom, Enter to select what is in the middle." />
 
       <Show when={!(cityMap() && city())}>
       <div class="dock">
@@ -183,8 +185,10 @@ export function Scope() {
         <div><b>{coords(view().lat, view().lon)}</b></div>
         <div>from <b>{num(view().alt * EARTH_KM)}</b> km up</div>
         <Show when={layers.base === 'satellite'}>
-          <div>imagery <b>{utcDay(live() ? now() - 86400 : Math.min(playhead()!, now() - 86400), true)}</b></div>
-          <div>NASA GIBS, VIIRS</div>
+          <Show when={view().pictures !== 'missing'} fallback={<div class="l2">The satellite pictures<br />did not arrive. This is<br />a general map.</div>}>
+            <div>{view().pictures === 'here' ? 'imagery' : 'loading imagery'} <b>{utcDay(live() ? now() - 86400 : Math.min(playhead()!, now() - 86400), true)}</b></div>
+            <div>NASA GIBS, VIIRS</div>
+          </Show>
         </Show>
       </div>
 

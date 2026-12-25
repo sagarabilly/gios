@@ -10,6 +10,7 @@ interface Tile {
   key: string; z: number; row: number; col: number
   mesh?: T.Mesh; tex?: T.Texture; state: 'queued' | 'loading' | 'ready' | 'empty'
   used: number; near: number; since: number; stop?: AbortController
+  again?: number // when to ask once more, if it could not be fetched
 }
 
 /** NASA imagery as a quadtree of tiles, refined where the camera is looking. */
@@ -27,6 +28,23 @@ export class Tiles {
     this.shape = new T.PlaneGeometry(1, 1, 18, 18)
     const uv = this.shape.getAttribute('uv') as T.BufferAttribute
     for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)) // 0 at the north edge
+    // One that is never seen keeps the shader ready. It would be compiled anew
+    // at every change to satellite view, and the page would stop for that long.
+    const spare = this.sheet(null, 0, 0, 1)
+    spare.visible = false
+    this.group.add(spare)
+  }
+
+  private sheet(map: T.Texture | null, west: number, north: number, size: number) {
+    const mesh = new T.Mesh(
+      this.shape,
+      new T.ShaderMaterial({
+        uniforms: { ...this.shared, uMap: { value: map }, uTile: { value: new T.Vector4(west, north, size, size) }, uFade: { value: 0 } },
+        vertexShader: TILE_VERT, fragmentShader: TILE_FRAG, transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide,
+      }),
+    )
+    mesh.frustumCulled = false
+    return mesh
   }
 
   /** Choose the layer and day, or an empty string for none. */
@@ -38,10 +56,15 @@ export class Tiles {
     this.tiles.clear()
     this.onChange()
   }
-  get waiting() {
-    let n = 0
-    for (const t of this.tiles.values()) if (t.state === 'queued' || t.state === 'loading') n++
-    return n
+  /** Whether what is in view is really this imagery: some of it is here, it is on its way, or it could not be had. */
+  get pictures(): 'here' | 'coming' | 'missing' {
+    let coming = !this.tiles.size
+    for (const t of this.tiles.values()) {
+      if (t.used !== this.tick) continue
+      if (t.state === 'ready') return 'here'
+      if (t.state !== 'empty') coming = true
+    }
+    return coming ? 'coming' : 'missing'
   }
 
   private drop(t: Tile) {
@@ -106,6 +129,7 @@ export class Tiles {
     if (!t) this.tiles.set(key, (t = { key, z, row, col, state: 'queued', used: 0, near, since: 0 }))
     t.used = this.tick
     t.near = near
+    if (t.again && t.again < performance.now()) (t.state = 'queued'), (t.again = undefined)
     return t
   }
 
@@ -132,8 +156,10 @@ export class Tiles {
     t.state = 'loading'
     t.stop = new AbortController()
     this.busy++
+    let none = false // NASA has no such picture, so asking again is useless
     try {
       const r = await fetch(`/api/tile/${source}/${t.key}`, { signal: t.stop.signal })
+      none = r.status === 404
       if (!r.ok) throw new Error(String(r.status))
       const img = await createImageBitmap(await r.blob())
       if (source !== this.source) return img.close()
@@ -144,14 +170,7 @@ export class Tiles {
       tex.anisotropy = 4
       tex.needsUpdate = true
       const size = 288 / 2 ** t.z
-      const mesh = new T.Mesh(
-        this.shape,
-        new T.ShaderMaterial({
-          uniforms: { ...this.shared, uMap: { value: tex }, uTile: { value: new T.Vector4(-180 + t.col * size, 90 - t.row * size, size, size) }, uFade: { value: 0 } },
-          vertexShader: TILE_VERT, fragmentShader: TILE_FRAG, transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide,
-        }),
-      )
-      mesh.frustumCulled = false
+      const mesh = this.sheet(tex, -180 + t.col * size, 90 - t.row * size, size)
       mesh.renderOrder = t.z / 10 // finer tiles over coarser ones, all below the symbols
       t.tex = tex
       t.mesh = mesh
@@ -160,6 +179,7 @@ export class Tiles {
       this.group.add(mesh)
     } catch {
       t.state = 'empty'
+      if (!none) t.again = performance.now() + 60000
     } finally {
       this.busy--
       this.onChange()

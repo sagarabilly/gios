@@ -43,9 +43,11 @@ export function describeAge(e: Pick<Ev, 't0' | 't1' | 'open' | 'kind'>, t: numbe
 }
 export const ago = (t: number, now: number) => (now - t < 45 ? 'now' : span(now - t))
 
+/** 1,234.5: by hand, because the browser's own formatter takes a tenth of a second to load. */
 export function num(v: number | null | undefined, digits = 0): string {
   if (v == null || !Number.isFinite(v)) return '–'
-  return v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  const [whole, part] = v.toFixed(digits).split('.')
+  return whole.replace(/\B(?=(\d{3})+$)/g, ',') + (part ? '.' + part : '')
 }
 /** 1.42B, 284M, 12.3K: three significant figures. */
 export function short(v: number | null | undefined): string {

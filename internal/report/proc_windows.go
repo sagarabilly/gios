@@ -46,3 +46,17 @@ func tie(p *os.Process) {
 	defer windows.CloseHandle(h)
 	_ = windows.AssignProcessToJobObject(job, h)
 }
+
+// available is the memory that programs could still use.
+func available() uint64 {
+	var m struct {
+		size, load                                                  uint32
+		total, free, totalPage, freePage, totalVirtual, freeVirtual uint64
+		extended                                                    uint64
+	}
+	m.size = uint32(unsafe.Sizeof(m))
+	if ok, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalMemoryStatusEx").Call(uintptr(unsafe.Pointer(&m))); ok == 0 {
+		return 0
+	}
+	return m.free
+}

@@ -229,6 +229,26 @@ func TestReviewLeavesNoLooseEnds(t *testing.T) {
 	}
 }
 
+// The model takes 3 GB at a moment nobody chose, so it starts only where there
+// is room. The report is then written by rules, and says why.
+func TestTheModelNeedsRoom(t *testing.T) {
+	defer func() { freeMemory = available }()
+	l := &local{bin: filepath.Join(t.TempDir(), "missing"), log: t.Logf}
+	freeMemory = func() uint64 { return 3 << 30 }
+	if _, err := l.start(context.Background()); err == nil || !strings.Contains(err.Error(), "only 3.0 GB of memory was free") {
+		t.Errorf("a full computer: %v", err)
+	}
+	for _, free := range []uint64{0, 6 << 30} { // not known, or enough
+		freeMemory = func() uint64 { return free }
+		if _, err := l.start(context.Background()); err == nil || strings.Contains(err.Error(), "memory") {
+			t.Errorf("%d bytes free: %v", free, err)
+		}
+	}
+	if m := available(); runtime.GOOS == "windows" && (m < 1<<20 || m > 1<<43) {
+		t.Errorf("%d bytes free cannot be right", m)
+	}
+}
+
 func TestModelIsNoticedWithoutARestart(t *testing.T) {
 	dir := t.TempDir()
 	d := NewDesk(nil, nil, dir, t.Logf)

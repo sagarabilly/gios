@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { countryAt, HIGH, loadCountries, WIDE } from '../lib/countries'
 import type { City, Ev, Fleet, Kind, Relation } from '../lib/types'
 import { distance, dot, EARTH_KM, greatCircle, latlon, RAD, subsolar, travel, vec, wrap, type V3 } from '../lib/sphere'
 import { GLYPHS, KIND_ORDER } from '../lib/glyph'
@@ -55,6 +56,8 @@ export class Globe {
   onPick: (t: Target | null) => void = () => {}
   onHover: (t: Target | null, x: number, y: number) => void = () => {}
   onView: () => void = () => {}
+  /** The globe can be drawn from now on. */
+  onReady: () => void = () => {}
 
   private readonly gl: T.WebGLRenderer
   private readonly scene = new T.Scene()
@@ -72,7 +75,6 @@ export class Globe {
   private readonly lines: Record<'coast' | 'border' | 'province' | 'isobar', T.LineSegments>
   private readonly ribbons: Record<'links' | 'tracks' | 'focus' | 'outline', T.Mesh>
   private units: V3[] = []
-  private ids: Uint8Array | null = null
   private filter = { hours: 24, minLevel: 0, kinds: 0xffff }
   private inScope: (e: Ev) => boolean = () => true
   private flight: Flight | null = null
@@ -84,6 +86,7 @@ export class Globe {
   private ratio: number
   private slow = 0
   private dirty = true
+  private ready = false
   private awake = 0
   private readonly off = new AbortController()
   private readonly blank = new T.DataTexture(new Uint8Array(4), 1, 1)
@@ -143,8 +146,8 @@ export class Globe {
 
     this.hud = new Hud(this, glass)
     this.listen()
-    void this.fetchMaps()
     this.apply(show)
+    void this.warm()
     this.raf = requestAnimationFrame(this.frame)
   }
 
@@ -155,17 +158,38 @@ export class Globe {
     this.gl.dispose()
   }
 
+  /**
+   * Gets everything onto the graphics chip: at the start, and again if the
+   * system resets the chip, as it may after sleep. The shaders are compiled in
+   * the background, because drawing with an unfinished one stops the whole page
+   * for seconds.
+   */
+  private async warm() {
+    this.ready = false
+    this.earth.uniforms.uDay.value = this.shared.uNight.value = this.blank
+    void this.fetchMaps()
+    await this.gl.compileAsync(this.scene, this.cam)
+    this.ready = true
+    this.onReady()
+    this.poke(900)
+  }
+
   // ------------------------------------------------------------ map data
 
   private async fetchMaps() {
-    const load = new T.TextureLoader()
-    const smooth = (t: T.Texture) => {
+    // Decoded away from the page's own thread, and freed once the chip has its copy.
+    const photo = async (url: string) => {
+      const img = await createImageBitmap(await (await fetch(url)).blob(), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+      const t = new T.Texture(img as unknown as HTMLImageElement)
+      t.flipY = false
       t.wrapS = T.RepeatWrapping
       t.anisotropy = 8
+      t.needsUpdate = true
+      t.onUpdate = () => img.close()
       return t
     }
-    void load.loadAsync('/tex/day.jpg').then((t) => ((this.earth.uniforms.uDay.value = smooth(t)), this.poke()))
-    void load.loadAsync('/tex/night.jpg').then((t) => ((this.shared.uNight.value = smooth(t)), this.apply(this.show)))
+    void photo('/tex/day.jpg').then((t) => ((this.earth.uniforms.uDay.value = t), this.poke()))
+    void photo('/tex/night.jpg').then((t) => ((this.shared.uNight.value = t), this.apply(this.show)))
     void fetch('/geo/lines.bin').then(async (r) => {
       const b = await r.arrayBuffer()
       const [coast, border, province] = new Uint32Array(b, 0, 3)
@@ -176,25 +200,11 @@ export class Globe {
       set(this.lines.province, coast + border, province)
       this.poke()
     })
-    const img = await createImageBitmap(await (await fetch('/geo/country-id.png')).blob(), { colorSpaceConversion: 'none', imageOrientation: 'flipY' })
-    const c = new OffscreenCanvas(img.width, img.height).getContext('2d', { willReadFrequently: true })!
-    c.drawImage(img, 0, 0)
-    const rgba = c.getImageData(0, 0, img.width, img.height).data
-    const ids = new Uint8Array(img.width * img.height)
-    for (let i = 0; i < ids.length; i++) ids[i] = rgba[i * 4]
-    this.ids = ids // row 0 is the south
-    const t = new T.DataTexture(ids, img.width, img.height, T.RedFormat)
+    const t = new T.DataTexture(await loadCountries(), WIDE, HIGH, T.RedFormat)
     t.wrapS = T.RepeatWrapping
     t.needsUpdate = true
     this.shared.uIds.value = t
     this.poke()
-  }
-
-  countryAt(lat: number, lon: number): number {
-    if (!this.ids) return 0
-    const x = Math.floor(((lon + 180) / 360) * 4096) & 4095
-    const y = clamp(Math.floor(((lat + 90) / 180) * 2048), 0, 2047)
-    return this.ids[y * 4096 + x]
   }
 
   apply(s: Show, day = '') {
@@ -208,6 +218,7 @@ export class Globe {
     u.uGridOn.value = s.graticule ? 1 : 0
     this.earth.uniforms.uTone.value = s.base === 'tactical' ? 1 : 0
     this.lines.coast.visible = this.lines.border.visible = this.lines.province.visible = s.borders
+    if (s.isobars) this.contour()
     this.lines.isobar.visible = s.isobars && this.live
     this.wind.mesh.visible = s.wind && this.live && !!this.wind.grid && !calm.matches
     this.embers.visible = s.fires && this.live
@@ -250,15 +261,21 @@ export class Globe {
     this.apply(this.show)
   }
   setGrid(b: ArrayBuffer) {
-    const g = new Grid(b)
-    this.wind.grid = g
-    const iso = isobars(g)
+    this.wind.grid = new Grid(b)
+    this.painted = ''
+    this.contoured = false
+    this.apply(this.show)
+  }
+  private contoured = false
+  /** Lines of equal pressure take a moment to work out, so only once someone wants them. */
+  private contour() {
+    if (this.contoured || !this.wind.grid) return
+    this.contoured = true
+    const iso = isobars(this.wind.grid)
     this.peaks = iso.peaks
     this.lines.isobar.geometry.dispose()
     this.lines.isobar.geometry = new T.BufferGeometry().setAttribute('aLL', new T.BufferAttribute(iso.lines, 2)).setAttribute('position', new T.BufferAttribute(new Float32Array((iso.lines.length / 2) * 3), 3))
     ;(this.lines.isobar.material as T.ShaderMaterial).uniforms.uFull.value = 1
-    this.painted = ''
-    this.apply(this.show)
   }
   get grid() {
     return this.wind.grid
@@ -513,7 +530,7 @@ export class Globe {
     this.hud.resize(w, h)
     this.cam.aspect = w / h
     if (share > 0.8) this.view.alt = clamp(share * this.fit(), NEAREST, FARTHEST) // the whole planet stays in view
-    this.render(performance.now()) // never show a stretched frame
+    if (this.ready) this.render(performance.now()) // never show a stretched frame
   }
   /** The altitude at which the whole planet just fits. */
   fit(): number {
@@ -591,6 +608,7 @@ export class Globe {
   private listen() {
     const g = this.glass
     const opt = { signal: this.off.signal }
+    this.canvas.addEventListener('webglcontextrestored', () => void this.warm(), opt)
     const at = (e: PointerEvent | WheelEvent | MouseEvent): [number, number] => {
       const b = g.getBoundingClientRect()
       return [e.clientX - b.left, e.clientY - b.top]
@@ -722,7 +740,7 @@ export class Globe {
     }
     if (best) return best
     const g = this.ground(x, y)
-    const id = g ? this.countryAt(g[0], g[1]) : 0
+    const id = g ? countryAt(g[0], g[1]) : 0
     return id ? { type: 'country', id } : null
   }
 
@@ -763,7 +781,7 @@ export class Globe {
 
   private frame = (ms: number) => {
     this.raf = requestAnimationFrame(this.frame)
-    if (this.resting || document.hidden || !this.canvas.isConnected || this.canvas.offsetParent === null) return
+    if (!this.ready || this.resting || document.hidden || !this.canvas.isConnected || this.canvas.offsetParent === null) return
     const lively = !!this.flight || !!this.drag || ms < this.awake
     const drifting = (this.wind.mesh.visible && this.view.alt > 0.05) || ((this.rings.geometry as T.InstancedBufferGeometry).instanceCount > 0 && !calm.matches) || this.planes.visible || this.sats.points.visible
     const gap = lively ? 0 : drifting ? 33 : this.dirty ? 33 : 1000
@@ -822,8 +840,8 @@ export class Globe {
     this.gl.render(this.scene, this.cam)
     this.hud.draw()
   }
-  get loading() {
-    return this.tiles.waiting
+  get pictures() {
+    return this.tiles.pictures
   }
 }
 

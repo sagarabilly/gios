@@ -97,7 +97,7 @@ function About() {
     ['Volcanoes', 'Smithsonian Global Volcanism Program', 'https://volcano.si.edu/'], ['City weather and air', 'Open-Meteo and Copernicus CAMS, CC BY 4.0', 'https://open-meteo.com/'], ['Weather model and space weather', 'NOAA', 'https://www.swpc.noaa.gov/'],
     ['Geomagnetic index', 'GFZ Potsdam, CC BY 4.0', 'https://kp.gfz.de/'], ['Aircraft', 'OpenSky Network and ADSB.lol', 'https://opensky-network.org/'], ['Internet outages', 'IODA, Georgia Tech', 'https://ioda.inetintel.cc.gatech.edu/'],
     ['News events', 'The GDELT Project', 'https://www.gdeltproject.org/'], ['Population and economy', 'World Bank, CC BY 4.0', 'https://data.worldbank.org/'], ['Outbreaks', 'World Health Organization', 'https://www.who.int/emergencies/disease-outbreak-news'],
-    ['City maps', '© OpenStreetMap contributors, via OpenFreeMap', 'https://www.openstreetmap.org/copyright'], ['Borders and places', 'Natural Earth, public domain', 'https://www.naturalearthdata.com/'],
+    ['City maps', '© OpenStreetMap contributors, via OpenFreeMap', 'https://www.openstreetmap.org/copyright'], ['Borders and coasts', 'Natural Earth, public domain', 'https://www.naturalearthdata.com/'], ['Cities and place names', 'GeoNames, CC BY 4.0', 'https://www.geonames.org/'],
   ]
   return (
     <>

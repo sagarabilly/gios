@@ -73,7 +73,7 @@ export function Report() {
               </section>
             </Show>
             <Show when={!desk()?.ai}><p class="note">No AI model is installed, so reports are written by fixed rules. Run scripts/get-model.ps1 to add one. It runs only on this computer.</p></Show>
-            <Show when={desk()?.err}><p class="l2">{desk()!.err}</p></Show>
+            <Show when={desk()?.err}><p class="l2">{desk()!.err![0].toUpperCase() + desk()!.err!.slice(1)}.</p></Show>
           </article>
         )}</Show>
       </div>

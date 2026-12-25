@@ -1,5 +1,6 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Ev, Series } from '../lib/types'
+import { countryAt } from '../lib/countries'
 import { airInk, aqi, aqiBand, num, plural, span } from '../lib/fmt'
 import { distance } from '../lib/sphere'
 import { MAGENTA } from '../lib/theme'
@@ -138,18 +139,4 @@ function Bands(p: { n: number[] }) {
   )
 }
 
-/** Quick test against the country raster the globe has already loaded. */
-let ids: Uint8Array | null = null
-void (async () => {
-  const img = await createImageBitmap(await (await fetch('/geo/country-id.png')).blob(), { colorSpaceConversion: 'none' })
-  const c = new OffscreenCanvas(img.width, img.height).getContext('2d')!
-  c.drawImage(img, 0, 0)
-  const px = c.getImageData(0, 0, img.width, img.height).data
-  ids = new Uint8Array(img.width * img.height)
-  for (let i = 0; i < ids.length; i++) ids[i] = px[i * 4]
-})().catch(() => {})
-function inside(iso3: string, lat: number, lon: number): boolean {
-  if (!ids) return false
-  const id = ids[Math.min(2047, Math.floor(((90 - lat) / 180) * 2048)) * 4096 + (Math.floor(((lon + 180) / 360) * 4096) & 4095)]
-  return boot()?.ids[id] === iso3
-}
+const inside = (iso3: string, lat: number, lon: number) => boot()?.ids[countryAt(lat, lon)] === iso3

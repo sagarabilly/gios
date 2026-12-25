@@ -57,7 +57,16 @@ func (l *local) stop() {
 	l.cmd = nil
 }
 
+// roomy is how much memory must be free before the model starts. It takes 3.1
+// GB, and a report nobody asked for must not leave other programs short.
+const roomy = 5 << 30
+
+var freeMemory = available // the tests pretend
+
 func (l *local) start(ctx context.Context) (string, error) {
+	if free := freeMemory(); free > 0 && free < roomy {
+		return "", fmt.Errorf("only %.1f GB of memory was free, too little to start it", float64(free)/(1<<30))
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", err

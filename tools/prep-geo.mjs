@@ -11,7 +11,7 @@
 //   internal/geo/data/cities.json        the 144 theatre cities (12 countries x 12)
 //   internal/geo/data/gazetteer.json.gz  place names used to locate headlines
 //   web/public/geo/lines.bin             coast / border / province segments
-//   web/public/geo/country-id.png        equirectangular country index raster
+//   web/public/geo/country-id.bin        which country each spot belongs to, 4096 x 2048, gzip
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
@@ -158,38 +158,11 @@ for (const c of countries)
       }
     }
   }
-const crcTable = new Uint32Array(256).map((_, n) => {
-  for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1
-  return n >>> 0
-})
-const crc = (b) => {
-  let c = 0xffffffff
-  for (const v of b) c = crcTable[(c ^ v) & 255] ^ (c >>> 8)
-  return (c ^ 0xffffffff) >>> 0
-}
-const chunk = (type, data) => {
-  const body = Buffer.concat([Buffer.from(type), data])
-  const len = Buffer.alloc(4)
-  len.writeUInt32BE(data.length)
-  const sum = Buffer.alloc(4)
-  sum.writeUInt32BE(crc(body))
-  return Buffer.concat([len, body, sum])
-}
-const ihdr = Buffer.alloc(13)
-ihdr.writeUInt32BE(W, 0)
-ihdr.writeUInt32BE(H, 4)
-ihdr.set([8, 0, 0, 0, 0], 8) // 8-bit greyscale
-const scan = Buffer.alloc((W + 1) * H)
-for (let y = 0; y < H; y++) scan.set(grid.subarray(y * W, (y + 1) * W), y * (W + 1) + 1)
-out(
-  'web/public/geo/country-id.png',
-  Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', zlib.deflateSync(scan, { level: 9 })),
-    chunk('IEND', Buffer.alloc(0)),
-  ]),
-)
+// Plain numbers, from the south up as graphics chips want them. A picture would
+// have to be decoded, which takes a browser a second at this size.
+const rows = Buffer.alloc(W * H)
+for (let y = 0; y < H; y++) rows.set(grid.subarray(y * W, (y + 1) * W), (H - 1 - y) * W)
+out('web/public/geo/country-id.bin', zlib.gzipSync(rows, { level: 9 }))
 
 // ---------------------------------------------------------------- cities
 const adm = new Map(

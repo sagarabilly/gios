@@ -722,3 +722,55 @@ func TestHistoryWithoutConnection(t *testing.T) {
 		t.Errorf("asked %d times", n)
 	}
 }
+
+// With NASA's shared key only one of two questions may get through. They must
+// take turns, or the second would never be answered.
+func TestDONKITakesTurns(t *testing.T) {
+	rule := egress.Allow["api.nasa.gov"]
+	defer func() { egress.Allow["api.nasa.gov"] = rule }()
+	fast := rule
+	fast.Gap = 0
+	egress.Allow["api.nasa.gov"] = fast
+	st, err := store.Open(filepath.Join(t.TempDir(), "gios.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	clock := captured
+	run := func(allowed int) (asked []string, r *Result, err error) {
+		c := egress.New()
+		c.HTTP = &http.Client{Transport: trip(func(q *http.Request) (*http.Response, error) {
+			kind := filepath.Base(q.URL.Path)
+			asked = append(asked, kind)
+			res := &http.Response{StatusCode: http.StatusTooManyRequests, Body: http.NoBody, Header: http.Header{}, Request: q}
+			if len(asked) <= allowed {
+				res.StatusCode, res.Body = http.StatusOK, io.NopCloser(bytes.NewReader(map[string][]byte{"GST": fixture(t, "donki_gst.json"), "CME": []byte("[]")}[kind]))
+			}
+			return res, nil
+		})}
+		env := testEnv()
+		env.HTTP, env.Store, env.Now = c, st, func() time.Time { return clock }
+		r, err = fetchDONKI(context.Background(), env)
+		if err == nil {
+			for name, b := range r.Blobs { // as the hub does
+				if err := st.SetKV("blob:"+name, b.At, b.Data); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		clock = clock.Add(5 * time.Hour)
+		return asked, r, err
+	}
+	if asked, r, err := run(1); err != nil || fmt.Sprint(asked) != "[GST CME]" || len(r.Events) == 0 || r.Blobs != nil || r.Retry == 0 {
+		t.Fatalf("the first time: asked %v, %+v, %v", asked, r, err)
+	}
+	if asked, r, err := run(1); err != nil || fmt.Sprint(asked) != "[CME GST]" || string(r.Blobs["cme"].Data) != "[]" || r.Retry == 0 {
+		t.Fatalf("the second time: asked %v, %+v, %v", asked, r, err)
+	}
+	if asked, _, err := run(0); err == nil || fmt.Sprint(asked) != "[GST]" {
+		t.Fatalf("nothing allowed: asked %v, %v", asked, err)
+	}
+	if asked, r, err := run(2); err != nil || fmt.Sprint(asked) != "[GST CME]" || len(r.Events) == 0 || r.Blobs == nil || r.Retry != 0 {
+		t.Fatalf("both allowed: asked %v, %+v, %v", asked, r, err)
+	}
+}

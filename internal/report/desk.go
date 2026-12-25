@@ -219,10 +219,11 @@ func (d *Desk) make(ctx context.Context, closing bool) {
 	facts := gather(ctx, d.hub, d.env, now.Unix())
 	r := Compose(facts)
 	r.Day, r.At, r.From, r.Final = day.Format(time.DateOnly), now.Unix(), now.Unix()-86400, closing
-	var failed error
+	var trouble error
 	if ai != nil {
-		if failed = ai.rewrite(ctx, r, func(s string) { d.phase(true, s, nil) }); failed != nil {
-			d.log("local AI writer: %v; the rule-based text stands", failed)
+		if err := ai.rewrite(ctx, r, func(s string) { d.phase(true, s, nil) }); err != nil {
+			d.log("local AI writer: %v; the rule-based text stands", err)
+			trouble = fmt.Errorf("the AI writer did not take part in the latest report: %w", err)
 		}
 	}
 	r.Seconds = time.Since(began).Seconds()
@@ -231,10 +232,10 @@ func (d *Desk) make(ctx context.Context, closing bool) {
 		err = d.env.Store.PutReport(r.Day, r.At, b)
 	}
 	if err != nil {
-		failed = err
+		trouble = fmt.Errorf("the latest report could not be saved: %w", err)
 		d.log("filing the report: %v", err)
 	}
-	d.phase(false, "", failed)
+	d.phase(false, "", trouble)
 	d.hub.Push("report", map[string]any{"day": r.Day, "at": r.At})
 }
 

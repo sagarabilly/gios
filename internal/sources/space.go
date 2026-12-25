@@ -466,7 +466,9 @@ func ParseDONKI(b []byte, _ *Env) (*Result, error) {
 	return eventsResult(out), nil
 }
 
-// fetchDONKI also collects recent coronal mass ejections for the solar page.
+// fetchDONKI asks for geomagnetic storms and for recent coronal mass ejections.
+// NASA's shared key sometimes allows a single request in hours, so the question
+// that has waited longer goes first, and the other one follows when it can.
 func fetchDONKI(ctx context.Context, env *Env) (*Result, error) {
 	now := env.Now().UTC()
 	get := func(kind string, days int) ([]byte, error) {
@@ -480,17 +482,24 @@ func fetchDONKI(ctx context.Context, env *Env) (*Result, error) {
 		}
 		return r.Body, nil
 	}
-	b, err := get("GST", 60)
-	if err != nil {
-		return nil, err
+	res := &Result{}
+	storms := func() error {
+		b, err := get("GST", 60)
+		if err != nil {
+			return err
+		}
+		r, err := ParseDONKI(b, env)
+		if err != nil {
+			return err
+		}
+		res.Events, res.Count = r.Events, r.Count
+		return env.Store.SetKV("donki.storms", now.Unix(), []byte("{}")) // only the time matters
 	}
-	res, err := ParseDONKI(b, env)
-	if err != nil {
-		return nil, err
-	}
-	if b, err := get("CME", 7); err != nil {
-		res.Retry = time.Hour
-	} else {
+	ejections := func() error {
+		b, err := get("CME", 7)
+		if err != nil {
+			return err
+		}
 		var rows []struct {
 			T        string `json:"startTime"`
 			Source   string `json:"sourceLocation"`
@@ -530,9 +539,21 @@ func fetchDONKI(ctx context.Context, env *Env) (*Result, error) {
 				}
 			}
 		}
-		if j, err := json.Marshal(list); err == nil {
-			res.Blobs = map[string]Blob{"cme": {"application/json", j, now.Unix()}}
-		}
+		j, err := json.Marshal(list)
+		res.Blobs = map[string]Blob{"cme": {"application/json", j, now.Unix()}}
+		return err
+	}
+	_, a, _ := env.Store.GetKV("donki.storms")
+	_, b, _ := env.Store.GetKV("blob:cme") // where the hub keeps it
+	first, second := storms, ejections
+	if b < a {
+		first, second = ejections, storms
+	}
+	if err := first(); err != nil {
+		return nil, err
+	}
+	if second() != nil {
+		res.Retry = time.Hour
 	}
 	return res, nil
 }
