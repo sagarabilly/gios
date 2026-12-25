@@ -181,7 +181,7 @@ func clean(s string, n int) string {
 		if r < 32 || r == '<' || r == '>' || r == utf8.RuneError {
 			return ' '
 		}
-		return r
+		return sources.Visible(r)
 	}, s)), " ")
 	if r := []rune(s); len(r) > n {
 		s = strings.TrimSpace(string(r[:n])) + "…"

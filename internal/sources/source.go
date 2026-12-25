@@ -160,17 +160,17 @@ var (
 // plain strips markup and collapses whitespace, keeping at most n runes.
 func plain(s string, n int) string {
 	s = html.UnescapeString(html.UnescapeString(s))
-	s = strings.Join(strings.Fields(strings.Map(visible, tagRe.ReplaceAllString(s, " "))), " ")
+	s = strings.Join(strings.Fields(strings.Map(Visible, tagRe.ReplaceAllString(s, " "))), " ")
 	if r := []rune(s); len(r) > n {
 		return strings.TrimSpace(string(r[:n])) + "…"
 	}
 	return s
 }
 
-// visible drops what a reader cannot see: control characters, zero-width marks,
+// Visible drops what a reader cannot see: control characters, zero-width marks,
 // soft hyphens, and direction overrides, which can make a text read differently
 // from what it is.
-func visible(r rune) rune {
+func Visible(r rune) rune {
 	switch {
 	case r == '\u00ad', r == '\u200b', r == '\u2060', r == '\ufeff', r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069':
 		return -1

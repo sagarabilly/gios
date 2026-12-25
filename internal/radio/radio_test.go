@@ -61,12 +61,12 @@ func TestDirectoryIsFiltered(t *testing.T) {
 	 {"stationuuid":"` + id + `4","name":"Video","url_resolved":"https://a.example/4","codec":"H264","lastcheckok":1},
 	 {"stationuuid":"` + id + `5","name":"Sex Radio","url_resolved":"https://a.example/5","codec":"MP3","lastcheckok":1},
 	 {"stationuuid":"x","name":"No id","url_resolved":"https://a.example/6","codec":"MP3","lastcheckok":1},
-	 {"stationuuid":"` + id + `7","name":"Pieces","url_resolved":"https://a.example/7.m3u8","codec":"UNKNOWN","hls":1,"lastcheckok":1}]`
+	 {"stationuuid":"` + id + `7","name":"Pie\u202ec\u200bes","url_resolved":"https://a.example/7.m3u8","codec":"UNKNOWN","hls":1,"lastcheckok":1}]`
 	l, err := Parse([]byte(in), "ETH")
 	if err != nil || len(l) != 2 {
 		t.Fatalf("%+v, %v", l, err)
 	}
-	if l[0].Lang != "Amharic, english" || l[0].Home != "" || strings.ContainsAny(l[0].Name, "<>") || l[0].Host != "a.example" || !l[1].HLS {
+	if l[0].Lang != "Amharic, english" || l[0].Home != "" || strings.ContainsAny(l[0].Name, "<>") || l[0].Host != "a.example" || l[1].Name != "Pieces" || !l[1].HLS {
 		t.Errorf("%+v", l)
 	}
 	if _, err := Parse([]byte("<html>"), "ETH"); err == nil {
