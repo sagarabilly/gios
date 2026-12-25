@@ -25,6 +25,8 @@ import (
 	"gios/internal/egress"
 	"gios/internal/geo"
 	"gios/internal/hub"
+	"gios/internal/journal"
+	"gios/internal/radio"
 	"gios/internal/report"
 	"gios/internal/sources"
 	"gios/internal/store"
@@ -95,9 +97,24 @@ func run(port int, data, models string, serve bool) (failed error) {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	desk := report.NewDesk(h, env, models, log.Printf)
+	book, err := journal.Open(env.Store, env.Now)
+	if err != nil {
+		log.Printf("the journal cannot be read: %v", err) // the instruments work without it
+	}
+	h.Journal = book
+	defer book.Flush()
+	both := func(cat string, level int) func(string, ...any) {
+		return func(format string, args ...any) {
+			log.Printf(format, args...)
+			book.Addf(cat, level, "", "", format, args...)
+		}
+	}
+	say := both("system", journal.Note)
+	desk := report.NewDesk(h, env, models, both("report", journal.Caution))
+	player := radio.New(env, book)
+	player.Show = func(p radio.Playing) { h.Push("playing", p) }
 	cache := filepath.Join(data, "tiles")
-	s := &api.Server{Hub: h, Env: env, Desk: desk, UI: web.Files(), Cache: cache, Log: log.Printf}
+	s := &api.Server{Hub: h, Env: env, Desk: desk, Radio: player, UI: web.Files(), Cache: cache, DB: filepath.Join(data, "gios.db"), Log: log.Printf}
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	go func() {
 		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
@@ -105,14 +122,15 @@ func run(port int, data, models string, serve bool) (failed error) {
 			stop()
 		}
 	}()
-	log.Printf("GIOS is running at %s", url)
+	say("GIOS %s is running at %s", api.Version, url)
 
 	finished := make(chan struct{})
 	go func() { h.Run(ctx); close(finished) }()
 	go desk.Run(ctx)
+	go book.Run(ctx, func(l []journal.Entry) { h.Push("log", l) })
 	go func() {
 		if n := api.TrimCache(cache, 800<<20); n > 0 {
-			log.Printf("freed %d MB of old tiles", n>>20)
+			say("freed %d MB of old tiles", n>>20)
 		}
 	}()
 	if !serve {
@@ -123,7 +141,7 @@ func run(port int, data, models string, serve bool) (failed error) {
 		}()
 	}
 	<-ctx.Done()
-	log.Print("stopping")
+	say("stopping")
 	bye, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(bye)

@@ -20,6 +20,7 @@ import (
 	"gios/internal/geo"
 	"gios/internal/hub"
 	"gios/internal/model"
+	"gios/internal/radio"
 	"gios/internal/report"
 	"gios/internal/sources"
 	"gios/internal/store"
@@ -30,10 +31,12 @@ type Server struct {
 	Hub    *hub.Hub
 	Env    *sources.Env
 	Desk   *report.Desk
+	Radio  *radio.Radio
 	UI     fs.FS
 	Cache  string // directory for map and imagery tiles
+	DB     string // the database file, for its size
 	Log    func(string, ...any)
-	memo   sync.Map // short-lived per-city answers
+	memo   sync.Map // short-lived answers
 	flight flight
 }
 
@@ -56,6 +59,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/reports", s.reports)
 	m.HandleFunc("GET /api/report", s.report)
 	m.HandleFunc("POST /api/report", s.write)
+	s.more(m)
 	m.HandleFunc("GET /", s.static)
 	return guard(m)
 }
@@ -78,7 +82,7 @@ func guard(next http.Handler) http.Handler {
 			return
 		}
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
@@ -289,12 +293,10 @@ func (s *Server) country(w http.ResponseWriter, r *http.Request) {
 }
 
 type remembered struct {
-	at   time.Time
-	body []byte
+	until time.Time
+	body  []byte
 }
 
-// city answers from memory while fresh, so opening and closing a city never
-// costs the free services more than one request.
 func (s *Server) city(life time.Duration, fetch func(context.Context, *sources.Env, geo.City) ([]byte, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := s.Env.Geo.City(int(atoi(r.PathValue("id"), 0)))
@@ -302,22 +304,10 @@ func (s *Server) city(life time.Duration, fetch func(context.Context, *sources.E
 			s.fail(w, http.StatusNotFound, fmt.Errorf("no such city"))
 			return
 		}
-		key := r.URL.Path
-		if v, ok := s.memo.Load(key); ok && time.Since(v.(remembered).at) < life {
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Cache-Control", "no-store")
-			_, _ = w.Write(v.(remembered).body)
-			return
-		}
-		b, err := s.flight.do(key, func() ([]byte, error) { return fetch(context.WithoutCancel(r.Context()), s.Env, *c) })
-		if err != nil {
-			s.fail(w, http.StatusBadGateway, err)
-			return
-		}
-		s.memo.Store(key, remembered{time.Now(), b})
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(b)
+		s.lookup(w, r, func(ctx context.Context) (any, time.Duration, error) {
+			b, err := fetch(ctx, s.Env, *c)
+			return json.RawMessage(b), life, err
+		})
 	}
 }
 

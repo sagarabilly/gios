@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gios/internal/egress"
+	"gios/internal/journal"
 	"gios/internal/sources"
 )
 
@@ -38,6 +39,9 @@ func (h *Hub) enrol(list []sources.Source) {
 	h.restore("health", &was)
 	h.mu.Lock()
 	for _, s := range list {
+		if h.runs["rev:"+s.ID] != s.Rev {
+			delete(h.runs, s.ID)
+		}
 		h.order = append(h.order, s.ID)
 		h.wake[s.ID] = make(chan struct{}, 1)
 		h.health[s.ID] = &Health{ID: s.ID, Name: s.Name, Org: s.Org, Class: s.Class, Home: s.Home, Terms: s.Terms, Every: int64(s.Every.Seconds()), State: "waiting", Last: h.runs[s.ID]}
@@ -233,9 +237,10 @@ func (h *Hub) reached(ok bool) (quiet bool) {
 	is := h.deaf
 	h.mu.Unlock()
 	if was < lost && is >= lost {
-		h.log("nothing can be reached; every feed tries again each minute")
+		h.trouble("nothing can be reached; every feed tries again each minute")
 	} else if was >= lost && is == 0 {
 		h.log("the connection is back")
+		h.Journal.Add("system", journal.Note, "", "", "the connection is back")
 	}
 	return is >= lost
 }
@@ -265,6 +270,7 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int, retry ti
 	if p := (*egress.Pause)(nil); errors.As(err, &p) {
 		h.note(s.ID, func(x *Health) { x.State, x.Err, x.Took = "resting", clip(err.Error()), took })
 		h.log("%s: %v", s.ID, err)
+		h.Journal.Addf("feed", journal.Note, s.ID, "page:system", "%s rests: %s", s.Name, clip(err.Error()))
 		return 0, time.Until(p.Until) + time.Duration(5+rand.IntN(60))*time.Second
 	}
 	if err != nil {
@@ -274,15 +280,21 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int, retry ti
 		})
 		if !h.reached(!egress.Unreached(err)) {
 			h.log("%s: %v", s.ID, err)
+			level, times := journal.Caution, "" // the first failure is news, the next ones are not
+			if fails > 1 {
+				level, times = journal.Routine, fmt.Sprintf(" (try %d)", fails)
+			}
+			h.Journal.Addf("feed", level, s.ID, "page:system", "%s failed%s: %s", s.Name, times, clip(err.Error()))
 		}
 		return fails, 0
 	}
 	h.reached(true)
-	h.ingest(s, r)
+	changed := h.ingest(s, r)
 	if r.Retry == 0 {
 		h.succeeded(s)
 	}
 	h.note(s.ID, func(x *Health) {
+		fails = x.Fails
 		x.State, x.Err, x.Fails, x.Took, x.Last = "ok", "", 0, took, h.now()
 		if s.Once {
 			x.State = "done"
@@ -291,6 +303,7 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int, retry ti
 			x.Count, x.Note = r.Count, r.Note
 		}
 	})
+	h.delivered(s, r, changed, time.Duration(took)*time.Millisecond, fails)
 	if s.Then != "" {
 		poke(h.wake[s.Then])
 	}
@@ -318,6 +331,9 @@ func (h *Hub) succeeded(s *sources.Source) {
 		}
 	}
 	h.runs[s.ID] = now
+	if s.Rev > 0 {
+		h.runs["rev:"+s.ID] = s.Rev
+	}
 }
 
 // hole reports whether a history download is needed: never done, or the live

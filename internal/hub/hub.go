@@ -19,6 +19,7 @@ import (
 	"gios/internal/correlate"
 	"gios/internal/fusion"
 	"gios/internal/geo"
+	"gios/internal/journal"
 	"gios/internal/model"
 	"gios/internal/sources"
 )
@@ -36,8 +37,9 @@ var keep = map[model.Kind]int64{model.News: 10 * day, model.Weather: 45 * day, m
 // Hub is the shared state. Raw events are never modified once stored, so
 // readers may hold on to them.
 type Hub struct {
-	env *sources.Env
-	log func(string, ...any)
+	Journal *journal.Journal // the logbook that people read; may be nil
+	env     *sources.Env
+	log     func(string, ...any) // the log file
 
 	mu       sync.RWMutex
 	raw      map[model.Kind]map[string]*event
@@ -130,7 +132,7 @@ func (h *Hub) save(key string, v any) {
 		err = h.env.Store.SetKV(key, h.now(), b)
 	}
 	if err != nil {
-		h.log("saving %s: %v", key, err)
+		h.trouble("saving %s: %v", key, err)
 	}
 }
 
@@ -243,8 +245,9 @@ func lapsed(e *event, now int64) bool {
 	return e.Open && max(e.T0, e.T1, e.Upd) < now-quiet
 }
 
-// ingest folds one fetch result into the picture and onto disk.
-func (h *Hub) ingest(s *sources.Source, r *sources.Result) {
+// ingest folds one fetch result into the picture and onto disk, and counts the
+// events that are new or different.
+func (h *Hub) ingest(s *sources.Source, r *sources.Result) int {
 	now := h.now()
 	var changed []*event
 	present := map[string]bool{}
@@ -277,7 +280,9 @@ func (h *Hub) ingest(s *sources.Source, r *sources.Result) {
 			}
 		}
 	}
+	was := map[string][]byte{}
 	for name, b := range r.Blobs {
+		was[name] = h.blobs[name].Data
 		h.blobs[name] = b
 	}
 	if r.Grid != nil {
@@ -287,16 +292,17 @@ func (h *Hub) ingest(s *sources.Source, r *sources.Result) {
 	h.mu.Unlock()
 
 	if err := h.env.Store.PutEvents(changed); err != nil {
-		h.log("storing events from %s: %v", s.ID, err)
+		h.trouble("storing events from %s: %v", s.ID, err)
 	}
 	if err := h.env.Store.PutSamples(r.Samples); err != nil {
-		h.log("storing samples from %s: %v", s.ID, err)
+		h.trouble("storing samples from %s: %v", s.ID, err)
 	}
 	for name, b := range r.Blobs {
 		if err := h.env.Store.SetKV("blob:"+name, b.At, append([]byte(b.Type+"\n"), b.Data...)); err != nil {
-			h.log("storing %s: %v", name, err)
+			h.trouble("storing %s: %v", name, err)
 		}
 		h.push("blob", map[string]any{"name": name, "at": b.At})
+		h.remark(name, was[name], b.Data)
 	}
 	if len(changed) > 0 {
 		select {
@@ -304,6 +310,7 @@ func (h *Hub) ingest(s *sources.Source, r *sources.Result) {
 		default:
 		}
 	}
+	return len(changed)
 }
 
 // ---------------------------------------------------------------- folding
@@ -335,11 +342,12 @@ func (h *Hub) fold() {
 
 	h.mu.Lock()
 	up, gone := []*event{}, []string{}
+	levels := map[string]model.Level{}
 	for k, l := range merged {
 		h.keepIDs(l)
 		before := map[string]bool{}
 		for _, e := range h.fused[k] {
-			before[e.ID] = true
+			before[e.ID], levels[e.ID] = true, e.Level
 			delete(h.byID, e.ID)
 		}
 		for _, e := range l {
@@ -373,6 +381,9 @@ func (h *Hub) fold() {
 	seq := h.seq
 	h.mu.Unlock()
 	h.push("delta", map[string]any{"seq": seq, "up": lights(up), "gone": gone})
+	if seq > 1 { // the first round is the memory of the last session
+		h.tell(up, levels)
+	}
 }
 
 // keepIDs gives a fused event the identifier it had before, even if a better
@@ -492,10 +503,10 @@ func (h *Hub) tidy() {
 	}
 	h.mu.Unlock()
 	if err := h.env.Store.PutEvents(changed); err != nil {
-		h.log("closing stale events: %v", err)
+		h.trouble("closing stale events: %v", err)
 	}
 	if err := h.env.Store.Prune(h.env.Now(), 400); err != nil {
-		h.log("pruning: %v", err)
+		h.trouble("pruning: %v", err)
 	}
 }
 
@@ -521,8 +532,10 @@ func (h *Hub) analyse() {
 	h.mu.Unlock()
 	a := correlate.Run(in)
 	h.mu.Lock()
+	was := h.analysis
 	h.analysis = a
 	h.mu.Unlock()
+	h.links(a, was)
 	h.push("analysis", map[string]any{"at": a.At, "shown": a.Audit.Shown, "tests": a.Audit.Tests})
 }
 
@@ -636,7 +649,7 @@ func (h *Hub) push(kind string, v any) {
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
-		h.log("encoding %s: %v", kind, err)
+		h.log("encoding %s: %v", kind, err) // not the journal, which is pushed as well
 		return
 	}
 	for c := range h.subs {

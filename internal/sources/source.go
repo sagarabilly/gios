@@ -61,8 +61,9 @@ type Source struct {
 	Home   string
 	Terms  string
 	Every  time.Duration
-	Demand bool // only runs while someone has the interface open
-	Once   bool // history backfill: runs once, and again if a gap opens
+	Demand bool  // only runs while someone has the interface open
+	Once   bool  // history backfill: runs once, and again if a gap opens
+	Rev    int64 // raised when a new release wants more from a slow feed: it then runs at once
 
 	// What the correlation engine may rely on.
 	Feeds    []string      // event id prefixes this source keeps complete

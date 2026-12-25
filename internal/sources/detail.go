@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -74,7 +75,17 @@ type Probability struct {
 
 type usgsProduct struct {
 	Properties map[string]string
-	Contents   map[string]struct{ URL string }
+	Contents   usgsFiles
+}
+
+// usgsFiles is an object, or an empty list where a product has no files.
+type usgsFiles map[string]struct{ URL string }
+
+func (f *usgsFiles) UnmarshalJSON(b []byte) error {
+	if bytes.HasPrefix(bytes.TrimSpace(b), []byte("[")) {
+		return nil
+	}
+	return json.Unmarshal(b, (*map[string]struct{ URL string })(f))
 }
 
 type usgsDetail struct {

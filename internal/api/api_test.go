@@ -15,6 +15,7 @@ import (
 	"gios/internal/geo"
 	"gios/internal/hub"
 	"gios/internal/model"
+	"gios/internal/radio"
 	"gios/internal/report"
 	"gios/internal/sources"
 	"gios/internal/store"
@@ -36,7 +37,7 @@ func newServer(t *testing.T) (*Server, http.Handler) {
 	env := &sources.Env{Geo: g, Store: st, Now: time.Now}
 	h := hub.New(env, t.Logf)
 	s := &Server{Hub: h, Env: env, Desk: report.NewDesk(h, env, t.TempDir(), t.Logf), Cache: t.TempDir(), Log: t.Logf,
-		UI: fstest.MapFS{"index.html": {Data: []byte("<title>GIOS</title>")}, "assets/a.js": {Data: []byte("1")}}}
+		Radio: radio.New(env, nil), DB: "missing.db", UI: fstest.MapFS{"index.html": {Data: []byte("<title>GIOS</title>")}, "assets/a.js": {Data: []byte("1")}}}
 	return s, s.Handler()
 }
 
@@ -224,5 +225,35 @@ func TestIdenticalRequestsShareOneAnswer(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Errorf("%d requests went out", calls)
+	}
+}
+
+// TestLookupsRefuseNonsense: the server has no network client, so a request
+// that got past the checks would crash the test.
+func TestLookupsRefuseNonsense(t *testing.T) {
+	_, h := newServer(t)
+	for _, path := range []string{"/api/guide/XXX", "/api/guide/..%2F", "/api/quake/x%2F..", "/api/quake/US7000&a=b", "/api/quake/us7000u727/map", "/api/taf/wiii", "/api/taf/WIII%26ids", "/api/gauge/..%2F",
+		"/api/epic/nothing", "/api/camera/..%2Fx/1", "/api/camera/akutan-n/0", "/api/radar/..%2F/1/0/0", "/api/radar/82649ad67e0c/9/0/0", "/api/radio/in/XXX", "/api/radio/play/https:%2F%2Fevil.example", "/api/radio/part/abc/p.ts", "/api/tile/rain/2026-12-25/1/0/0"} {
+		if w := ask(h, "GET", "127.0.0.1:4600", path); w.Code < 400 {
+			t.Errorf("%s answered %d", path, w.Code)
+		}
+	}
+}
+
+func TestStandingAnswers(t *testing.T) {
+	_, h := newServer(t)
+	for path, want := range map[string]string{"/api/log": "[", "/api/safety": `{"checked"`, "/api/radio": `[{"id"`, "/api/about": `{`} {
+		w := ask(h, "GET", "127.0.0.1:4600", path)
+		if w.Code != 200 || !json.Valid(w.Body.Bytes()) || !strings.HasPrefix(w.Body.String(), want) {
+			t.Errorf("%s answered %d %.80s", path, w.Code, w.Body.String())
+		}
+	}
+	// The About page may end up in a screenshot or a bug report.
+	if b := ask(h, "GET", "127.0.0.1:4600", "/api/about").Body.String(); strings.Contains(b, "\\\\") || strings.Contains(strings.ToLower(b), "users") || !strings.Contains(b, Version) {
+		t.Errorf("about says %s", b)
+	}
+	// Stations are named by host only; the page never learns a stream's address.
+	if b := ask(h, "GET", "127.0.0.1:4600", "/api/radio").Body.String(); strings.Contains(b, ".m3u8") || strings.Contains(b, `"url"`) {
+		t.Error("stream addresses left the program")
 	}
 }

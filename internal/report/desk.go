@@ -11,6 +11,7 @@ import (
 	"gios/internal/correlate"
 	"gios/internal/fusion"
 	"gios/internal/hub"
+	"gios/internal/journal"
 	"gios/internal/model"
 	"gios/internal/sources"
 )
@@ -236,6 +237,13 @@ func (d *Desk) make(ctx context.Context, closing bool) {
 		d.log("filing the report: %v", err)
 	}
 	d.phase(false, "", trouble)
+	if err == nil {
+		writer := "from the facts alone"
+		if r.Writer == "local-ai" {
+			writer = fmt.Sprintf("with the local AI, %d sentences refused", len(r.Dropped))
+		}
+		d.hub.Journal.Addf("report", journal.Note, "", "page:report", "Report for %s written %s: %d facts, %.1f s", day.Format("2 January"), writer, len(r.Facts), r.Seconds)
+	}
 	d.hub.Push("report", map[string]any{"day": r.Day, "at": r.At})
 }
 

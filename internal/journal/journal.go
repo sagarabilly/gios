@@ -86,6 +86,9 @@ func (j *Journal) All() []Entry {
 
 // Run passes new lines on in small batches until the context ends.
 func (j *Journal) Run(ctx context.Context, show func([]Entry)) {
+	if j == nil {
+		return
+	}
 	tick := time.NewTicker(800 * time.Millisecond)
 	defer tick.Stop()
 	trim := time.NewTicker(6 * time.Hour)

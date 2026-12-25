@@ -528,6 +528,9 @@ func TestQuakeAssessment(t *testing.T) {
 		t.Errorf("%+v", p)
 	}
 	p.Impacted("alerts", []byte("<html>"))
+	if q, _, err := ParseQuake([]byte(`{"id":"us1","properties":{"products":{"origin":[{"properties":{"magnitude-error":"0.1"},"contents":[]}]}}}`)); err != nil || *q.MagErr != 0.1 {
+		t.Errorf("a product without files: %v", err)
+	}
 	if _, _, err := ParseQuake([]byte("{}")); err == nil {
 		t.Error("accepted an empty page")
 	}

@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"gios/internal/egress"
 	"gios/internal/geo"
+	"gios/internal/journal"
 	"gios/internal/model"
 	"gios/internal/sources"
 	"gios/internal/store"
@@ -315,5 +318,126 @@ func TestHealthSurvivesARestart(t *testing.T) {
 	}
 	if x := by["who"]; x.State != "waiting" || x.Last != 0 {
 		t.Errorf("a feed never read: %+v", x)
+	}
+}
+
+// lines is what the journal says, one string per entry.
+func (r *rig) lines(cat string) (out []string) {
+	for _, e := range r.Journal.All() {
+		if e.Cat == cat {
+			out = append(out, e.Text)
+		}
+	}
+	return out
+}
+
+func (r *rig) keepJournal() {
+	r.t.Helper()
+	j, err := journal.Open(r.env.Store, r.env.Now)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.Journal = j
+}
+
+func TestJournalTellsOfNewAndWorseEvents(t *testing.T) {
+	r := newRig(t)
+	r.keepJournal()
+	r.feed("usgs", false, quake("usgs", "old", 6.5)) // the first round is memory
+	if l := r.lines("event"); len(l) != 0 {
+		t.Fatalf("the memory of the last session was told as news: %q", l)
+	}
+	small, big, late := quake("usgs", "small", 4.1), quake("usgs", "big", 5.7), quake("usgs", "late", 7)
+	small.Lat, big.Lat, late.Lat = 10, -20, 50
+	late.T0, late.T1 = t0-2*day, t0-2*day
+	r.feed("usgs", false, small, big, late)
+	if l := r.lines("event"); len(l) != 1 {
+		t.Fatalf("want only the big one: %q", l)
+	}
+	r.feed("usgs", false, big)
+	if l := r.lines("event"); len(l) != 1 {
+		t.Errorf("told twice: %q", l)
+	}
+	worse := *big
+	worse.Mag = 7.9
+	r.feed("usgs", false, &worse)
+	l := r.lines("event")
+	if len(l) != 2 || !strings.Contains(l[1], "raised from") {
+		t.Errorf("the revision was not told: %q", l)
+	}
+	var many []*event
+	for i := range 40 {
+		q := quake("usgs", fmt.Sprintf("m%d", i), 6.1)
+		q.Lat, q.Lon = float64(i*2-40), float64(i*7-140)
+		many = append(many, q)
+	}
+	r.feed("usgs", false, many...)
+	if l := r.lines("event"); len(l) != 2+mostEvents+1 || !strings.HasPrefix(l[len(l)-1], "and 28 more") {
+		t.Errorf("%d lines, last %q", len(l), l[len(l)-1])
+	}
+}
+
+func TestJournalTellsWhatChangedInDataSets(t *testing.T) {
+	r := newRig(t)
+	r.keepJournal()
+	send := func(name, body string) {
+		r.ingest(&sources.Source{ID: name}, &sources.Result{Blobs: map[string]sources.Blob{name: {Type: "application/json", Data: []byte(body), At: t0}}})
+	}
+	first := map[string]string{
+		"advice":   `{"IDN":{"level":2,"slug":"indonesia","ukt":100},"JPN":{"level":1,"slug":"japan","ukt":100}}`,
+		"kev":      `{"latest":[{"cve":"CVE-2026-1","what":"A"}]}`,
+		"launches": `[{"id":"a","rocket":"Falcon 9","load":"Starlink","status":"Go","t":1798136000}]`,
+		"sigmet":   `[{"id":"1","fir":"WIIF Jakarta","haz":"TS"}]`,
+		"faa":      `[]`,
+	}
+	for name, body := range first {
+		send(name, body)
+	}
+	if l := r.lines("notice"); len(l) != 0 {
+		t.Fatalf("a first copy has nothing to compare with: %q", l)
+	}
+	send("advice", `{"IDN":{"level":3,"slug":"indonesia","ukt":100},"JPN":{"level":1,"slug":"japan","ukt":200,"ukwhat":"New entry rules."}}`)
+	send("kev", `{"latest":[{"cve":"CVE-2026-2","what":"B Server","ransom":true},{"cve":"CVE-2026-1","what":"A"}]}`)
+	send("launches", `[{"id":"a","rocket":"Falcon 9","load":"Starlink","status":"Success","t":1798136000}]`)
+	send("sigmet", `[{"id":"2","fir":"WIIF Jakarta","haz":"VA"},{"id":"1","fir":"WIIF Jakarta","haz":"TS"}]`)
+	send("faa", `[{"apt":"JFK","kind":"Ground stop","why":"thunderstorms"},{"apt":"LGA","kind":"Arrival delay","why":"wind"}]`)
+	want := []string{
+		"The US State Department raised its travel advice for Indonesia from level 2 to 3",
+		"GOV.UK updated its travel advice for Japan: New entry rules.",
+		"Exploited in the wild, says CISA: B Server, CVE-2026-2, used by ransomware",
+		"Falcon 9 with Starlink: launch successful",
+		"Volcanic ash warning for aircraft, WIIF Jakarta",
+		"Ground stop at JFK: thunderstorms",
+	}
+	if got := r.lines("notice"); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got\n%s", strings.Join(got, "\n"))
+	}
+	send("advice", `not json`)
+	send("kev", `[]`)
+}
+
+func TestNewReleaseAsksASlowFeedAgain(t *testing.T) {
+	r := newRig(t)
+	s := sources.Source{ID: "slow", Every: 7 * 24 * time.Hour}
+	r.enrol([]sources.Source{s})
+	r.succeeded(&s)
+	r.persist()
+	r.open()
+	r.enrol([]sources.Source{s})
+	if r.lastRun("slow") == 0 {
+		t.Fatal("a plain restart forgot the last visit")
+	}
+	s.Rev = 1
+	r.open()
+	r.enrol([]sources.Source{s})
+	if r.lastRun("slow") != 0 {
+		t.Fatal("the new release did not ask again")
+	}
+	r.succeeded(&s)
+	r.persist()
+	r.open()
+	r.enrol([]sources.Source{s})
+	if r.lastRun("slow") == 0 {
+		t.Error("it asks again at every start")
 	}
 }
