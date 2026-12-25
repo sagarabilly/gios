@@ -10,7 +10,7 @@ import { population, worldPopulation } from '../lib/people'
 import { AMBER, INK, LEVEL_INK, RED } from '../lib/theme'
 import { isOn, toggle } from '../lib/tuner'
 import {
-  activeAll, alerts, analysis, asleep, beat, blind, boot, chooseCity, chooseEvent, chooseTheatre, cityNow, countryName, data, events, fed, feeds, follow, get, inScope, inTrouble, journal, live, none, now, place, rev, safety, setPage, settings, stats, theatre, time, type Page,
+  activeAll, alerts, analysis, asleep, beat, blind, boot, chooseCity, chooseEvent, chooseTheatre, cityNow, countryName, data, events, fed, feeds, follow, get, inScope, inTrouble, journal, live, newsrooms, none, now, place, rev, safety, setPage, settings, stats, theatre, time, type Page,
 } from '../state'
 import { useWidth, Glyph, Icon, Live } from '../ui/bits'
 import { Spark, type Pt } from '../ui/chart'
@@ -108,7 +108,7 @@ function Home() {
           <Show when={real()}>{(r) => <Kv k={`Measured, ${num(r().km)} km away`} v={`${num(metar()!.temp[r().i])}°`} title={metar()!.raw[r().i]} />}</Show>
           <Kv k="Air quality" v={aqi(n()?.aqi)} ink={airInk(n()?.aqi)} />
           <Show when={close()[0]} fallback={<Kv k={`Within ${num(settings.watch)} km`} v="no alert" ink="good" />}>{(x) => <Kv k={x().e.title} v={`${num(x().km)} km`} ink={`l${x().e.level}`} go={() => chooseEvent(x().e.id)} title={x().e.why} />}</Show>
-          <Kv k="SOS" v={briefly(safety()?.countries[c().iso3]) || '–'} title={numbersOf(safety()?.countries[c().iso3])} go={() => { chooseTheatre(c().iso3); setPage('guide') }} />
+          <Kv k="SOS" ink="most" v={briefly(safety()?.countries[c().iso3]) || '–'} title={numbersOf(safety()?.countries[c().iso3])} go={() => { chooseTheatre(c().iso3); setPage('guide') }} />
         </>
       )}</Show>
     </Tile>
@@ -449,7 +449,7 @@ function People() {
 function News() {
   const list = createMemo(() => activeAll().filter((e) => e.kind === 'news' && inScope(e)).sort((a, b) => b.t0 - a.t0).slice(0, 5))
   return (
-    <Tile name="Headlines" page="alerts" wide side="22 newsrooms">
+    <Tile name="Headlines" page="alerts" wide side={<span title={newsrooms().quiet.length ? `Nothing in the time window from ${newsrooms().quiet.join(', ')}` : 'All of them had news in the time window'}>{newsrooms().all - newsrooms().quiet.length} of {newsrooms().all} newsrooms</span>}>
       <For each={list()} fallback={<p class="dim">{none(`No headline names ${place() ?? 'a place'} lately.`, 'news')}</p>}>{(e) => <button class="kv" onClick={() => chooseEvent(e.id)}><span>{e.title}</span><span class="dim">{e.tag} {ago(e.t0, now())}</span></button>}</For>
     </Tile>
   )

@@ -25,7 +25,7 @@ export function Report() {
     if (!r?.ok) setAsked(false)
     void refreshReports()
   }
-  const lines = (d: Doc) => [...d.summary, ...d.sections.filter((s) => s.id !== 'links' && s.id !== 'gaps').flatMap((s) => s.lines)]
+  const lines = (d: Doc) => [...d.summary, ...d.sections.flatMap((s) => s.lines)]
   const date = (d: string) => new Date(d + 'T00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
   const Text = (p: { l: Line }) => <>{p.l.text} <For each={p.l.cites}>{(c) => <button class="cite" aria-label={`Fact ${c}`} title={facts().get(c)?.text} onClick={() => show(c)}>{c}</button>}</For> </>
   return (

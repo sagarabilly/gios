@@ -368,6 +368,14 @@ export const activeAll = createRoot(() =>
     return out
   }),
 )
+/** How many newsrooms are followed, and which of them had no story in the time shown. */
+export const newsrooms = createRoot(() =>
+  createMemo(() => {
+    const heard = new Set(activeAll().filter((e) => e.kind === 'news').map((e) => e.tag))
+    const all = boot()?.outlets ?? []
+    return { all: all.length, quiet: all.filter((o) => !heard.has(o)) }
+  }),
+)
 export const scoped = createRoot(() => createMemo(() => activeAll().filter((e) => inScope(e) && kindOn(e.kind) && e.level >= minLevel())))
 
 export const serious = (a: Ev, b: Ev) => b.level - a.level || Math.max(b.t0, b.open ? 0 : b.t1) - Math.max(a.t0, a.open ? 0 : a.t1) || (a.id < b.id ? -1 : 1)

@@ -204,6 +204,7 @@ th.sort:hover, th.sort[aria-sort] { color: var(--cyan); }
 .kv { display: flex; align-items: center; gap: 6px; height: 15.5px; width: 100%; font-size: 10.5px; min-width: 0; }
 .kv > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kv > :last-child { font-family: var(--num); font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; max-width: 64%; overflow: hidden; text-overflow: ellipsis; }
+.kv > .most { max-width: 88%; }
 button.kv:hover { color: var(--cyan); }
 .bars { display: flex; gap: 1px; height: 7px; }
 .bars i { min-width: 2px; }

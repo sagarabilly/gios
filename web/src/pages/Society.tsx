@@ -2,7 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Advice, Ev, Series, Uprooted, Wiki } from '../lib/types'
 import { ago, num, plural, short, signed, utcDay } from '../lib/fmt'
 import { MAGENTA } from '../lib/theme'
-import { beat, boot, chooseEvent, chooseTheatre, city, countryName, data, events, fed, get, inScope, none, now, place, rev, selected, setPage, theatre } from '../state'
+import { beat, boot, chooseEvent, chooseTheatre, city, countryName, data, events, fed, get, inScope, newsrooms, none, now, place, rev, selected, setPage, theatre } from '../state'
 import { Spark, TimeChart, type Pt } from '../ui/chart'
 import { Badge, Choice, Out } from '../ui/bits'
 import { Steps } from '../ui/safe'
@@ -127,7 +127,7 @@ export function Society() {
             <TimeChart title="Articles counted" from={now() - days() * 86400} to={now()} min={0} tracks={[{ name: 'Articles', pts: one()!.news }]} />
           </div>
         </Show>
-        <p class="note">{plural(boot()?.outlets.length ?? 0, 'newsroom')} are followed for headlines: {boot()?.outlets.join(', ')}. Their stories open on their own sites.</p>
+        <p class="note">{plural(boot()?.outlets.length ?? 0, 'newsroom')} are followed for headlines: {boot()?.outlets.join(', ')}. Their stories open on their own sites.{newsrooms().quiet.length ? ` Nothing in the time window from ${newsrooms().quiet.join(', ')}.` : ''}</p>
       </div></div>
     </>
   )

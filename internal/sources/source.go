@@ -14,6 +14,7 @@ import (
 	"html"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -121,7 +122,7 @@ func eventsResult(ev []*model.Event) *Result { return &Result{Events: ev, Count:
 
 var stamps = []string{
 	time.RFC3339Nano, "2006-01-02T15:04:05Z", "2006-01-02T15:04Z", "2006-01-02T15:04:05", "2006-01-02 15:04:05", "2006-01-02T15:04", "2006-01-02 15:04", "2006-01-02",
-	time.RFC1123Z, time.RFC1123, "Mon, 2 Jan 2006 15:04:05 -0700", "Mon, 2 Jan 2006 15:04:05 MST", "Mon, 02 Jan 2006 15:04 MST", "2 Jan 2006 15:04:05 -0700",
+	time.RFC1123Z, time.RFC1123, "Mon, 2 Jan 2006 15:04:05 -0700", "Mon, 2 Jan 2006 15:04:05 MST", "Mon, 02 Jan 2006 15:04 MST", "2 Jan 2006 15:04:05 -0700", "Mon, 2 Jan 06 15:04:05 -0700",
 }
 
 // unix parses the many timestamp dialects feeds use; zero means unreadable.
@@ -265,8 +266,9 @@ type feedItem struct {
 		Href string `xml:"href,attr"`
 		Rel  string `xml:"rel,attr"`
 	} `xml:"http://www.w3.org/2005/Atom link"`
-	GUID    string `xml:"guid"`
-	Desc    string `xml:"description"`
+	GUID    string   `xml:"guid"`
+	Cats    []string `xml:"category"`
+	Desc    string   `xml:"description"`
 	Summary struct {
 		Body string `xml:",innerxml"`
 	} `xml:"summary"`
@@ -285,6 +287,13 @@ func (f feedItem) when() int64 {
 		}
 	}
 	return 0
+}
+
+// Newspapers label what others pay for, by its section or in its address.
+var paid = regexp.MustCompile(`(?i)^(promoted|sponsored|advertorials?|paid|partner)( (stor(y|ies)|posts?|contents?))?$|/(promoted|sponsored|advertorials?|paid-?posts?|partner-?content)/`)
+
+func (f feedItem) paid() bool {
+	return slices.ContainsFunc(append(f.Cats, f.Link), func(s string) bool { return paid.MatchString(strings.TrimSpace(s)) })
 }
 
 // parseFeed reads the items of any RSS or Atom document.

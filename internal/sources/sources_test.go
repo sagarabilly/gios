@@ -239,6 +239,22 @@ func TestHeadlines(t *testing.T) {
 	}
 }
 
+func TestHeadlinesAreNews(t *testing.T) {
+	day := captured.Format("2 Jan 06")
+	item := func(title, link, cat, date string) string {
+		return "<item><title>" + title + "</title><link>https://example.org" + link + "</link><category><![CDATA[" + cat + "]]></category><pubDate>" + date + " +0600\n</pubDate></item>"
+	}
+	ev, err := ParseHeadlines([]byte("<rss><channel>"+
+		item("Another train derails", "/news/1", "Transport", "Fri, "+day+" 05:32:24")+ // a year in two digits
+		item("Top real money sites", "/2", "Promoted Stories", "Fri, "+day+" 05:00:00")+
+		item("Ten years of growth", "/promoted/3-ten-years", "Business", "Fri, "+day+" 05:00:00")+
+		item("Newly promoted club wins", "/sport/4", "Promoted clubs", "Fri, "+day+" 05:00:00")+
+		"</channel></rss>"), outlet{"x", "X", "", "BGD"}, testEnv())
+	if err != nil || len(ev) != 2 || ev[0].Title != "Another train derails" || ev[1].Title != "Newly promoted club wins" {
+		t.Fatalf("%v, %d stories", err, len(ev))
+	}
+}
+
 func TestOutagesNeedDepthNotAge(t *testing.T) {
 	now := captured.Unix()
 	// IODA scores are the drop in percent times the minutes it lasted.

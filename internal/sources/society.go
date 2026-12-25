@@ -371,7 +371,7 @@ var outlets = []outlet{
 	{"thehindu", "The Hindu", "https://www.thehindu.com/news/international/feeder/default.rss", ""},
 	{"dawn", "Dawn", "https://www.dawn.com/feeds/home", "PAK"},
 	{"agenciabrasil", "Agência Brasil", "https://agenciabrasil.ebc.com.br/en/rss/ultimasnoticias/feed.xml", "BRA"},
-	{"dailystar", "The Daily Star", "https://www.thedailystar.net/frontpage/rss.xml", "BGD"},
+	{"dailystar", "The Daily Star", "https://www.thedailystar.net/top-news/rss.xml", "BGD"},
 }
 
 // ParseHeadlines places each story by the places its headline names. A
@@ -392,7 +392,7 @@ func ParseHeadlines(b []byte, o outlet, env *Env) ([]*model.Event, error) {
 				}
 			}
 		}
-		if title == "" || link == "" || t < now-10*86400 {
+		if title == "" || link == "" || t < now-10*86400 || it.paid() {
 			continue
 		}
 		e := &model.Event{ID: "news:" + hash(link), Src: "news", Kind: model.News, Title: title, Note: plain(it.Desc, 260), T0: min(t, now), T1: min(t, now), Upd: t, URL: link,
