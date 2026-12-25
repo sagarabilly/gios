@@ -288,7 +288,7 @@ function Flying() {
         <Kv k="Only by instruments" v={num((n()!.IFR ?? 0) + (n()!.LIFR ?? 0))} ink={(n()!.LIFR ?? 0) + (n()!.IFR ?? 0) > sum() * 0.2 ? 'l2' : ''} />
       </Show>
       <Show when={!theatre()} fallback={<Show when={theatre() === 'USA' && faa()?.length}><Kv k="FAA delays and closures" v={faa()!.length} ink="l2" go={() => setPage('flying')} /></Show>}>
-        <Kv k={`Warnings: ${by().slice(0, 2).map(([h]) => hazard(h).toLowerCase()).join(', ') || 'none'}`} v={warn() ? by().reduce((a, b) => a + b[1], 0) : '–'} go={() => setPage('flying')} />
+        <Kv k={by().length ? `Warnings: ${by().slice(0, 2).map(([h]) => hazard(h).toLowerCase()).join(', ')}` : 'Warnings to pilots'} v={warn() ? by().reduce((a, b) => a + b[1], 0) || 'none' : '–'} go={() => setPage('flying')} />
         <Kv k="Aircraft located" v={fleet() && beat() - fleet()!.t < 3600 ? num(fleet()!.lat.length) : '–'} />
       </Show>
     </Tile>
@@ -482,8 +482,9 @@ function Feeds() {
   const [at, setAt] = createSignal('')
   const kind = (s: string) => ({ ok: 'ok', done: 'ok', running: 'run', failing: 'bad', resting: 'bad' })[s] ?? 'wait'
   const down = () => all().filter((f) => kind(f.state) === 'bad')
+  const begun = () => all().every((f) => f.last || (f.state !== 'waiting' && f.state !== 'running'))
   return (
-    <Tile name="Feeds" page="system" side={down().length ? <span class="l2">{down().length} down</span> : <span class="good">all working</span>}>
+    <Tile name="Feeds" page="system" side={down().length ? <span class="l2">{down().length} down</span> : begun() ? <span class="good">all working</span> : 'starting'}>
       <div class="dots" style={{ margin: '4px 0 5px' }} onPointerLeave={() => setAt('')}><For each={all()}>{(f) => <i class={kind(f.state)} title={f.name} onPointerEnter={() => setAt(`${f.name}: ${f.last ? `${span(now() - f.last)} ago` : f.state}`)} />}</For></div>
       <p class="dim cut" style={{ 'font-size': '10px' }}>{at() || (down().length ? down().map((f) => f.name).join(', ') : `${all().length} sources, each at its own pace`)}</p>
       <p class="dim" style={{ 'font-size': '10px' }}>{num(events.size && (rev(), events.size))} events on record</p>

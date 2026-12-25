@@ -143,6 +143,12 @@ describe('silence is not calm', () => {
     s.setFeeds([feed('usgs', 30), feed('gdelt', -1, { state: 'failing', fails: 9 })] as never)
     expect([s.hushed(), s.blind().get('unrest'), s.blind().has('quake')]).toEqual([null, 'silent', false])
   })
+  it('does not call the woods quiet before it can tell a wildfire from a gas flare', () => {
+    const week = (o: object) => { s.setFeeds([feed('firms', 60), feed('firms-week', -1, { every: 0, ...o })] as never); return s.blind().get('fire') }
+    expect([week({ state: 'running' }), week({ state: 'failing', fails: 2 }), week({ state: 'done', last: T })]).toEqual(['waiting', 'silent', undefined])
+    set({ firms: 86400 }) // the other list of fires holds only the largest
+    expect(s.blind().get('fire')).toBe('silent')
+  })
   it('leaves out feeds that rest on purpose, and says nothing about replays', () => {
     s.setFeeds([feed('opensky', -1, { state: 'idle' }), feed('usgs-year', -1, { every: 0 }), feed('usgs', -1)] as never)
     expect(s.silent().map((f) => f.id)).toEqual(['usgs'])
