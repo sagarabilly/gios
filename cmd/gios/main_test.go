@@ -9,9 +9,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"gios/internal/api"
 	"gios/internal/egress"
 	"gios/internal/geo"
 	"gios/internal/model"
@@ -87,18 +90,27 @@ func TestListen(t *testing.T) {
 	go http.Serve(other, http.NotFoundHandler())
 	port := other.Addr().(*net.TCPAddr).Port
 
-	ln, url, err := listen(port)
-	if err != nil || ln == nil {
-		t.Fatalf("a taken port should lead to the next one, got %v %q %v", ln, url, err)
+	ln, url, there, err := listen(port)
+	if err != nil || ln == nil || there != "" {
+		t.Fatalf("a taken port should lead to the next one, got %v %q %q %v", ln, url, there, err)
 	}
 	// Once GIOS answers there, a second launch finds it instead of a new port.
-	app := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"app":"gios"}`)) }))
+	var says atomic.Value
+	says.Store(`{"app":"gios","version":"` + api.Version + `"}`)
+	app := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(says.Load().(string))) }))
 	app.Listener.Close()
 	app.Listener = ln
 	app.Start()
 	defer app.Close()
-	again, same, err := listen(port)
-	if err != nil || again != nil || same != url {
-		t.Fatalf("second launch: got %v %q %v, want the running copy at %q", again, same, err, url)
+	again, same, there, err := listen(port)
+	if err != nil || again != nil || same != url || there != api.Version {
+		t.Fatalf("second launch: got %v %q %q %v, want the running copy at %q", again, same, there, err, url)
+	}
+	// An older one must not pass for the new one after an update.
+	for older, answer := range map[string]string{"1": `{"app":"gios"}`, "1.9.0": `{"app":"gios","version":"1.9.0"}`} {
+		says.Store(answer)
+		if err := run(port, t.TempDir(), t.TempDir(), true); err == nil || !strings.HasPrefix(err.Error(), "GIOS "+older+" is still open") {
+			t.Errorf("version %s is open: got %v", older, err)
+		}
 	}
 }

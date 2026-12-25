@@ -135,7 +135,7 @@ func (s *Server) boot(w http.ResponseWriter, _ *http.Request) {
 	for k, l := range sources.Layers {
 		layers[k] = map[string]any{"max": l.Max, "step": l.Step, "lag": l.Lag}
 	}
-	s.json(w, map[string]any{"app": "gios", "now": s.Env.Now().Unix(), "theatres": ts, "countries": names, "spots": spots, "ids": ids, "kinds": model.Kinds, "outlets": sources.Outlets(), "layers": layers})
+	s.json(w, map[string]any{"app": "gios", "version": Version, "now": s.Env.Now().Unix(), "theatres": ts, "countries": names, "spots": spots, "ids": ids, "kinds": model.Kinds, "outlets": sources.Outlets(), "layers": layers})
 }
 
 func (s *Server) snapshot(w http.ResponseWriter, _ *http.Request) {

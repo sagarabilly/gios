@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -54,13 +55,15 @@ func run(port int, data, models string, serve bool) (failed error) {
 	if err := os.MkdirAll(data, 0o755); err != nil {
 		return fmt.Errorf(unwritable, data, err)
 	}
-	ln, url, err := listen(port)
+	ln, url, there, err := listen(port)
 	if err != nil {
 		return err
 	}
-	if ln == nil { // a second launch just opens another view
+	if there == api.Version { // a second launch just opens another view
 		window(url, data)
 		return nil
+	} else if there != "" { // or an update would seem to change nothing
+		return fmt.Errorf("GIOS %s is still open, and this is GIOS %s. Close the window of the other one, then start this one again.", there, api.Version)
 	}
 	logFile := filepath.Join(data, "gios.log")
 	if st, err := os.Stat(logFile); err == nil && st.Size() > 4<<20 {
@@ -194,32 +197,39 @@ type quiet struct{ w io.Writer }
 func (q quiet) Write(b []byte) (int, error) { _, _ = q.w.Write(b); return len(b), nil }
 
 // listen takes the wanted port, or one of the next few if another program has
-// it. No listener and no error means that GIOS is running there already.
-func listen(port int) (net.Listener, string, error) {
+// it. If GIOS itself is running there, it returns that one's version instead.
+func listen(port int) (ln net.Listener, url, there string, err error) {
 	var first error
 	for p := port; p < port+10; p++ {
 		addr := fmt.Sprintf("127.0.0.1:%d", p)
 		url := "http://" + addr + "/"
 		ln, err := net.Listen("tcp", addr)
-		if err == nil || alreadyRunning(url) {
-			return ln, url, nil
+		if err == nil {
+			return ln, url, "", nil
+		}
+		if v := running(url); v != "" {
+			return nil, url, v, nil
 		}
 		if first == nil {
 			first = err
 		}
 	}
-	return nil, "", fmt.Errorf("ports %d to %d are all taken by other programs. (%w)", port, port+9, first)
+	return nil, "", "", fmt.Errorf("ports %d to %d are all taken by other programs. (%w)", port, port+9, first)
 }
 
-func alreadyRunning(url string) bool {
+// running tells which GIOS answers at an address, or nothing if none does.
+func running(url string) string {
 	c := http.Client{Timeout: 8 * time.Second} // it may still be starting
 	r, err := c.Get(url + "api/boot")
 	if err != nil {
-		return false
+		return ""
 	}
 	defer r.Body.Close()
-	var b struct{ App string }
-	return json.NewDecoder(r.Body).Decode(&b) == nil && b.App == "gios"
+	var b struct{ App, Version string }
+	if json.NewDecoder(r.Body).Decode(&b) != nil || b.App != "gios" {
+		return ""
+	}
+	return cmp.Or(b.Version, "1") // the first release did not say
 }
 
 // window opens GIOS in an app-style browser window with a profile of its own,
