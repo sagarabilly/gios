@@ -255,6 +255,32 @@ func TestHeadlinesAreNews(t *testing.T) {
 	}
 }
 
+// TestSilentNewsroomIsNamed: a feed that answers with nothing for years must not go unnoticed.
+func TestSilentNewsroomIsNamed(t *testing.T) {
+	env, answer := testEnv(), map[string]int{}
+	env.HTTP = egress.New()
+	env.HTTP.HTTP.Transport = web(func(u string) (int, string) {
+		if code := answer[u]; code != 0 {
+			return code, "<rss><channel></channel></rss>"
+		}
+		return 200, "<rss><channel><item><title>A story</title><link>" + u + "/1</link><pubDate>" + captured.Format(time.RFC1123Z) + "</pubDate></item></channel></rss>"
+	})
+	fetch := newHeadlines()
+	run := func(what, want string, count int) {
+		t.Helper()
+		if r, err := fetch(context.Background(), env); err != nil || r.Note != want || r.Count != count {
+			t.Fatalf("%s: %v, %+v", what, err, r)
+		}
+	}
+	first, second := outlets[0], outlets[1]
+	answer[first.url] = 200
+	run("one is empty", "No stories came from "+first.name+".", len(outlets)-1)
+	answer[first.url], answer[second.url] = 304, 404
+	run("it has nothing new, another is gone", "No stories came from "+first.name+", "+second.name+".", len(outlets)-2)
+	answer[first.url] = 0
+	run("the first is back", "No stories came from "+second.name+".", len(outlets)-1)
+}
+
 func TestOutagesNeedDepthNotAge(t *testing.T) {
 	now := captured.Unix()
 	// IODA scores are the drop in percent times the minutes it lasted.

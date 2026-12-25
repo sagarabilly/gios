@@ -102,7 +102,7 @@ func All() []Source {
 
 		// Society
 		{ID: "opensky", Name: "Global air traffic", Org: "OpenSky Network", Class: "academic", Home: "https://opensky-network.org/", Terms: "Research and personal use", Every: 15 * minute, Demand: true, Fetch: fetchOpenSky},
-		{ID: "news", Name: "Headlines from 16 newsrooms", Org: "Public broadcasters and newspapers", Class: "media", Home: "", Terms: "Headline and link only", Every: 10 * minute, Fetch: fetchHeadlines},
+		{ID: "news", Name: "Headlines from 16 newsrooms", Org: "Public broadcasters and newspapers", Class: "media", Home: "", Terms: "Headline and link only", Every: 10 * minute, Fetch: newHeadlines()},
 		{ID: "gdelt", Feeds: []string{"gdelt"}, Look: 24 * time.Hour, Name: "Coded news events", Org: "The GDELT Project", Class: "academic", Home: "https://www.gdeltproject.org/", Terms: "Free to use, credit GDELT", Every: 5 * minute, Fetch: newGDELT(30 * time.Hour)},
 		{ID: "ioda", Feeds: []string{"ioda"}, Look: 3 * days, Name: "Internet outages", Org: "IODA, Georgia Tech", Class: "academic", Home: "https://ioda.inetintel.cc.gatech.edu/", Terms: "Research and personal use", Every: 15 * minute, Fetch: fetchIODA(3)},
 		{ID: "who", Feeds: []string{"who"}, Look: 600 * days, Name: "Disease Outbreak News", Org: "World Health Organization", Class: "official", Home: "https://www.who.int/", Terms: "CC BY-NC-SA 3.0 IGO", Every: 6 * time.Hour,

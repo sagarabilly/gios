@@ -408,43 +408,58 @@ func ParseHeadlines(b []byte, o outlet, env *Env) ([]*model.Event, error) {
 	return out, nil
 }
 
-func fetchHeadlines(ctx context.Context, env *Env) (*Result, error) {
-	type got struct {
-		ev   []*model.Event
-		same bool
-		err  error
-	}
-	ch := make(chan got, len(outlets))
-	for _, o := range outlets {
-		go func() {
-			r, err := env.HTTP.Get(ctx, egress.Req{URL: o.url, Timeout: 20 * time.Second})
-			if err != nil {
-				ch <- got{err: err}
-				return
-			}
-			if r.NotModified {
-				ch <- got{same: true}
-				return
-			}
-			ev, err := ParseHeadlines(r.Body, o, env)
-			ch <- got{ev: ev, err: err}
-		}()
-	}
-	res := &Result{}
-	var errs []error
-	for range outlets {
-		g := <-ch
-		if g.err != nil {
-			errs = append(errs, g.err)
+// newHeadlines asks every newsroom. One of them having a bad day is normal, so
+// it only leaves a note, which stays until that newsroom has stories again.
+func newHeadlines() func(context.Context, *Env) (*Result, error) {
+	silent := map[string]bool{}
+	return func(ctx context.Context, env *Env) (*Result, error) {
+		type got struct {
+			name string
+			ev   []*model.Event
+			same bool
+			err  error
 		}
-		res.Events = append(res.Events, g.ev...)
+		ch := make(chan got, len(outlets))
+		for _, o := range outlets {
+			go func() {
+				g := got{name: o.name}
+				r, err := env.HTTP.Get(ctx, egress.Req{URL: o.url, Timeout: 20 * time.Second})
+				if g.err = err; err == nil && r.NotModified {
+					g.same = true
+				} else if err == nil {
+					g.ev, g.err = ParseHeadlines(r.Body, o, env)
+				}
+				ch <- g
+			}()
+		}
+		res := &Result{}
+		var errs []error
+		for range outlets {
+			g := <-ch
+			if g.err != nil {
+				errs = append(errs, g.err)
+			}
+			if !g.same {
+				silent[g.name] = len(g.ev) == 0
+			}
+			res.Events = append(res.Events, g.ev...)
+		}
+		if len(errs) > len(outlets)/2 {
+			return nil, errors.Join(errs[:3]...)
+		}
+		var none []string
+		for _, o := range outlets {
+			if silent[o.name] {
+				none = append(none, o.name)
+			}
+		}
+		if len(none) > 0 {
+			res.Note = "No stories came from " + strings.Join(none, ", ") + "."
+		}
+		res.Count = len(res.Events)
+		res.Same = res.Count == 0
+		return res, nil
 	}
-	res.Count = len(res.Events)
-	if len(errs) > len(outlets)/2 { // one outlet having a bad day is normal
-		return nil, errors.Join(errs[:3]...)
-	}
-	res.Same = res.Count == 0
-	return res, nil
 }
 
 // ---------------------------------------------------------------- WHO
