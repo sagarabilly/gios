@@ -527,7 +527,7 @@ func (r *Radio) playlist(w http.ResponseWriter, b []byte, base *url.URL) {
 		l = strings.TrimRight(l, "\r\n")
 		switch {
 		case strings.HasPrefix(l, "#"):
-			l = uriAttr.ReplaceAllStringFunc(l, func(m string) string { return `URI="` + local(uriAttr.FindStringSubmatch(m)[1]) + `"` })
+			l = uriAttr.ReplaceAllStringFunc(once(l), func(m string) string { return `URI="` + local(uriAttr.FindStringSubmatch(m)[1]) + `"` })
 		case strings.TrimSpace(l) != "":
 			l = local(l)
 		}
@@ -536,6 +536,36 @@ func (r *Radio) playlist(w http.ResponseWriter, b []byte, base *url.URL) {
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, out.String())
+}
+
+var attribute = regexp.MustCompile(`([A-Z0-9-]+)=("[^"]*"|[^",]*)`)
+
+// once keeps the last of an attribute that a line names twice. The standard
+// forbids that (RFC 8216, 4.2), some stations do it all the same, and browsers
+// then refuse the whole list.
+func once(l string) string {
+	tag, list, ok := strings.Cut(l, ":")
+	if !ok || !strings.HasPrefix(tag, "#EXT-X-") {
+		return l
+	}
+	var names []string
+	last := map[string]string{}
+	twice := false
+	for _, m := range attribute.FindAllStringSubmatch(list, -1) {
+		if _, seen := last[m[1]]; seen {
+			twice = true
+		} else {
+			names = append(names, m[1])
+		}
+		last[m[1]] = m[2]
+	}
+	if !twice {
+		return l
+	}
+	for i, n := range names {
+		names[i] = n + "=" + last[n]
+	}
+	return tag + ":" + strings.Join(names, ",")
 }
 
 var plainExt = regexp.MustCompile(`^\.[a-z0-9]{1,5}$`)

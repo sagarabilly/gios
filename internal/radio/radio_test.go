@@ -124,6 +124,19 @@ func TestPlaylistsStayInside(t *testing.T) {
 	}
 }
 
+func TestRepeatedAttributesAreDropped(t *testing.T) {
+	for in, want := range map[string]string{
+		`#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=32000,CODECS="mp4a.40.29",CODECS="mp4a.40.5"`: `#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=32000,CODECS="mp4a.40.5"`,
+		`#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS="mp4a.40.2,avc1.4d401f"`:                      `#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS="mp4a.40.2,avc1.4d401f"`,
+		`#EXT-X-PROGRAM-DATE-TIME:2026-12-25T08:47:55Z`:                                         `#EXT-X-PROGRAM-DATE-TIME:2026-12-25T08:47:55Z`,
+		`#EXTINF:9.75,A=1,A=2`: `#EXTINF:9.75,A=1,A=2`,
+	} {
+		if got := once(in); got != want {
+			t.Errorf("%s\nbecame %s", in, got)
+		}
+	}
+}
+
 func TestUnknownStationsAreRefused(t *testing.T) {
 	r := player(t)
 	for _, id := range []string{"nothing", "https://evil.example/x", "../npr"} {

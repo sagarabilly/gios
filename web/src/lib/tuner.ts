@@ -18,6 +18,7 @@ let ear: AnalyserNode | undefined
 let desk: AudioContext | undefined
 let bins: Uint8Array<ArrayBuffer> | undefined
 let patience: ReturnType<typeof setTimeout> | undefined
+let line: AbortController | undefined // the connection the player is fed from
 
 function open(): HTMLAudioElement {
   if (audio) return audio
@@ -25,7 +26,7 @@ function open(): HTMLAudioElement {
   audio.preload = 'none'
   audio.volume = settings.volume
   audio.addEventListener('playing', () => (clearTimeout(patience), setTuned('playing')))
-  audio.addEventListener('waiting', () => tuned() === 'playing' && setTuned('loading'))
+  audio.addEventListener('waiting', () => tuned() === 'playing' && (setTuned('loading'), allow()))
   audio.addEventListener('ended', () => fail('The station ended the stream.'))
   audio.addEventListener('error', () => {
     if (!audio!.getAttribute('src')) return // switched off on purpose
@@ -34,14 +35,81 @@ function open(): HTMLAudioElement {
   return audio
 }
 function fail(why: string) {
-  if (tuned() === 'off') return
-  clearTimeout(patience)
+  if (tuned() === 'off' || tuned() === 'failed') return
   setTrouble(why)
   setTuned('failed')
+  release()
+}
+/** Gives the station time to be heard. One that sends pieces needs several of them first. */
+function allow() {
+  const s = station()?.hls ? 40 : 25
+  clearTimeout(patience)
+  patience = setTimeout(() => tuned() === 'loading' && fail(`Nothing has come from the station for ${s} seconds.`), s * 1000)
+}
+/** Lets go of the stream entirely, so nothing is downloaded while it is off. */
+function release() {
+  clearTimeout(patience)
+  line?.abort()
+  if (!audio?.getAttribute('src')) return
+  audio.pause()
+  audio.removeAttribute('src')
+  audio.load()
+}
+function begin(a: HTMLAudioElement) {
+  a.play().catch((e: DOMException) => {
+    if (e.name === 'NotAllowedError') fail('The browser blocked the sound. Press play once more.')
+    else if (e.name === 'NotSupportedError') fail('The station did not answer, or sends a format this browser cannot play.')
+  })
+}
+
+const once = (t: EventTarget, name: string) => new Promise<void>((ok) => t.addEventListener(name, () => ok(), { once: true }))
+const PIECES: Record<string, string> = { 'audio/mpeg': 'audio/mpeg', 'audio/mp3': 'audio/mpeg', 'audio/aac': 'audio/aac', 'audio/aacp': 'audio/aac' }
+
+/**
+ * Hands the stream to the player piece by piece. Left to open an endless MP3
+ * by itself, Edge stays silent until a whole megabyte has come in, and at the
+ * pace of a live station that takes a minute or two.
+ */
+async function feed(a: HTMLAudioElement, address: string) {
+  const own = (line = new AbortController()), off = () => own.signal.aborted
+  try {
+    const r = await fetch(address, { signal: own.signal })
+    if (!r.ok) return fail('The station does not answer.')
+    const kind = PIECES[(r.headers.get('Content-Type') ?? '').split(';')[0].trim()]
+    if (!kind || !MediaSource.isTypeSupported(kind)) {
+      own.abort()
+      a.src = address // any other format the browser opens by itself
+      return begin(a)
+    }
+    const m = new MediaSource(), url = URL.createObjectURL(m), opened = once(m, 'sourceopen')
+    a.src = url
+    begin(a)
+    await opened
+    URL.revokeObjectURL(url)
+    const b = m.addSourceBuffer(kind), body = r.body!.getReader()
+    const ahead = () => (b.buffered.length ? b.buffered.end(b.buffered.length - 1) - a.currentTime : 0)
+    for (;;) {
+      const { value, done } = await body.read()
+      if (off()) return
+      if (done) break
+      b.appendBuffer(value)
+      await once(b, 'updateend')
+      if (b.buffered.length && a.currentTime - b.buffered.start(0) > 90) {
+        b.remove(0, a.currentTime - 30) // what has been heard is let go
+        await once(b, 'updateend')
+      }
+      while (!off() && ahead() > 45) await new Promise((ok) => setTimeout(ok, 500))
+      if (off()) return
+    }
+    m.endOfStream()
+  } catch {
+    if (!off()) fail('The stream broke off.')
+  }
 }
 
 export function play(s: Station) {
   const a = open()
+  release() // the station before
   setStation(s)
   setTrouble('')
   setTuned('loading')
@@ -56,22 +124,16 @@ export function play(s: Station) {
     bins = new Uint8Array(ear.frequencyBinCount)
   }
   void desk.resume()
-  a.src = `/api/radio/play/${encodeURIComponent(s.id)}${s.iso3 ? `?c=${s.iso3}` : ''}`
-  clearTimeout(patience)
-  patience = setTimeout(() => tuned() === 'loading' && (a.removeAttribute('src'), a.load(), fail('The station has not answered for 25 seconds.')), 25000)
-  a.play().catch((e: DOMException) => {
-    if (e.name === 'NotAllowedError') fail('The browser blocked the sound. Press play once more.')
-    else if (e.name === 'NotSupportedError') fail('The station did not answer, or sends a format this browser cannot play.')
-  })
+  const address = `/api/radio/play/${encodeURIComponent(s.id)}${s.iso3 ? `?c=${s.iso3}` : ''}`
+  allow()
+  if (s.hls || !('MediaSource' in window)) {
+    a.src = address
+    begin(a)
+  } else void feed(a, address)
 }
-/** Lets go of the stream entirely, so nothing is downloaded while it is off. */
 export function stop() {
   setTuned('off')
-  clearTimeout(patience)
-  if (!audio) return
-  audio.pause()
-  audio.removeAttribute('src')
-  audio.load()
+  release()
 }
 export const isOn = (s?: Station | null) => !!s && station()?.id === s.id && (tuned() === 'playing' || tuned() === 'loading')
 export const toggle = (s: Station) => (isOn(s) ? stop() : play(s))
