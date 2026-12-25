@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vitest/config'
 import type { Plugin } from 'vite'
 import solid from 'vite-plugin-solid'
+import { remote, repository } from './repository.ts'
 
 // satellite.js also ships a multi-threaded WebAssembly build. GIOS needs only
 // its plain functions, so the rest stays out of the program.
@@ -25,6 +26,7 @@ const licences: Plugin = {
 // it and passes /api through to a running "gios -serve".
 export default defineConfig({
   plugins: [slim, solid(), licences],
+  define: { __REPO__: JSON.stringify(repository(process.env, remote)) },
   server: { host: '127.0.0.1', port: 5173, strictPort: true, proxy: { '/api': 'http://127.0.0.1:4600' } },
   build: { target: 'es2023', chunkSizeWarningLimit: 1200, assetsInlineLimit: 0 },
   // The tests cover rules and arithmetic, so they need no imitation browser.

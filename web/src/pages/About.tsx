@@ -77,7 +77,7 @@ export function About() {
                   <Show when={x().commit}><dt>Source state</dt><dd class="mono">{x().commit}{x().modified ? ', with changes' : ''}{x().built ? `, ${stamp(x().built!, true)}` : ''}</dd></Show>
                   <dt>Runs on</dt><dd class="mono">{x().system}, Go {x().go}</dd><dt>Running since</dt><dd class="mono">{stamp(x().began, true)}</dd>
                   <dt>Record on disk</dt><dd class="mono">{num(x().db / 1e6)} MB, map pictures {num(x().tiles / 1e6)} MB</dd><dt>Memory</dt><dd class="mono">{num(x().memory / 1e6)} MB</dd>
-                  <Show when={REPO}><dt>Source code</dt><dd><Out url={REPO}>{REPO.replace('https://', '')}</Out></dd></Show>
+                  <Show when={REPO}><dt>Source code</dt><dd><Out url={REPO}>{REPO.replace('https://', '')}</Out>, <Out url={`${REPO}/issues`}>report something wrong</Out></dd></Show>
                   <dt>Licence</dt><dd>MIT. <a href="/licences.txt" target="_blank" rel="noopener">Licences of everything inside</a></dd>
                 </dl>
                 <section><h3>Built with</h3><p class="note" style={{ 'margin-top': '3px' }}>Go, SQLite, Solid, Three.js, satellite.js, Vite and the B612 typeface, which Airbus had drawn for cockpit screens. All open source.</p>

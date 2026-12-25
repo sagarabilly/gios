@@ -1,2 +1,3 @@
-/** Where the source code lives. The About page shows it once it is filled in. */
-export const REPO = ''
+declare const __REPO__: string
+/** Where the source code of this copy lives, filled in by vite.config.ts. Empty when it was built without a GitHub address. */
+export const REPO = __REPO__

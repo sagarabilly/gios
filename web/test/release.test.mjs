@@ -1,6 +1,7 @@
 // What has to agree before the program is given to others.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
+import { repository } from '../repository.ts'
 
 const read = (f) => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
 const version = /Version = "([\d.]+)"/.exec(read('internal/api/more.go'))[1]
@@ -28,6 +29,15 @@ test('every feed is credited in the source list', () => {
   expect(orgs.size).toBeGreaterThan(40)
   for (const org of orgs) expect(list, `${org}: run node tools/sources.mjs`).toContain(org)
   for (const [org] of JSON.parse(read('web/src/lib/credits.json'))) expect(list).toContain(org)
+})
+
+test('the About page links to the copy it was built from', () => {
+  const none = () => { throw new Error('no remote') }
+  for (const [remote, url] of [
+    ['https://github.com/someone/gios.git\n', 'https://github.com/someone/gios'], ['git@github.com:someone/gios.git', 'https://github.com/someone/gios'], ['ssh://git@github.com/some-one/my.gios', 'https://github.com/some-one/my.gios'],
+    ['https://name:secret@github.com/someone/gios', 'https://github.com/someone/gios'], ['https://example.com/someone/gios', ''], ['https://github.com/someone/gios/"><script>', ''], ['', ''],
+  ]) expect(repository({}, () => remote)).toBe(url)
+  expect([repository({}, none), repository({ GITHUB_REPOSITORY: 'someone/gios' }, none)]).toEqual(['', 'https://github.com/someone/gios'])
 })
 
 test('links between the documents lead somewhere', () => {

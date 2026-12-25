@@ -2,6 +2,7 @@
 *.gz binary
 *.png binary
 *.jpg binary
+*.webp binary
 *.bin binary
 *.zip binary
 *.dods binary
