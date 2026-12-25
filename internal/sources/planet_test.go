@@ -144,6 +144,18 @@ func TestForecastAshIsNotASecondCloud(t *testing.T) {
 	}
 }
 
+func TestPaddedJSON(t *testing.T) {
+	var v []int
+	if err := readJSON([]byte("[1,2]\n\x00\x00\x00"), &v); err != nil || len(v) != 2 {
+		t.Errorf("%v, %v", v, err)
+	}
+	for _, s := range []string{"[1,2", "[1,2]\x00x", ""} {
+		if readJSON([]byte(s), &v) == nil {
+			t.Errorf("accepted %q", s)
+		}
+	}
+}
+
 func TestPlainText(t *testing.T) {
 	for in, want := range map[string]string{
 		"Demonstrations\u202foccur\u00a0often&nbsp;<b>here</b>": "Demonstrations occur often here",

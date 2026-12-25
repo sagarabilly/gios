@@ -4,6 +4,7 @@
 package sources
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
@@ -87,10 +88,19 @@ func fetchJSON(ctx context.Context, env *Env, url string, v any) (bool, error) {
 	if r.NotModified {
 		return false, nil
 	}
-	if err := json.Unmarshal(r.Body, v); err != nil {
-		return false, fmt.Errorf("unexpected format: %w", err)
+	if err := readJSON(r.Body, v); err != nil {
+		return false, err
 	}
 	return true, nil
+}
+
+// readJSON forgives empty bytes after the end. NOAA's space weather files have
+// them for a moment when a shorter version replaces a longer one.
+func readJSON(b []byte, v any) error {
+	if err := json.Unmarshal(bytes.TrimRight(b, "\x00"), v); err != nil {
+		return fmt.Errorf("unexpected format: %w", err)
+	}
+	return nil
 }
 
 // simple builds the common case: one URL, one pure parser.
