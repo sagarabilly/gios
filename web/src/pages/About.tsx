@@ -1,3 +1,4 @@
+import more from '../lib/credits.json'
 import { createMemo, createResource, createSignal, For, Match, Show, Switch } from 'solid-js'
 import { num, span, stamp } from '../lib/fmt'
 import { PAGE } from '../lib/icons'
@@ -103,12 +104,6 @@ function Thanks() {
     }
     return [...m.values()].sort((a, b) => a.org.localeCompare(b.org))
   })
-  const more: [string, string, string, string][] = [
-    ['© OpenStreetMap contributors', 'City maps, through OpenFreeMap', 'ODbL 1.0', 'https://www.openstreetmap.org/copyright'], ['NASA GIBS', 'Satellite pictures', 'Free, with acknowledgement', 'https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api'],
-    ['Natural Earth', 'Coasts and borders', 'Public domain', 'https://www.naturalearthdata.com/'], ['GeoNames', 'Cities', 'CC BY 4.0', 'https://www.geonames.org/'], ['Peter Bird, 2003', 'Plate boundaries', 'ODC-BY', 'https://github.com/fraxen/tectonicplates'],
-    ['RainViewer', 'Rain radar over cities', 'Free for personal use', 'https://www.rainviewer.com/api.html'], ['GOV.UK, ITU, Wikidata', 'Emergency numbers', 'OGL v3.0, CC0 and as published', 'https://www.gov.uk/foreign-travel-advice'], ['Nager.Date', 'Public holidays', 'MIT', 'https://date.nager.at/'],
-    ['Radio Browser', 'Station directory', 'Public domain', 'https://www.radio-browser.info/'], ['VLIZ and UNESCO/IOC', 'Tide gauges, DOI 10.14284/482', 'With citation', 'https://www.ioc-sealevelmonitoring.org/'], ['B612, Airbus and ENAC', 'Typeface', 'OFL 1.1', 'https://github.com/polarsys/b612'],
-  ]
   return (
     <>
       <p class="prose">GIOS only gathers. The work is done by the agencies, universities, volunteers and newsrooms below, who give it away. Thank you.</p>
@@ -116,7 +111,7 @@ function Thanks() {
         <thead><tr><th>From</th><th style={{ width: '38%' }}>What</th><th style={{ width: '27%' }}>Terms</th></tr></thead>
         <tbody>
           <For each={list()}>{(x) => <tr><td class="cut"><Out url={x.home}>{x.org}</Out></td><td class="cut dim" title={x.names.join(', ')}>{x.names.join(', ')}</td><td class="cut dim" title={x.terms}>{x.terms}</td></tr>}</For>
-          <For each={more}>{([org, what, terms, url]) => <tr><td class="cut"><Out url={url}>{org}</Out></td><td class="cut dim" title={what}>{what}</td><td class="cut dim">{terms}</td></tr>}</For>
+          <For each={more as [string, string, string, string][]}>{([org, what, terms, url]) => <tr><td class="cut"><Out url={url}>{org}</Out></td><td class="cut dim" title={what}>{what}</td><td class="cut dim">{terms}</td></tr>}</For>
         </tbody>
       </table>
       <p class="note">None of them has anything to do with GIOS or stands behind it.</p>

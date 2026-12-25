@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const { chromium } = createRequire(join(root, 'web', 'package.json'))('playwright-core')
 const svg = readFileSync(join(root, 'web/public/icon.svg'), 'utf8')
+const release = /Version = "([\d.]+)"/.exec(readFileSync(join(root, 'internal/api/more.go'), 'utf8'))[1]
+const [major, minor, patch] = release.split('.').map(Number)
 
 const u16 = (...n) => { const b = Buffer.alloc(n.length * 2); n.forEach((v, i) => b.writeUInt16LE(v, i * 2)); return b }
 const u32 = (...n) => { const b = Buffer.alloc(n.length * 4); n.forEach((v, i) => b.writeUInt32LE(v >>> 0, i * 4)); return b }
@@ -39,8 +41,8 @@ function node(key, value, isText, children = []) {
   b.writeUInt16LE(isText ? 1 : 0, 4)
   return b
 }
-const strings = { FileDescription: 'GIOS', ProductName: 'Global Intelligence Overseer System', FileVersion: '1.0', ProductVersion: '1.0', OriginalFilename: 'GIOS.exe', InternalName: 'gios' }
-const fixed = u32(0xfeef04bd, 0x10000, 0x10000, 0, 0x10000, 0, 0x3f, 0, 0x40004, 1, 0, 0, 0)
+const strings = { FileDescription: 'GIOS', ProductName: 'Global Intelligence Overseer System', FileVersion: release, ProductVersion: release, LegalCopyright: 'MIT licence', OriginalFilename: 'GIOS.exe', InternalName: 'gios' }
+const fixed = u32(0xfeef04bd, 0x10000, major << 16 | minor, patch << 16, major << 16 | minor, patch << 16, 0x3f, 0, 0x40004, 1, 0, 0, 0)
 const version = node('VS_VERSION_INFO', fixed, false, [
   node('StringFileInfo', null, true, [node('040904B0', null, true, Object.entries(strings).map(([k, v]) => node(k, v, true)))]),
   node('VarFileInfo', null, true, [node('Translation', u16(0x0409, 0x04b0), false)]),

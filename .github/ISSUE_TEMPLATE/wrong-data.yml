@@ -1,0 +1,32 @@
+name: Something shown is wrong
+description: A wrong emergency number, a silent radio station, a misplaced event or a source that has moved.
+labels: [data]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it about?
+      options:
+        - An emergency number
+        - A radio station
+        - An event on the map
+        - A relationship between events
+        - A source that has moved or changed
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What does GIOS show, and where?
+      placeholder: On the page Safety, for Kenya, it says ...
+    validations:
+      required: true
+  - type: input
+    id: proof
+    attributes:
+      label: An official page that shows the right answer
+      description: Emergency numbers are only changed with a government, police, fire, ambulance or telecom regulator page.
+      placeholder: https://
+    validations:
+      required: true

@@ -5,7 +5,8 @@
 // A stop may also have "clip": [x, y, w, h], "log": true to print its result,
 // "keys": ["Escape"], "mouse": [["move", x, y], ["down"], ["up"], ["click", x, y]]
 // and "point" or "click": words that the note under the pointer must contain,
-// which are looked for all over the globe.
+// which are looked for all over the globe. ZONE=Asia/Tokyo sets the clock, and
+// with it the home city, SIZE the window and SCALE the pixels.
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 const { chromium } = createRequire(new URL('../web/package.json', import.meta.url))('playwright-core')
@@ -13,7 +14,7 @@ const { chromium } = createRequire(new URL('../web/package.json', import.meta.ur
 const [url, out, file, first = '5500'] = process.argv.slice(2)
 const [width, height] = (process.env.SIZE ?? '1536x872').split('x').map(Number)
 const b = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] })
-const context = await b.newContext({ viewport: { width, height }, deviceScaleFactor: Number(process.env.SCALE ?? 1.25), reducedMotion: process.env.CALM ? 'reduce' : 'no-preference' })
+const context = await b.newContext({ viewport: { width, height }, deviceScaleFactor: Number(process.env.SCALE ?? 1.25), reducedMotion: process.env.CALM ? 'reduce' : 'no-preference', timezoneId: process.env.ZONE })
 const page = await context.newPage()
 const seen = new Set()
 let stop = 'start'

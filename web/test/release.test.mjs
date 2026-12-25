@@ -1,0 +1,40 @@
+// What has to agree before the program is given to others.
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { expect, test } from 'vitest'
+
+const read = (f) => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
+const version = /Version = "([\d.]+)"/.exec(read('internal/api/more.go'))[1]
+
+test('one version everywhere', () => {
+  expect(JSON.parse(read('web/package.json')).version).toBe(version)
+  expect(JSON.parse(read('web/package-lock.json')).version).toBe(version)
+  expect(/^## ([\d.]+)/m.exec(read('CHANGELOG.md'))[1]).toBe(version)
+  const b = readFileSync(new URL('../../cmd/gios/rsrc_windows_amd64.syso', import.meta.url))
+  const details = b.toString('utf16le') + b.subarray(1).toString('utf16le') // wherever the words begin
+  expect(details.includes(version), 'the details of GIOS.exe name another version: run node tools/icon.mjs').toBe(true)
+})
+
+test('every package inside the program has its licence in the notices', () => {
+  const notices = read('THIRD-PARTY-NOTICES.txt')
+  const go = [...read('go.mod').matchAll(/^\s*(?:require )?([\w.-]+\.[\w-]+\/\S+) v/gm)].map((m) => m[1])
+  const web = Object.keys(JSON.parse(read('web/package.json')).dependencies)
+  expect(go.length).toBeGreaterThan(8)
+  for (const name of [...go, ...web]) expect(notices, `${name}: run node tools/notices.mjs`).toContain(`- ${name} `)
+})
+
+test('every feed is credited in the source list', () => {
+  const list = read('docs/sources.md')
+  const orgs = new Set([...read('internal/sources/registry.go').matchAll(/Org: "([^"]+)"/g)].map((m) => m[1]))
+  expect(orgs.size).toBeGreaterThan(40)
+  for (const org of orgs) expect(list, `${org}: run node tools/sources.mjs`).toContain(org)
+  for (const [org] of JSON.parse(read('web/src/lib/credits.json'))) expect(list).toContain(org)
+})
+
+test('links between the documents lead somewhere', () => {
+  const docs = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md', ...readdirSync(new URL('../../docs', import.meta.url)).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)]
+  for (const d of docs) {
+    for (const m of read(d).matchAll(/\]\((?!https?:|#|\.\.\/\.\.\/)([^)#\s]+)/g)) {
+      expect(existsSync(new URL(m[1], new URL(`../../${d}`, import.meta.url))), `${d} links to ${m[1]}`).toBe(true)
+    }
+  }
+})

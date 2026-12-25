@@ -1,0 +1,13 @@
+[
+  ["© OpenStreetMap contributors", "City maps, through OpenFreeMap", "ODbL 1.0", "https://www.openstreetmap.org/copyright"],
+  ["NASA GIBS", "Satellite pictures", "Free, with acknowledgement", "https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api"],
+  ["Natural Earth", "Coasts and borders", "Public domain", "https://www.naturalearthdata.com/"],
+  ["GeoNames", "Cities", "CC BY 4.0", "https://www.geonames.org/"],
+  ["Peter Bird, 2003", "Plate boundaries", "ODC-BY", "https://github.com/fraxen/tectonicplates"],
+  ["RainViewer", "Rain radar over cities", "Free for personal use", "https://www.rainviewer.com/api.html"],
+  ["GOV.UK, ITU, Wikidata", "Emergency numbers", "OGL v3.0, CC0 and as published", "https://www.gov.uk/foreign-travel-advice"],
+  ["Nager.Date", "Public holidays", "MIT", "https://date.nager.at/"],
+  ["Radio Browser", "Station directory", "Public domain", "https://www.radio-browser.info/"],
+  ["VLIZ and UNESCO/IOC", "Tide gauges, DOI 10.14284/482", "With citation", "https://www.ioc-sealevelmonitoring.org/"],
+  ["B612, Airbus and ENAC", "Typeface", "OFL 1.1", "https://github.com/polarsys/b612"]
+]
