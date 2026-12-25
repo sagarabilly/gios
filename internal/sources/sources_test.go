@@ -494,8 +494,12 @@ func TestEverySourceStaysOnTheAllowlist(t *testing.T) {
 	for _, o := range outlets {
 		urls = append(urls, o.url)
 	}
-	for layer := range Layers {
-		u, ok := TileURL(layer, "2026-12-24", 3, 1, 2)
+	for layer, l := range Layers {
+		date := "2026-12-24"
+		if l.Step == "half" {
+			date = "20261224T0030"
+		}
+		u, ok := TileURL(layer, date, 3, 1, 2)
 		if !ok {
 			t.Errorf("no tile address for %s", layer)
 		}
@@ -514,6 +518,14 @@ func TestEverySourceStaysOnTheAllowlist(t *testing.T) {
 		if u, ok := TileURL("truecolor", bad.date, bad.z, bad.row, bad.c); ok {
 			t.Errorf("built %s from bad input", u)
 		}
+	}
+	for _, date := range []string{"2026-12-24", "20261224T0010", "20261224T00:30", "../20261224T0030"} {
+		if u, ok := TileURL("rain", date, 3, 1, 2); ok {
+			t.Errorf("built %s from %q", u, date)
+		}
+	}
+	if u, _ := TileURL("rain", "20261224T0030", 3, 1, 2); !strings.Contains(u, "/2026-12-24T00:30:00Z/") {
+		t.Errorf("half-hourly picture at %s", u)
 	}
 }
 

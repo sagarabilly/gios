@@ -120,7 +120,7 @@ func (s *Server) imagery(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(url, "png") {
 		kind = "image/png"
 	}
-	if !sources.Layers[layer].Daily {
+	if sources.Layers[layer].Step == "" {
 		date = "static"
 	}
 	s.cached(w, r, fmt.Sprintf("%s/%s/%d/%d_%d", layer, date, z, row, col), kind, life, func(context.Context) (string, error) { return url, nil })

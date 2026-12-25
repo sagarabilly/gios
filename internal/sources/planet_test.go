@@ -1,0 +1,563 @@
+package sources
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"gios/internal/egress"
+	"gios/internal/safety"
+)
+
+// These fixtures were captured on 25 December 2026 around 07:00 UTC.
+func christmas() *Env {
+	return &Env{Geo: world, Now: func() time.Time { return time.Date(2026, 12, 25, 7, 20, 0, 0, time.UTC) }}
+}
+
+// blob parses a fixture and unpacks the data set it makes.
+func blob[T any](t *testing.T, parse func([]byte, *Env) (*Result, error), file, name string) (T, *Result) {
+	t.Helper()
+	var v T
+	r, err := parse(fixture(t, file), christmas())
+	if err != nil {
+		t.Fatalf("%s: %v", file, err)
+	}
+	b, ok := r.Blobs[name]
+	if !ok || r.Count == 0 || b.At == 0 {
+		t.Fatalf("%s: no %s in %v", file, name, r)
+	}
+	if err := json.Unmarshal(b.Data, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v, r
+}
+
+func TestDataFeedsRejectGarbage(t *testing.T) {
+	for name, parse := range map[string]func([]byte, *Env) (*Result, error){
+		"metar": ParseMETAR, "stations": ParseStations, "faa": ParseFAA, "buoys": ParseBuoys, "gauges": ParseGauges, "co2": ParseCO2, "ch4": ParseCH4, "nino": ParseNino,
+		"volcanoes": ParseVolcanoes, "epic": ParseEPIC, "launches": ParseLaunches, "outlook27": ParseOutlook27, "regions": ParseRegions, "kev": ParseKEV, "wiki": ParseWikipedia, "cameras": ParseCameras,
+	} {
+		for _, bad := range []string{"", "<html><body>503 Service Unavailable</body></html>", "{}", "[]", "null", "\x1f\x8b\x00"} {
+			if r, err := parse([]byte(bad), christmas()); err == nil {
+				t.Errorf("%s accepted %.20q as %d items", name, bad, r.Count)
+			}
+		}
+	}
+}
+
+func TestAirportReports(t *testing.T) {
+	a, r := blob[Airports](t, ParseMETAR, "metar.csv", "metar")
+	n := len(a.ID)
+	if r.Count != n || n < 100 {
+		t.Fatalf("%d airports", n)
+	}
+	for _, l := range []int{len(a.Lat), len(a.Lon), len(a.At), len(a.Temp), len(a.Dew), len(a.Dir), len(a.Speed), len(a.Gust), len(a.Vis), len(a.QNH), len(a.Wx), len(a.Ceil), len(a.Cat), len(a.Raw), len(a.Elev)} {
+		if l != n {
+			t.Fatal("the columns have different lengths")
+		}
+	}
+	for i := range n {
+		if !strings.Contains(a.Raw[i], a.ID[i]) {
+			t.Errorf("row %d: %s is not in %q", i, a.ID[i], a.Raw[i])
+		}
+		if a.QNH[i] != nil && (*a.QNH[i] < 850 || *a.QNH[i] > 1090) {
+			t.Errorf("%s: pressure %v hPa", a.ID[i], *a.QNH[i])
+		}
+	}
+	if len(a.Hot) == 0 || len(a.Cold) == 0 || *a.Temp[a.Hot[0]] < 30 || *a.Temp[a.Cold[0]] > -20 {
+		t.Error("the extremes are not extreme")
+	}
+	for i := 1; i < len(a.Hot); i++ {
+		if *a.Temp[a.Hot[i]] > *a.Temp[a.Hot[i-1]] {
+			t.Error("the hottest airports are out of order")
+		}
+	}
+}
+
+// One broken thermometer must not become the hottest place on Earth.
+func TestBrokenSensorIsNotARecord(t *testing.T) {
+	head := "raw_text,station_id,observation_time,latitude,longitude,temp_c,dewpoint_c,wind_dir_degrees,wind_speed_kt,wind_gust_kt,visibility_statute_mi,altim_in_hg,sky_cover,cloud_base_ft_agl,flight_category,vert_vis_ft,elevation_m\n"
+	var b strings.Builder
+	b.WriteString("No errors\n" + head)
+	for i := range 30 {
+		temp := 20 + i%3
+		if i == 7 {
+			temp = 51
+		}
+		fmt.Fprintf(&b, "METAR AA%02d,AA%02d,2026-12-25T07:00:00Z,%.2f,%.2f,%d,10,90,5,,10+,29.92,BKN,3000,VFR,,100\n", i, i, 40+float64(i)*0.1, 10.0, temp)
+	}
+	r, err := ParseMETAR([]byte(b.String()), christmas())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a Airports
+	_ = json.Unmarshal(r.Blobs["metar"].Data, &a)
+	for _, i := range a.Hot {
+		if a.ID[i] == "AA07" {
+			t.Error("51 degrees among neighbours at 20 was believed")
+		}
+	}
+	if *a.Vis[0] != 16 || *a.QNH[0] != 1013 || *a.Ceil[0] != 3000 {
+		t.Errorf("units: %v km, %v hPa, %v ft", *a.Vis[0], *a.QNH[0], *a.Ceil[0])
+	}
+}
+
+func TestAirportNames(t *testing.T) {
+	s, _ := blob[map[string][3]string](t, ParseStations, "stations.json", "airports")
+	for id, iso := range map[string]string{"WIII": "IDN", "RJTT": "JPN", "KJFK": "USA", "SBGR": "BRA"} {
+		if s[id][2] != iso || s[id][0] == "" || s[id][1] == "" {
+			t.Errorf("%s: %v", id, s[id])
+		}
+	}
+}
+
+func TestWarningsToAircraft(t *testing.T) {
+	now := christmas().Now().Unix()
+	for file, parse := range map[string]func([]byte, int64) ([]Sigmet, error){"isigmet.json": ParseSigmets, "airsigmet.json": ParseUSSigmets} {
+		s, err := parse(fixture(t, file), now-6*3600)
+		if err != nil || len(s) == 0 {
+			t.Fatalf("%s: %d, %v", file, len(s), err)
+		}
+		ids := map[string]bool{}
+		for _, x := range s {
+			if x.ID == "" || ids[x.ID] || x.Hazard == "" || x.Region == "" || x.To < x.From || len(x.Area) == 0 || x.Raw == "" {
+				t.Errorf("%s: %+v", file, x)
+			}
+			ids[x.ID] = true
+		}
+		if late, _ := parse(fixture(t, file), now+3*86400); len(late) != 0 {
+			t.Errorf("%s: %d warnings outlived their time", file, len(late))
+		}
+	}
+}
+
+func TestUSAirportDelays(t *testing.T) {
+	r, err := ParseFAA(fixture(t, "faa.xml"), christmas())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d []Delay
+	_ = json.Unmarshal(r.Blobs["faa"].Data, &d)
+	for _, x := range d {
+		if len(x.Airport) != 3 || x.Kind == "" || x.Why == "" {
+			t.Errorf("%+v", x)
+		}
+	}
+	const busy = `<AIRPORT_STATUS_INFORMATION><Update_Time>Fri Dec 25 07:00:00 2026 GMT</Update_Time>
+<Delay_type><Name>Ground Delay Programs</Name><Ground_Delay_List><Ground_Delay><ARPT>SFO</ARPT><Reason>low ceilings</Reason><Avg>54 minutes</Avg><Max>2 hours</Max></Ground_Delay></Ground_Delay_List></Delay_type>
+<Delay_type><Name>Airport Closures</Name><Airport_Closure_List><Airport><ARPT>LAS</ARPT><Reason>!LAS 12/1 LAS AD AP CLSD TO TRANSIENT GA</Reason><Reopen>Jan 01</Reopen></Airport><Airport><ARPT>DCA</ARPT><Reason>!DCA 12/2 DCA AD AP CLSD</Reason><Reopen>Dec 26</Reopen></Airport></Airport_Closure_List></Delay_type></AIRPORT_STATUS_INFORMATION>`
+	r, err = ParseFAA([]byte(busy), christmas())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = json.Unmarshal(r.Blobs["faa"].Data, &d)
+	if len(d) != 2 || d[0].Airport != "SFO" || d[0].Why != "Low ceilings" || d[1].Airport != "DCA" {
+		t.Errorf("a ban on private flights is not a closed airport: %+v", d)
+	}
+}
+
+func TestBuoys(t *testing.T) {
+	b, _ := blob[Buoys](t, ParseBuoys, "buoys.txt", "buoys")
+	if len(b.ID) < 20 || len(b.Wave) != len(b.ID) || len(b.Pres) != len(b.ID) {
+		t.Fatalf("%d buoys", len(b.ID))
+	}
+	waves := 0
+	for i := range b.ID {
+		if b.Wave[i] != nil {
+			waves++
+		}
+	}
+	if waves == 0 {
+		t.Error("no buoy measured a wave")
+	}
+}
+
+func TestTideGauges(t *testing.T) {
+	g, _ := blob[[]Gauge](t, ParseGauges, "gauges.json", "gauges")
+	for _, x := range g {
+		if x.Code == "" || x.Name == "" || x.Last < christmas().Now().Unix()-3*86400 {
+			t.Errorf("%+v", x)
+		}
+	}
+	s, err := ParseSeaLevel(fixture(t, "sealevel.json"), "test")
+	if err != nil || len(s.Pts) < 40 || s.Sensor == "bat" {
+		t.Fatalf("%d points from %q, %v", len(s.Pts), s.Sensor, err)
+	}
+	for i, p := range s.Pts {
+		if math.Abs(p[1]) > 15 || i > 0 && p[0] <= s.Pts[i-1][0] {
+			t.Errorf("point %d: %v", i, p)
+		}
+	}
+	if _, err := FetchSeaLevel(t.Context(), christmas(), "../x", 0, 1); err == nil {
+		t.Error("a made-up gauge code was accepted")
+	}
+}
+
+func TestAirRecords(t *testing.T) {
+	type co2 struct{ Months, Days [][2]float64 }
+	c, _ := blob[co2](t, ParseCO2, "co2.csv", "co2")
+	last := c.Days[len(c.Days)-1]
+	if last[1] != 431.07 || time.Unix(int64(last[0]), 0).UTC().Format("2006-01-02") != "2026-12-23" {
+		t.Errorf("latest CO2 %v", last)
+	}
+	for i, m := range c.Months {
+		if m[1] < 400 || m[1] > 445 || i > 0 && m[0] <= c.Months[i-1][0] {
+			t.Errorf("month %v", m)
+		}
+	}
+	m, _ := blob[[][2]float64](t, ParseCH4, "ch4.csv", "ch4")
+	if v := m[len(m)-1][1]; v < 1900 || v > 2000 {
+		t.Errorf("latest methane %v", v)
+	}
+}
+
+func TestIceIsRankedAgainstTheSameDay(t *testing.T) {
+	var b bytes.Buffer
+	b.WriteString("Year, Month, Day,     Extent,    Missing, Source Data\nYYYY,    MM,  DD, 10^6 sq km, 10^6 sq km, Source data product web sites\n")
+	for y := 1980; y <= 2026; y++ {
+		for d := time.Date(y, 1, 1, 0, 0, 0, 0, time.UTC); d.Year() == y && !d.After(time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)); d = d.AddDate(0, 0, 1) {
+			if y < 1988 && d.YearDay()%2 == 0 { // the early satellites saw every other day
+				continue
+			}
+			v := 11 + 4*math.Cos(2*math.Pi*float64(d.YearDay()-70)/365) - 0.02*float64(y-1980)
+			if y == 2012 {
+				v -= 2
+			}
+			fmt.Fprintf(&b, "%d,    %02d,  %02d,     %.3f,      0.000, x\n", y, d.Month(), d.Day(), v)
+		}
+	}
+	i, err := ParseIce(b.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i.Year != 2026 || i.Of != 47 || i.Rank != 2 || time.Unix(i.T, 0).UTC().Format("01-02") != "12-23" {
+		t.Errorf("rank %d of %d in %d", i.Rank, i.Of, i.Year)
+	}
+	if len(i.Mid) != 366 || len(i.This) != 366 || i.This[365] != nil || i.This[0] == nil || i.Lo[40] >= i.Mid[40] || i.Hi[40] <= i.Mid[40] {
+		t.Error("the curves are wrong")
+	}
+	if _, err := ParseIce([]byte("nothing")); err == nil {
+		t.Error("accepted garbage")
+	}
+}
+
+func TestNinoColumnsThatRunTogether(t *testing.T) {
+	type week struct{ T, SST, A, E, W float64 }
+	n, _ := blob[[]week](t, ParseNino, "nino.txt", "nino")
+	if l := n[len(n)-1]; l.SST != 30.2 || l.A != 3.6 || l.E != 6.0 || l.W != 1.4 {
+		t.Errorf("latest week %+v", l)
+	}
+	line := " 16DEC2026     22.8-1.0     24.1-1.1     25.2-1.4     27.9-0.6\n"
+	r, err := ParseNino([]byte(strings.Repeat(line, 60)), christmas())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = json.Unmarshal(r.Blobs["nino"].Data, &n)
+	if n[0].SST != 25.2 || n[0].A != -1.4 || n[0].W != -0.6 {
+		t.Errorf("a cold week was read as %+v", n[0])
+	}
+}
+
+func TestWarming(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("Land-Ocean: Global Means\nYear,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,J-D,D-N,DJF,MAM,JJA,SON\n")
+	for y := 1880; y < 2026; y++ {
+		fmt.Fprintf(&b, "%d,.1,-.2,.3,.1,.1,.1,.1,.1,.1,.1,.1,.1,.1,.1,.1,.1,.1,.1\n", y)
+	}
+	b.WriteString("2026,1.40,1.31,1.38,1.33,1.28,1.29,1.33,1.40,1.55,1.62,1.72,***,***,***,1.4,1.3,1.3,1.6\n")
+	m, err := ParseGISTEMP([]byte(b.String()))
+	if err != nil || len(m) != 146*12+11 || m[len(m)-1][1] != 1.72 {
+		t.Fatalf("%d months, last %v, %v", len(m), m[len(m)-1], err)
+	}
+	if y := ParseHadCRUT([]byte("Year,HadCRUT5 (degC),HadCRUT5 uncertainty\n1850,-0.09,0.173\n2025,1.41,0.041\n")); len(y) != 2 || y[1].V != 1.41 {
+		t.Errorf("%v", y)
+	}
+}
+
+func TestVolcanoList(t *testing.T) {
+	type mount struct {
+		ID       int
+		Name     string
+		Lat, Lon float64
+		ISO3     string
+	}
+	v, _ := blob[[]mount](t, ParseVolcanoes, "volcanoes.json", "volcanoes")
+	placed := 0
+	for _, m := range v {
+		if m.ID < 100000 || m.Name == "" {
+			t.Errorf("%+v", m)
+		}
+		if m.ISO3 != "" {
+			placed++
+		}
+	}
+	if placed < len(v)/2 {
+		t.Errorf("only %d of %d volcanoes have a country", placed, len(v))
+	}
+}
+
+func TestEarthPictures(t *testing.T) {
+	type shot struct{ ID string }
+	s, _ := blob[[]shot](t, ParseEPIC, "epic.json", "epic")
+	u, ok := EPICURL(s[0].ID)
+	if !ok || !strings.HasSuffix(u, ".jpg") || !strings.Contains(u, "/2026/12/") {
+		t.Errorf("%s: %v", u, ok)
+	}
+	for _, bad := range []string{"", "epic_1b_../../x", "epic_1b_20261222003634/../..", s[0].ID + "x"} {
+		if u, ok := EPICURL(bad); ok {
+			t.Errorf("built %s from %q", u, bad)
+		}
+	}
+}
+
+func TestLaunches(t *testing.T) {
+	l, _ := blob[[]Launch](t, ParseLaunches, "launches.json", "launches")
+	for i, x := range l {
+		if x.Rocket == "" || x.Status == "" || x.Place == "" || !validPoint(x.Lat, x.Lon) || i > 0 && x.T < l[i-1].T {
+			t.Errorf("%+v", x)
+		}
+	}
+}
+
+func TestSunAhead(t *testing.T) {
+	type day struct{ T, Flux, A, Kp float64 }
+	d, _ := blob[[]day](t, ParseOutlook27, "outlook27.txt", "outlook27")
+	if len(d) != 27 || d[0].Kp != 5 || d[0].Flux != 80 {
+		t.Errorf("%d days, first %+v", len(d), d[0])
+	}
+	type group struct {
+		ID   int
+		Area float64
+	}
+	g, _ := blob[[]group](t, ParseRegions, "regions.json", "regions")
+	for _, x := range g {
+		if x.ID < 4000 {
+			t.Errorf("%+v", x)
+		}
+	}
+}
+
+func TestExploitedHoles(t *testing.T) {
+	type kev struct {
+		Total  int
+		Latest []struct {
+			CVE, What string
+			T         int64
+		}
+		Months []struct {
+			T int64
+			N int
+		}
+	}
+	k, _ := blob[kev](t, ParseKEV, "kev.json", "kev")
+	if len(k.Latest) != 60 || k.Total != 70 || len(k.Months) != 24 || k.Latest[0].T < k.Latest[1].T {
+		t.Errorf("%d of %d, %d months", len(k.Latest), k.Total, len(k.Months))
+	}
+}
+
+func TestWikipediaIsCleaned(t *testing.T) {
+	type wiki struct {
+		News []struct{ Text, URL string }
+		Read []struct {
+			Title string
+			Views int
+			Hist  []int
+		}
+		Past []struct {
+			Year int
+			Text string
+		}
+		Day int64
+	}
+	w, _ := blob[wiki](t, ParseWikipedia, "wiki.json", "wiki")
+	if len(w.News) < 3 || len(w.Read) < 10 || len(w.Past) < 3 || w.Day == 0 {
+		t.Fatalf("%d stories, %d articles, %d anniversaries", len(w.News), len(w.Read), len(w.Past))
+	}
+	for _, n := range w.News {
+		if strings.ContainsAny(n.Text, "<>") || !strings.HasPrefix(n.URL, "https://en.wikipedia.org/") {
+			t.Errorf("%+v", n)
+		}
+	}
+	for s, bad := range map[string]bool{"Pornhub": true, "XXX (film)": true, "Sussex": false, "Essex County": false, "Sexual reproduction": true, "Nudibranch": false} {
+		if adult.MatchString(s) != bad {
+			t.Errorf("%q: %v", s, !bad)
+		}
+	}
+}
+
+func TestTravelAdvice(t *testing.T) {
+	env := christmas()
+	a, err := ParseUSAdvice(fixture(t, "advice-us.json"), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x := a["ARE"]; x == nil || x.Level != 3 || x.Name != "Reconsider Travel" || x.T == 0 || strings.Contains(x.Why, "<") {
+		t.Errorf("United Arab Emirates: %+v", x)
+	}
+	if err := ParseUKIndex(fixture(t, "advice-uk.json"), a); err != nil {
+		t.Fatal(err)
+	}
+	if x := a["KEN"]; x == nil || x.UKSlug != "kenya" || x.UKT == 0 || x.UKWhat == "" {
+		t.Errorf("Kenya: %+v", x)
+	}
+	p, err := ParseUKPage(fixture(t, "uk-page.json"), "thailand")
+	if err != nil || len(p.Lines) < 4 || p.T == 0 {
+		t.Fatalf("%+v, %v", p, err)
+	}
+	if s := strings.Join(p.Lines, "\n"); !strings.Contains(s, "Tourist police: 1155") || strings.ContainsAny(s, "<>") {
+		t.Errorf("emergency lines: %q", s)
+	}
+}
+
+func TestDisplacedPeople(t *testing.T) {
+	rows, err := ParseUNHCR(fixture(t, "unhcr.json"))
+	if err != nil || len(rows) != 6 || rows[0].COA != "USA" || rows[0].Refugees != 457647 || rows[0].IDPs != 0 {
+		t.Errorf("%v, %v", rows, err)
+	}
+	if _, err := ParseUNHCR([]byte(`{"maxPages":3,"items":[]}`)); err == nil {
+		t.Error("half a table was accepted")
+	}
+}
+
+func TestHolidays(t *testing.T) {
+	h, err := ParseHolidays(fixture(t, "holidays.json"))
+	if err != nil || len(h) < 8 || h[0].Date != "2026-01-01" || h[0].Local != "Tahun Baru Masehi" || h[0].Parts {
+		t.Errorf("%v, %v", h, err)
+	}
+}
+
+func TestVolcanoCameras(t *testing.T) {
+	c, _ := blob[[]Camera](t, ParseCameras, "cameras.json", "cameras")
+	for _, x := range c {
+		if x.T < christmas().Now().Unix()-3*3600 || x.Volcano == "" || x.Number == 0 {
+			t.Errorf("%+v", x)
+		}
+	}
+	if _, ok := CameraURL("../../etc/passwd"); ok {
+		t.Error("a made-up camera was accepted")
+	}
+}
+
+func TestEmergencyNumbers(t *testing.T) {
+	l := safety.All()
+	if len(l.Countries) < 225 || l.Checked == "" {
+		t.Fatalf("%d countries, checked %q", len(l.Countries), l.Checked)
+	}
+	for iso, e := range l.Countries {
+		if world.ByISO3(iso) == nil {
+			t.Errorf("%s is not a country GIOS knows", iso)
+		}
+		for service, list := range e.Core {
+			if service != "any" && service != "police" && service != "ambulance" && service != "fire" {
+				t.Errorf("%s: unknown service %q", iso, service)
+			}
+			for _, n := range list {
+				if len(n.By) == 0 {
+					t.Errorf("%s: %s has no source", iso, n.N)
+				}
+				for _, s := range n.By {
+					if l.Sources[s].URL == "" {
+						t.Errorf("%s: unknown source %q", iso, s)
+					}
+				}
+			}
+		}
+		for _, m := range append(append([]safety.Line{}, e.More...), e.Differ...) {
+			if m.N == "" || m.For == "" || l.Sources[m.Src].URL == "" {
+				t.Errorf("%s: %+v", iso, m)
+			}
+		}
+	}
+	for iso, want := range map[string]string{"USA": "911", "GBR": "999", "JPN": "110", "IDN": "110", "IND": "112", "FRA": "112", "AUS": "000", "CHN": "110"} {
+		e, found := l.Countries[iso], false
+		for _, k := range []string{"any", "police"} {
+			for _, n := range e.Core[k] {
+				found = found || n.N == want
+			}
+		}
+		if !found {
+			t.Errorf("%s does not list %s", iso, want)
+		}
+	}
+	for _, s := range l.Sources {
+		if u, err := url.Parse(s.URL); err != nil || u.Scheme != "https" {
+			t.Errorf("%s: %s", s.Name, s.URL)
+		}
+	}
+}
+
+func TestNewAddressesAreAllowed(t *testing.T) {
+	cam, _ := CameraURL("akunIsland-N")
+	epic, _ := EPICURL("epic_1b_20261222003634")
+	for _, s := range []string{awc + "/api/data/isigmet", cam, epic, "https://date.nager.at/api/v3/PublicHolidays/2026/ID", "https://nagerholidays.com/api/v3/PublicHolidays/2026/ID", "https://www.gov.uk/api/content/foreign-travel-advice/kenya", "https://cadataapi.state.gov/api/TravelAdvisories",
+		"https://api.unhcr.org/population/v1/population/", "https://noaadata.apps.nsidc.org/NOAA/G02135/north/daily/data/N_seaice_extent_daily_v4.0.csv", "https://data.giss.nasa.gov/gistemp/tabledata_v4/GLB.Ts+dSST.csv", "https://climate.metoffice.cloud/formatted_data/gmt_HadCRUT5.csv",
+		"https://www.ioc-sealevelmonitoring.org/service.php?query=data", "https://en.wikipedia.org/api/rest_v1/feed/featured/2026/12/25"} {
+		if u, err := url.Parse(s); err != nil || egress.Check(u) != nil {
+			t.Errorf("%s would be blocked", s)
+		}
+	}
+}
+
+func TestQuakeAssessment(t *testing.T) {
+	q, files, err := ParseQuake(fixture(t, "quake.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.Felt != 44 || q.Sta != 132 || *q.MMI < 6 || q.Status != "reviewed" || q.Slides != "green" || q.Liquefy != "yellow" || !q.Map || *q.MagErr != 0.047 {
+		t.Errorf("%+v", q)
+	}
+	if q.Fault == nil || q.Fault.Kind != "normal" {
+		t.Errorf("fault %+v", q.Fault)
+	}
+	if len(files) != 4 {
+		t.Errorf("files %v", files)
+	}
+	for name, u := range files {
+		if x, err := url.Parse(u); err != nil || egress.Check(x) != nil {
+			t.Errorf("%s: %s", name, u)
+		}
+		q.Pager.Impacted(name, fixture(t, "pager-"+name+".json"))
+	}
+	p := q.Pager
+	if p.Alert != "yellow" || p.Exposed[4] != 75887 || len(p.Cities) != 6 || p.Cities[0].Name != "Nemuro" || len(p.Impact) != 2 || len(p.Deaths) != 7 || p.Deaths[0].P < 0.9 {
+		t.Errorf("%+v", p)
+	}
+	p.Impacted("alerts", []byte("<html>"))
+	if _, _, err := ParseQuake([]byte("{}")); err == nil {
+		t.Error("accepted an empty page")
+	}
+	for rake, want := range map[float64]string{90: "thrust", -90: "normal", 0: "strike-slip", 180: "strike-slip", 35: "oblique"} {
+		if faulting(rake) != want {
+			t.Errorf("rake %v: %s", rake, faulting(rake))
+		}
+	}
+	for _, bad := range []string{"", "us7000&x=1", "../x", "US7000U727"} {
+		if _, err := FetchQuake(t.Context(), christmas(), bad); err == nil {
+			t.Errorf("asked about %q", bad)
+		}
+	}
+}
+
+func TestRadar(t *testing.T) {
+	r, err := ParseRadar(fixture(t, "radar.json"))
+	if err != nil || len(r.Frames) < 10 {
+		t.Fatalf("%+v, %v", r, err)
+	}
+	s, ok := RadarURL(r.Frames[0].Path, 6, 50, 33)
+	if u, err := url.Parse(s); !ok || err != nil || egress.Check(u) != nil {
+		t.Errorf("%s would be blocked", s)
+	}
+	for _, bad := range []struct {
+		f       string
+		z, x, y int
+	}{{"../../x", 1, 0, 0}, {r.Frames[0].Path, 8, 0, 0}, {r.Frames[0].Path, 3, 8, 0}} {
+		if s, ok := RadarURL(bad.f, bad.z, bad.x, bad.y); ok {
+			t.Errorf("built %s", s)
+		}
+	}
+}

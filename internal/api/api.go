@@ -125,9 +125,9 @@ func (s *Server) boot(w http.ResponseWriter, _ *http.Request) {
 			names[c.ISO3] = c.Name
 		}
 	}
-	layers := map[string]int{}
+	layers := map[string]any{}
 	for k, l := range sources.Layers {
-		layers[k] = l.Max
+		layers[k] = map[string]any{"max": l.Max, "step": l.Step, "lag": l.Lag}
 	}
 	s.json(w, map[string]any{"app": "gios", "now": s.Env.Now().Unix(), "theatres": ts, "countries": names, "ids": ids, "kinds": model.Kinds, "outlets": sources.Outlets(), "layers": layers})
 }

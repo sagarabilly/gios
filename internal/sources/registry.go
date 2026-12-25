@@ -52,6 +52,33 @@ func All() []Source {
 		{ID: "gfs", Name: "Global weather model", Org: "NOAA GFS via University of Hawaii", Class: "official", Home: "https://www.pacioos.hawaii.edu/", Terms: "Free to use", Every: 3 * time.Hour, Fetch: fetchGFS},
 		{ID: "clouds", Name: "Global cloud mosaic", Org: "NOAA nowCOAST", Class: "official", Home: "https://nowcoast.noaa.gov/", Terms: "Public domain", Every: 60 * minute, Fetch: fetchClouds},
 
+		// Flying and the sea
+		{ID: "metar", Name: "Airport weather reports", Org: "NOAA Aviation Weather Center", Class: "official", Home: "https://aviationweather.gov/", Terms: "Public domain", Every: 15 * minute, Demand: true,
+			Fetch: simple(awc+"/data/cache/metars.cache.csv.gz", ParseMETAR)},
+		{ID: "stations", Name: "Airport names", Org: "NOAA Aviation Weather Center", Class: "official", Home: "https://aviationweather.gov/", Terms: "Public domain", Every: 14 * days,
+			Fetch: simple(awc+"/data/cache/stations.cache.json.gz", ParseStations)},
+		{ID: "sigmet", Name: "Warnings to aircraft", Org: "NOAA Aviation Weather Center, for every state", Class: "official", Home: "https://aviationweather.gov/gfa/#sigmet", Terms: "Public domain", Every: 10 * minute, Demand: true, Fetch: fetchSigmets},
+		{ID: "faa", Name: "US airport delays", Org: "US Federal Aviation Administration", Class: "official", Home: "https://nasstatus.faa.gov/", Terms: "Public domain", Every: 10 * minute, Demand: true,
+			Fetch: simple("https://nasstatus.faa.gov/api/airport-status-information", ParseFAA)},
+		{ID: "buoys", Name: "Ocean buoys", Org: "NOAA National Data Buoy Center", Class: "official", Home: "https://www.ndbc.noaa.gov/", Terms: "Public domain", Every: 30 * minute, Demand: true,
+			Fetch: simple("https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt", ParseBuoys)},
+		{ID: "gauges", Name: "Tide gauges", Org: "IOC of UNESCO / Flanders Marine Institute", Class: "academic", Home: "https://www.ioc-sealevelmonitoring.org/", Terms: "Credit VLIZ and IOC; not quality checked", Every: 7 * days,
+			Fetch: simple("https://www.ioc-sealevelmonitoring.org/service.php?query=stationlist&showall=a&output=general", ParseGauges)},
+
+		// The planet's slow numbers
+		{ID: "co2", Name: "Carbon dioxide at Mauna Loa", Org: "NOAA Global Monitoring Laboratory", Class: "official", Home: "https://gml.noaa.gov/ccgg/trends/", Terms: "Public domain", Every: 24 * time.Hour,
+			Fetch: simple("https://gml.noaa.gov/webdata/ccgg/trends/co2/co2_daily_mlo.csv", ParseCO2)},
+		{ID: "ch4", Name: "Methane, world average", Org: "NOAA Global Monitoring Laboratory", Class: "official", Home: "https://gml.noaa.gov/ccgg/trends_ch4/", Terms: "Public domain", Every: 7 * days,
+			Fetch: simple("https://gml.noaa.gov/webdata/ccgg/trends/ch4/ch4_mm_gl.csv", ParseCH4)},
+		{ID: "ice", Name: "Sea ice, both poles", Org: "NOAA / National Snow and Ice Data Center", Class: "official", Home: "https://nsidc.org/sea-ice-today", Terms: "Free to use, credit NSIDC", Every: 24 * time.Hour, Fetch: fetchIce},
+		{ID: "nino", Name: "El Niño watch", Org: "NOAA Climate Prediction Center", Class: "official", Home: "https://www.cpc.ncep.noaa.gov/", Terms: "Public domain", Every: 24 * time.Hour,
+			Fetch: simple("https://www.cpc.ncep.noaa.gov/data/indices/wksst9120.for", ParseNino)},
+		{ID: "warming", Name: "Global temperature", Org: "NASA GISS and UK Met Office", Class: "official", Home: "https://data.giss.nasa.gov/gistemp/", Terms: "Public domain; Open Government Licence", Every: 3 * days, Fetch: fetchWarming},
+		{ID: "volcanoes", Name: "Every volcano of the last 12,000 years", Org: "Smithsonian Global Volcanism Program", Class: "academic", Home: "https://volcano.si.edu/", Terms: "Credit Global Volcanism Program", Every: 30 * days,
+			Fetch: simple("https://webservices.volcano.si.edu/geoserver/GVP-VOTW/ows?service=WFS&version=2.0.0&request=GetFeature&typeName=GVP-VOTW:Smithsonian_VOTW_Holocene_Volcanoes&outputFormat=application%2Fjson", ParseVolcanoes)},
+		{ID: "cameras", Name: "Volcano cameras", Org: "US Geological Survey", Class: "official", Home: "https://volcview.wr.usgs.gov/", Terms: "Public domain", Every: 60 * minute, Demand: true,
+			Fetch: simple("https://volcview.wr.usgs.gov/ashcam-api/webcamApi/webcams", ParseCameras)},
+
 		// Space
 		{ID: "swpc-kp", Feeds: []string{"kp"}, Look: 6 * days, Name: "Geomagnetic index", Org: "NOAA Space Weather Prediction Center", Class: "official", Home: "https://www.swpc.noaa.gov/", Terms: "Public domain", Every: 15 * minute, Fetch: fetchKp},
 		{ID: "swpc-wind", Name: "Solar wind at L1", Org: "NOAA Space Weather Prediction Center", Class: "official", Home: "https://www.swpc.noaa.gov/", Terms: "Public domain", Every: 5 * minute, Fetch: newSolarWind()},
@@ -63,6 +90,14 @@ func All() []Source {
 			Fetch: simple("https://ssd-api.jpl.nasa.gov/cad.api?dist-max=0.05&date-min=-7&date-max=%2B30&sort=date", ParseCAD)},
 		{ID: "fireball", Feeds: []string{"bolide"}, Look: 300 * days, Name: "Fireballs", Org: "NASA Jet Propulsion Laboratory", Class: "official", Home: "https://cneos.jpl.nasa.gov/fireballs/", Terms: "Public domain", Every: 12 * time.Hour,
 			Fetch: simple("https://ssd-api.jpl.nasa.gov/fireball.api?req-loc=true&limit=60", ParseFireballs)},
+		{ID: "outlook27", Name: "27-day space weather outlook", Org: "NOAA Space Weather Prediction Center", Class: "official", Home: "https://www.swpc.noaa.gov/", Terms: "Public domain", Every: 12 * time.Hour,
+			Fetch: simple("https://services.swpc.noaa.gov/text/27-day-outlook.txt", ParseOutlook27)},
+		{ID: "regions", Name: "Sunspot groups", Org: "NOAA Space Weather Prediction Center", Class: "official", Home: "https://www.swpc.noaa.gov/", Terms: "Public domain", Every: 6 * time.Hour,
+			Fetch: simple("https://services.swpc.noaa.gov/json/solar_regions.json", ParseRegions)},
+		{ID: "launches", Name: "Rocket launches", Org: "The Space Devs", Class: "open", Home: "https://thespacedevs.com/", Terms: "Free to use, credit The Space Devs", Every: 60 * minute, Demand: true,
+			Fetch: simple("https://ll.thespacedevs.com/2.3.0/launches/upcoming/?limit=14&mode=normal", ParseLaunches)},
+		{ID: "epic", Name: "The whole Earth from 1.5 million km", Org: "NASA EPIC on NOAA's DSCOVR", Class: "official", Home: "https://epic.gsfc.nasa.gov/", Terms: "Public domain", Every: 6 * time.Hour, Demand: true,
+			Fetch: simple("https://epic.gsfc.nasa.gov/api/natural", ParseEPIC)},
 		{ID: "celestrak", Name: "Satellite orbits", Org: "CelesTrak", Class: "open", Home: "https://celestrak.org/", Terms: "Free to use", Every: 8 * time.Hour, Fetch: fetchSatellites},
 
 		// Society
@@ -72,6 +107,11 @@ func All() []Source {
 		{ID: "ioda", Feeds: []string{"ioda"}, Look: 3 * days, Name: "Internet outages", Org: "IODA, Georgia Tech", Class: "academic", Home: "https://ioda.inetintel.cc.gatech.edu/", Terms: "Research and personal use", Every: 15 * minute, Fetch: fetchIODA(3)},
 		{ID: "who", Feeds: []string{"who"}, Look: 600 * days, Name: "Disease Outbreak News", Org: "World Health Organization", Class: "official", Home: "https://www.who.int/", Terms: "CC BY-NC-SA 3.0 IGO", Every: 6 * time.Hour,
 			Fetch: simple("https://www.who.int/api/news/diseaseoutbreaknews?$orderby=PublicationDateAndTime%20desc&$top=100&$select=Title,PublicationDateAndTime,ItemDefaultUrl,DonId", ParseWHO)},
+		{ID: "advice", Name: "Travel advice", Org: "US Department of State and UK Foreign Office", Class: "official", Home: "https://www.gov.uk/foreign-travel-advice", Terms: "Public domain; Open Government Licence v3.0", Every: 6 * time.Hour, Fetch: fetchAdvice},
+		{ID: "displaced", Name: "Refugees and displaced people", Org: "UN Refugee Agency (UNHCR)", Class: "official", Home: "https://www.unhcr.org/refugee-statistics/", Terms: "CC BY 4.0", Every: 30 * days, Fetch: fetchDisplaced},
+		{ID: "kev", Name: "Software holes in active use", Org: "US Cybersecurity and Infrastructure Security Agency", Class: "official", Home: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog", Terms: "CC0", Every: 6 * time.Hour,
+			Fetch: simple("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", ParseKEV)},
+		{ID: "wiki", Name: "What the world is reading", Org: "Wikipedia (English)", Class: "open", Home: "https://en.wikipedia.org/", Terms: "CC BY-SA 4.0", Every: 3 * time.Hour, Demand: true, Fetch: fetchWikipedia},
 		{ID: "worldbank", Name: "Population and economy", Org: "World Bank", Class: "official", Home: "https://data.worldbank.org/", Terms: "CC BY 4.0", Every: 7 * 24 * time.Hour, Fetch: fetchWorldBank},
 		{ID: "fx", Name: "Exchange rates", Org: "Frankfurter, central bank rates", Class: "open", Home: "https://frankfurter.dev/", Terms: "Free to use", Every: 12 * time.Hour, Fetch: fetchFX},
 

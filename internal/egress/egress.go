@@ -73,6 +73,30 @@ var Allow = map[string]Rule{
 	"nowcoast.noaa.gov":                {2 * time.Second, 0, 16, "NOAA nowCOAST", "global cloud mosaic"},
 	"sdo.gsfc.nasa.gov":                {2 * time.Second, 0, 4, "NASA Solar Dynamics Observatory", "solar imagery"},
 	"tiles.openfreemap.org":            {0, 0, 8, "OpenFreeMap / OpenStreetMap", "city street maps"},
+	"aviationweather.gov":              {time.Second, 0, 24, "NOAA Aviation Weather Center", "airport reports and warnings to aircraft"},
+	"nasstatus.faa.gov":                {time.Second, 0, 2, "US Federal Aviation Administration", "airport delays"},
+	"www.ndbc.noaa.gov":                {time.Second, 0, 4, "NOAA National Data Buoy Center", "ocean buoys"},
+	"www.ioc-sealevelmonitoring.org":   {time.Second, 0, 16, "IOC of UNESCO / VLIZ", "tide gauges"},
+	"gml.noaa.gov":                     {time.Second, 0, 4, "NOAA Global Monitoring Laboratory", "carbon dioxide and methane"},
+	"noaadata.apps.nsidc.org":          {time.Second, 0, 8, "NOAA / National Snow and Ice Data Center", "sea ice"},
+	"www.cpc.ncep.noaa.gov":            {time.Second, 0, 2, "NOAA Climate Prediction Center", "El Niño index"},
+	"data.giss.nasa.gov":               {time.Second, 0, 2, "NASA Goddard Institute for Space Studies", "global temperature"},
+	"climate.metoffice.cloud":          {time.Second, 0, 2, "UK Met Office", "global temperature"},
+	"webservices.volcano.si.edu":       {2 * time.Second, 0, 8, "Smithsonian Institution", "list of volcanoes"},
+	"volcview.wr.usgs.gov":             {time.Second, 0, 8, "US Geological Survey", "volcano cameras"},
+	"epic.gsfc.nasa.gov":               {time.Second, 0, 4, "NASA EPIC on DSCOVR", "pictures of the whole Earth"},
+	"ll.thespacedevs.com":              {5 * time.Second, 60, 4, "The Space Devs", "rocket launches"},
+	"www.cisa.gov":                     {time.Second, 0, 8, "US Cybersecurity and Infrastructure Security Agency", "software holes in active use"},
+	"en.wikipedia.org":                 {time.Second, 0, 4, "Wikipedia", "news box and most read articles"},
+	"cadataapi.state.gov":              {time.Second, 0, 4, "US Department of State", "travel advice"},
+	"www.gov.uk":                       {500 * time.Millisecond, 0, 4, "UK Foreign Office, GOV.UK", "travel advice and emergency numbers"},
+	"api.unhcr.org":                    {time.Second, 0, 4, "UN Refugee Agency", "displaced people"},
+	"de1.api.radio-browser.info":       {time.Second, 0, 8, "Radio Browser (open community directory)", "list of radio stations"},
+	"fi1.api.radio-browser.info":       {time.Second, 0, 8, "Radio Browser (open community directory)", "list of radio stations"},
+	"date.nager.at":                    {500 * time.Millisecond, 0, 2, "Nager.Date (open source)", "public holidays"},
+	"nagerholidays.com":                {500 * time.Millisecond, 0, 2, "Nager.Date (open source)", "public holidays"},
+	"api.rainviewer.com":               {time.Second, 0, 2, "RainViewer", "rain radar"},
+	"tilecache.rainviewer.com":         {50 * time.Millisecond, 0, 4, "RainViewer", "rain radar"},
 	"feeds.bbci.co.uk":                 {time.Second, 0, 4, "BBC", "headlines"},
 	"www.aljazeera.com":                {time.Second, 0, 4, "Al Jazeera", "headlines"},
 	"www.theguardian.com":              {time.Second, 0, 4, "The Guardian", "headlines"},
@@ -176,6 +200,7 @@ type hostState struct {
 // Client performs allowlisted requests.
 type Client struct {
 	HTTP  *http.Client
+	radio *http.Client
 	mu    sync.Mutex
 	hosts map[string]*hostState
 	tags  map[string]string // URL -> ETag or Last-Modified
@@ -192,6 +217,18 @@ func New() *Client {
 		dialer.Control = publicOnly
 	}
 	return &Client{
+		radio: &http.Client{
+			Transport: &http.Transport{
+				Proxy: http.ProxyFromEnvironment, DialContext: dialer.DialContext, ForceAttemptHTTP2: true, MaxIdleConnsPerHost: 4,
+				IdleConnTimeout: 30 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 15 * time.Second,
+			},
+			CheckRedirect: func(r *http.Request, via []*http.Request) error {
+				if len(via) > 5 {
+					return errors.New("too many redirects")
+				}
+				return CheckStream(r.URL)
+			},
+		},
 		HTTP: &http.Client{
 			Transport: &http.Transport{
 				Proxy: http.ProxyFromEnvironment, DialContext: dialer.DialContext, ForceAttemptHTTP2: true,
@@ -362,6 +399,66 @@ func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
 	return &Resp{Status: res.StatusCode, Body: body, Type: res.Header.Get("Content-Type")}, nil
 }
 
+// Radio is the name under which listening is counted.
+const Radio = "radio stations"
+
+// CheckStream holds a radio address to the rules for radio: encrypted, no
+// credentials in it. The dialer refuses private addresses. Stations live on
+// hosts of their own, so the allowlist cannot name them; they are contacted
+// only when someone presses play, and only from GIOS's own station list.
+func CheckStream(u *url.URL) error {
+	if u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+		return fmt.Errorf("%w: radio needs an https address", ErrBlocked)
+	}
+	return nil
+}
+
+// Stream opens a radio stream, or a piece of one. The caller must close it.
+func (c *Client) Stream(ctx context.Context, address string, header map[string]string) (*http.Response, error) {
+	u, err := url.Parse(address)
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckStream(u); err != nil {
+		return nil, err
+	}
+	h := c.host(Radio)
+	c.mu.Lock()
+	h.usage.Org, h.usage.For = "The station being played", "radio, only while it plays"
+	h.usage.Requests++
+	c.mu.Unlock()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", Agent)
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	res, err := c.radio.Do(req)
+	if err != nil {
+		c.note(h, 0, 0, true)
+		return nil, err
+	}
+	c.note(h, res.StatusCode, 0, res.StatusCode >= 400)
+	res.Body = &metered{res.Body, func(n int64) { c.note(h, res.StatusCode, n, false) }}
+	return res, nil
+}
+
+// metered books traffic while it flows, since a stream may never end.
+type metered struct {
+	io.ReadCloser
+	book func(int64)
+}
+
+func (m *metered) Read(b []byte) (int, error) {
+	n, err := m.ReadCloser.Read(b)
+	if n > 0 {
+		m.book(int64(n))
+	}
+	return n, err
+}
+
 // counter counts the bytes that came over the network.
 type counter struct {
 	r io.Reader
@@ -427,7 +524,7 @@ func (c *Client) Usage() []Usage {
 func (c *Client) Restore(day string, spent map[string]Usage) {
 	today := day == c.now().UTC().Format(time.DateOnly)
 	for name, u := range spent {
-		if _, ok := Allow[name]; !ok {
+		if _, ok := Allow[name]; !ok && name != Radio {
 			continue
 		}
 		h := c.host(name)

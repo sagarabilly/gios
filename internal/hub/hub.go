@@ -111,7 +111,8 @@ func (h *Hub) Load(ctx context.Context) error {
 	return nil
 }
 
-var blobNames = []string{"fires", "gfs", "aurora", "cities", "kp-forecast", "solar", "cme", "neo", "satellites", "stats", "fx", "flights", "clouds", "sun"}
+var blobNames = []string{"fires", "gfs", "aurora", "cities", "kp-forecast", "solar", "cme", "neo", "satellites", "stats", "fx", "flights", "clouds", "sun",
+	"metar", "airports", "sigmet", "faa", "buoys", "gauges", "co2", "ch4", "ice", "nino", "warming", "volcanoes", "cameras", "epic", "launches", "outlook27", "regions", "kev", "wiki", "advice", "displaced"}
 
 // Expected reports whether a shared data set exists, even if it has not
 // arrived yet.

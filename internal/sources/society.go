@@ -822,6 +822,8 @@ var indicators = []struct{ code, key string }{
 	{"SM.POP.NETM", "migration"}, {"SP.DYN.TFRT.IN", "fertility"}, {"SP.DYN.LE00.IN", "life"}, {"SP.DYN.IMRT.IN", "infantMortality"}, {"SP.POP.0014.TO.ZS", "age0"}, {"SP.POP.1564.TO.ZS", "age15"},
 	{"SP.POP.65UP.TO.ZS", "age65"}, {"NY.GDP.MKTP.CD", "gdp"}, {"NY.GDP.PCAP.CD", "gdpPerCapita"}, {"NY.GDP.MKTP.KD.ZG", "gdpGrowth"}, {"FP.CPI.TOTL.ZG", "inflation"}, {"SL.UEM.TOTL.ZS", "unemployment"},
 	{"EG.ELC.ACCS.ZS", "electricity"}, {"IT.NET.USER.ZS", "internet"}, {"SH.MED.BEDS.ZS", "beds"}, {"AG.LND.TOTL.K2", "area"}, {"AG.LND.FRST.ZS", "forest"}, {"EN.ATM.PM25.MC.M3", "pm25"},
+	{"SH.H2O.BASW.ZS", "water"}, {"SH.STA.BASS.ZS", "sanitation"}, {"SE.ADT.LITR.ZS", "literacy"}, {"EN.GHG.CO2.PC.CE.AR5", "co2"}, {"SH.MED.PHYS.ZS", "doctors"}, {"VC.IHR.PSRC.P5", "homicide"},
+	{"EG.FEC.RNEW.ZS", "renewable"}, {"SI.POV.DDAY", "poverty"}, {"SI.POV.GINI", "gini"}, {"SH.XPD.CHEX.GD.ZS", "health"}, {"MS.MIL.XPND.GD.ZS", "military"}, {"IT.CEL.SETS.P2", "mobiles"},
 }
 
 // Fact is one country statistic with the year it describes.

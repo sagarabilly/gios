@@ -203,15 +203,37 @@ func fetchSun(ctx context.Context, env *Env) (*Result, error) {
 
 // Layers are the NASA GIBS products the globe may request, with the deepest
 // zoom each one offers.
-var Layers = map[string]struct {
-	ID, Matrix, Ext string
-	Max             int
-	Daily           bool
-}{
-	"truecolor": {"VIIRS_NOAA20_CorrectedReflectance_TrueColor", "250m", "jpg", 8, true},
-	"relief":    {"BlueMarble_ShadedRelief_Bathymetry", "500m", "jpeg", 7, false},
-	"night":     {"VIIRS_Black_Marble", "500m", "png", 7, false},
+var Layers = map[string]Layer{
+	"truecolor": {"VIIRS_NOAA20_CorrectedReflectance_TrueColor", "250m", "jpg", 8, "day", 0},
+	"relief":    {"BlueMarble_ShadedRelief_Bathymetry", "500m", "jpeg", 7, "", 0},
+	"night":     {"VIIRS_Black_Marble", "500m", "png", 7, "", 0},
+
+	// Overlays: measurements in colour, clear where there is nothing.
+	"sst":    {"GHRSST_L4_MUR_Sea_Surface_Temperature_Anomalies", "1km", "png", 6, "day", 60},
+	"seaice": {"GHRSST_L4_MUR_Sea_Ice_Concentration", "1km", "png", 6, "day", 60},
+	"rain":   {"IMERG_Precipitation_Rate_30min", "2km", "png", 5, "half", 8},
+	"haze":   {"MODIS_Combined_Value_Added_AOD", "2km", "png", 5, "day", 36},
+	"smoke":  {"OMPS_NOAA20_NadirMapper_AerosolIndex_380", "2km", "png", 5, "day", 30},
+	"so2":    {"OMPS_NOAA20_SO2_Middle_Troposphere", "2km", "png", 5, "day", 30},
+	"snow":   {"VIIRS_NOAA20_NDSI_Snow_Cover", "500m", "png", 7, "day", 30},
+	"green":  {"VIIRS_NOAA20_NDVI_8Day", "500m", "png", 7, "day", 48},
+	"soil":   {"SMAP_L4_Analyzed_Surface_Soil_Moisture", "2km", "png", 5, "day", 96},
+	"land":   {"VIIRS_NOAA20_L3_Land_Surface_Temp_Daily_Day", "1km", "png", 6, "day", 72},
+	"flood":  {"VIIRS_Combined_Flood_3-Day", "250m", "png", 8, "day", 30},
+	"lights": {"VIIRS_NOAA20_DayNightBand", "1km", "png", 6, "day", 30},
+	"people": {"GPW_Population_Density_2020", "1km", "png", 6, "", 0},
 }
+
+// Layer is one set of NASA map tiles.
+type Layer struct {
+	ID, Matrix, Ext string
+	Max             int    // deepest zoom level
+	Step            string // "" never changes, "day", or "half" an hour
+	Lag             int    // hours until a new picture is complete
+}
+
+// HalfHour is how half-hourly pictures are named in addresses and files.
+const HalfHour = "20060102T1504"
 
 // TileURL builds a GIBS tile address from validated parts.
 func TileURL(layer, date string, z, row, col int) (string, bool) {
@@ -227,11 +249,18 @@ func TileURL(layer, date string, z, row, col int) (string, bool) {
 	if layer == "night" {
 		when = "2016-01-01"
 	}
-	if l.Daily {
+	switch l.Step {
+	case "day":
 		if _, err := time.Parse(time.DateOnly, date); err != nil {
 			return "", false
 		}
 		when = date
+	case "half": // 20261225T0030, since a file name cannot hold a colon
+		t, err := time.Parse(HalfHour, date)
+		if err != nil || t.Minute()%30 != 0 {
+			return "", false
+		}
+		when = t.Format("2006-01-02T15:04:05Z")
 	}
 	return fmt.Sprintf("https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/%s/default/%s/%s/%d/%d/%d.%s", l.ID, when, l.Matrix, z, row, col, l.Ext), true
 }

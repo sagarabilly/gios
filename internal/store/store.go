@@ -42,7 +42,71 @@ CREATE TABLE IF NOT EXISTS reports (
 	day  TEXT PRIMARY KEY,
 	at   INTEGER NOT NULL,
 	body TEXT NOT NULL
-) WITHOUT ROWID;`
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS log (
+	id   INTEGER PRIMARY KEY,
+	t    INTEGER NOT NULL,
+	lv   INTEGER NOT NULL,
+	cat  TEXT NOT NULL,
+	src  TEXT NOT NULL,
+	text TEXT NOT NULL,
+	ref  TEXT NOT NULL
+);`
+
+// Line is one entry of the logbook.
+type Line struct {
+	ID    int64  `json:"id"`
+	T     int64  `json:"t"` // unix milliseconds
+	Level int    `json:"lv"`
+	Cat   string `json:"cat"`
+	Src   string `json:"src,omitempty"`
+	Text  string `json:"text"`
+	Ref   string `json:"ref,omitempty"`
+}
+
+// PutLines files entries of the logbook.
+func (s *Store) PutLines(l []Line) error {
+	if len(l) == 0 {
+		return nil
+	}
+	return s.tx(func(tx *sql.Tx) error {
+		st, err := tx.Prepare(`INSERT OR REPLACE INTO log(id,t,lv,cat,src,text,ref) VALUES(?,?,?,?,?,?,?)`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		for _, x := range l {
+			if _, err := st.Exec(x.ID, x.T, x.Level, x.Cat, x.Src, x.Text, x.Ref); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Lines returns the last n entries, oldest first.
+func (s *Store) Lines(n int) ([]Line, error) {
+	rows, err := s.db.Query(`SELECT id,t,lv,cat,src,text,ref FROM (SELECT * FROM log ORDER BY id DESC LIMIT ?) ORDER BY id`, n)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Line
+	for rows.Next() {
+		var x Line
+		if err := rows.Scan(&x.ID, &x.T, &x.Level, &x.Cat, &x.Src, &x.Text, &x.Ref); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// TrimLines forgets entries older than a moment in milliseconds.
+func (s *Store) TrimLines(before int64) error {
+	_, err := s.db.Exec(`DELETE FROM log WHERE t < ?`, before)
+	return err
+}
 
 // Store wraps the SQLite database. One writer connection avoids lock
 // contention; WAL lets readers carry on meanwhile.

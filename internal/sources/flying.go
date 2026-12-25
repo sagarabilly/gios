@@ -1,0 +1,494 @@
+package sources
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/url"
+	"regexp"
+	"sort"
+	"strings"
+
+	"gios/internal/egress"
+	"gios/internal/geo"
+)
+
+// Aviation weather: what airports measure right now, and the warnings issued
+// to aircraft. Unlike the city weather, which is a model, these are readings
+// from instruments, so the interface may print them as measured.
+
+const awc = "https://aviationweather.gov"
+
+// Airports is one round of airport reports, in columns to keep it small.
+type Airports struct {
+	T     int64      `json:"t"`
+	ID    []string   `json:"id"`
+	Lat   []float64  `json:"lat"`
+	Lon   []float64  `json:"lon"`
+	Elev  []float64  `json:"elev"` // m
+	At    []int64    `json:"at"`
+	Temp  []*float64 `json:"temp"` // °C
+	Dew   []*float64 `json:"dew"`
+	Dir   []*float64 `json:"dir"` // degrees; missing when variable
+	Speed []*float64 `json:"spd"` // kt
+	Gust  []*float64 `json:"gust"`
+	Vis   []*float64 `json:"vis"` // km; 16 stands for 10 miles or more
+	QNH   []*float64 `json:"qnh"` // hPa
+	Wx    []string   `json:"wx"`
+	Ceil  []*float64 `json:"ceil"` // ft, lowest broken or overcast layer
+	Cat   []string   `json:"cat"`  // VFR, MVFR, IFR, LIFR
+	Raw   []string   `json:"raw"`
+
+	// Rows of the most extreme readings that their neighbours do not contradict.
+	Hot   []int `json:"hot"`
+	Cold  []int `json:"cold"`
+	Windy []int `json:"windy"`
+	Murky []int `json:"murky"`
+	High  []int `json:"high"`
+	Low   []int `json:"low"`
+}
+
+func opt(s string) *float64 {
+	f := num(s)
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil
+	}
+	return &f
+}
+func optRound(p *float64, by float64, places int) *float64 {
+	if p == nil {
+		return nil
+	}
+	v := round(*p*by, places)
+	return &v
+}
+
+// ParseMETAR reads the hourly bundle of every airport report.
+func ParseMETAR(b []byte, env *Env) (*Result, error) {
+	if len(b) > 2 && b[0] == 0x1f && b[1] == 0x8b {
+		zr, err := gzip.NewReader(bytes.NewReader(b))
+		if err != nil {
+			return nil, err
+		}
+		if b, err = io.ReadAll(io.LimitReader(zr, 32<<20)); err != nil {
+			return nil, err
+		}
+	}
+	i := bytes.Index(b, []byte("raw_text,"))
+	if i < 0 {
+		return nil, errors.New("unexpected format: no header")
+	}
+	r := csv.NewReader(bytes.NewReader(b[i:]))
+	r.FieldsPerRecord = -1
+	r.ReuseRecord = true
+	head, err := r.Read()
+	if err != nil {
+		return nil, err
+	}
+	at := map[string]int{}
+	var sky, base []int
+	for i, h := range head {
+		switch h {
+		case "sky_cover":
+			sky = append(sky, i)
+		case "cloud_base_ft_agl":
+			base = append(base, i)
+		default:
+			at[h] = i
+		}
+	}
+	for _, need := range []string{"station_id", "observation_time", "latitude", "longitude", "temp_c", "wind_speed_kt", "flight_category"} {
+		if _, ok := at[need]; !ok {
+			return nil, fmt.Errorf("unexpected format: no %s", need)
+		}
+	}
+	now := env.Now().Unix()
+	a := &Airports{T: now}
+	for {
+		row, err := r.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		f := func(k string) string {
+			if i, ok := at[k]; ok && i < len(row) {
+				return row[i]
+			}
+			return ""
+		}
+		lat, lon, t := num(f("latitude")), num(f("longitude")), unix(f("observation_time"))
+		if !validPoint(lat, lon) || t < now-3*3600 || t > now+900 || f("station_id") == "" {
+			continue
+		}
+		vis := optRound(opt(strings.TrimSuffix(f("visibility_statute_mi"), "+")), 1.609344, 1)
+		if vis != nil {
+			*vis = min(*vis, 16)
+		}
+		var ceil *float64
+		for k := range sky {
+			if k < len(base) && base[k] < len(row) && (row[sky[k]] == "BKN" || row[sky[k]] == "OVC" || row[sky[k]] == "OVX") {
+				if h := opt(row[base[k]]); h != nil && (ceil == nil || *h < *ceil) {
+					ceil = h
+				}
+			}
+		}
+		if v := opt(f("vert_vis_ft")); v != nil && ceil == nil {
+			ceil = v
+		}
+		a.ID = append(a.ID, strings.Clone(f("station_id")))
+		a.Lat, a.Lon = append(a.Lat, round(lat, 3)), append(a.Lon, round(lon, 3))
+		a.Elev = append(a.Elev, numOr(f("elevation_m"), 0))
+		a.At = append(a.At, t)
+		a.Temp, a.Dew = append(a.Temp, opt(f("temp_c"))), append(a.Dew, opt(f("dewpoint_c")))
+		a.Dir, a.Speed, a.Gust = append(a.Dir, opt(f("wind_dir_degrees"))), append(a.Speed, opt(f("wind_speed_kt"))), append(a.Gust, opt(f("wind_gust_kt")))
+		a.Vis, a.QNH = append(a.Vis, vis), append(a.QNH, optRound(opt(f("altim_in_hg")), 33.8639, 0))
+		a.Wx, a.Ceil, a.Cat = append(a.Wx, strings.Clone(f("wx_string"))), append(a.Ceil, ceil), append(a.Cat, strings.Clone(f("flight_category")))
+		a.Raw = append(a.Raw, plain(f("raw_text"), 400))
+	}
+	if len(a.ID) < 20 {
+		return nil, fmt.Errorf("only %d usable reports", len(a.ID))
+	}
+	a.rank()
+	data, err := json.Marshal(a)
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Count: len(a.ID), Blobs: map[string]Blob{"metar": {"application/json", data, now}}}, nil
+}
+
+// Limits outside which a reading is a broken sensor, not weather.
+var sane = map[string][2]float64{"temp": {-70, 54}, "spd": {0, 110}, "qnh": {900, 1070}}
+
+// rank picks the extremes. One faulty thermometer would otherwise always win,
+// so a reading has to agree with the airports around it.
+func (a *Airports) rank() {
+	pick := func(col []*float64, lim [2]float64, up bool, slack float64, lapse float64) []int {
+		var rows []int
+		for i, v := range col {
+			if v != nil && *v >= lim[0] && *v <= lim[1] {
+				rows = append(rows, i)
+			}
+		}
+		sort.SliceStable(rows, func(x, y int) bool {
+			if up {
+				return *col[rows[x]] > *col[rows[y]]
+			}
+			return *col[rows[x]] < *col[rows[y]]
+		})
+		out := []int{}
+		for _, i := range rows {
+			if len(out) == 8 {
+				break
+			}
+			var near []float64
+			for _, j := range rows {
+				if j == i || math.Abs(a.Lat[i]-a.Lat[j]) > 3 {
+					continue
+				}
+				if km := geo.Km(a.Lat[i], a.Lon[i], a.Lat[j], a.Lon[j]); km > 1 && km < 300 {
+					near = append(near, *col[j]+lapse*(a.Elev[j]-a.Elev[i])/1000)
+				}
+			}
+			if len(near) > 0 {
+				sort.Float64s(near)
+				if math.Abs(near[len(near)/2]-*col[i]) > slack {
+					continue
+				}
+			}
+			out = append(out, i)
+		}
+		return out
+	}
+	a.Hot, a.Cold = pick(a.Temp, sane["temp"], true, 9, 6.5), pick(a.Temp, sane["temp"], false, 14, 6.5)
+	a.Windy = pick(a.Speed, sane["spd"], true, 32, 0)
+	a.High, a.Low = pick(a.QNH, sane["qnh"], true, 14, 0), pick(a.QNH, sane["qnh"], false, 18, 0)
+	a.Murky = pick(a.Vis, [2]float64{0, 1.5}, false, 99, 0)
+}
+
+// ParseStations reads the names behind the four-letter airport codes.
+func ParseStations(b []byte, env *Env) (*Result, error) {
+	if len(b) > 2 && b[0] == 0x1f && b[1] == 0x8b {
+		zr, err := gzip.NewReader(bytes.NewReader(b))
+		if err != nil {
+			return nil, err
+		}
+		if b, err = io.ReadAll(io.LimitReader(zr, 32<<20)); err != nil {
+			return nil, err
+		}
+	}
+	var in []struct {
+		ID      string   `json:"id"`
+		IATA    string   `json:"iataId"`
+		Site    string   `json:"site"`
+		Country string   `json:"country"`
+		Kinds   []string `json:"siteType"`
+	}
+	if err := json.Unmarshal(b, &in); err != nil {
+		return nil, fmt.Errorf("unexpected format: %w", err)
+	}
+	out := map[string][3]string{}
+	for _, s := range in {
+		for _, k := range s.Kinds {
+			if (k == "METAR" || k == "TAF") && s.ID != "" {
+				iso3 := ""
+				if c := env.Geo.ByISO2(s.Country); c != nil {
+					iso3 = c.ISO3
+				}
+				out[s.ID] = [3]string{airportName(s.Site), s.IATA, iso3}
+			}
+		}
+	}
+	if len(out) < 20 {
+		return nil, fmt.Errorf("only %d stations", len(out))
+	}
+	data, err := json.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Count: len(out), Blobs: map[string]Blob{"airports": {"application/json", data, env.Now().Unix()}}}, nil
+}
+
+var airportWords = strings.NewReplacer(" Intl", " International", " Rgnl", " Regional", " Muni", " Municipal", " Arpt", " Airport", " Cnty", " County", " Fld", " Field", "/", ", ")
+
+func airportName(s string) string {
+	s = plain(s, 70)
+	return strings.TrimSpace(airportWords.Replace(s))
+}
+
+// Sigmet is one warning to aircraft about an area of dangerous weather.
+type Sigmet struct {
+	ID     string       `json:"id"`
+	Region string       `json:"fir"`
+	Hazard string       `json:"haz"` // TS, TURB, ICE, VA, MTW, DS, SS, TC, GR, RDOACT_CLD
+	Detail string       `json:"note,omitempty"`
+	Base   *float64     `json:"base,omitempty"` // ft
+	Top    *float64     `json:"top,omitempty"`
+	From   int64        `json:"from"`
+	To     int64        `json:"to"`
+	Raw    string       `json:"raw"`
+	Area   [][2]float64 `json:"area"` // lon, lat
+}
+
+type awcPoint struct {
+	Lon *float64 `json:"lon"`
+	Lat *float64 `json:"lat"`
+}
+
+// awcArea reads an outline that may be one ring or a list of rings.
+func awcArea(raw json.RawMessage) [][2]float64 {
+	var ring []awcPoint
+	if json.Unmarshal(raw, &ring) != nil {
+		var rings [][]awcPoint
+		if json.Unmarshal(raw, &rings) != nil || len(rings) == 0 {
+			return nil
+		}
+		ring = rings[0]
+	}
+	out := [][2]float64{}
+	for _, p := range ring {
+		if p.Lon != nil && p.Lat != nil && validPoint(*p.Lat, *p.Lon) {
+			out = append(out, [2]float64{round(*p.Lon, 3), round(*p.Lat, 3)})
+		}
+	}
+	return out
+}
+
+var hazardDialect = map[string]string{"CONVECTIVE": "TS", "TSGR": "TS", "MTN OBSCN": "OBSC", "IFR": "IFR"}
+
+// ParseSigmets reads the international list; ParseUSSigmets the American one,
+// which is published separately and in another shape.
+func ParseSigmets(b []byte, now int64) ([]Sigmet, error) {
+	var in []struct {
+		ICAO   string          `json:"icaoId"`
+		FIR    string          `json:"firId"`
+		Name   string          `json:"firName"`
+		From   int64           `json:"validTimeFrom"`
+		To     int64           `json:"validTimeTo"`
+		Series string          `json:"seriesId"`
+		Hazard string          `json:"hazard"`
+		Qual   string          `json:"qualifier"`
+		Base   *float64        `json:"base"`
+		Top    *float64        `json:"top"`
+		Coords json.RawMessage `json:"coords"`
+		Raw    string          `json:"rawSigmet"`
+	}
+	if err := json.Unmarshal(b, &in); err != nil {
+		return nil, fmt.Errorf("unexpected format: %w", err)
+	}
+	out := []Sigmet{}
+	for _, s := range in {
+		area := awcArea(s.Coords)
+		if s.To < now || s.From == 0 || len(area) < 1 || s.Hazard == "" {
+			continue
+		}
+		name := strings.TrimSpace(strings.TrimPrefix(s.Name, s.FIR))
+		out = append(out, Sigmet{ID: hash(fmt.Sprint("sigmet", s.FIR, s.Series, s.Hazard, s.From)), Region: titleCase(name), Hazard: s.Hazard, Detail: plain(s.Qual, 60), Base: s.Base, Top: s.Top, From: s.From, To: s.To, Raw: plain(s.Raw, 900), Area: area})
+	}
+	return out, nil
+}
+
+func ParseUSSigmets(b []byte, now int64) ([]Sigmet, error) {
+	var in []struct {
+		Kind   string          `json:"airSigmetType"`
+		Series string          `json:"seriesId"`
+		Hazard string          `json:"hazard"`
+		From   int64           `json:"validTimeFrom"`
+		To     int64           `json:"validTimeTo"`
+		Low    *float64        `json:"altitudeLow1"`
+		High   *float64        `json:"altitudeHi2"`
+		High1  *float64        `json:"altitudeHi1"`
+		Coords json.RawMessage `json:"coords"`
+		Raw    string          `json:"rawAirSigmet"`
+	}
+	if err := json.Unmarshal(b, &in); err != nil {
+		return nil, fmt.Errorf("unexpected format: %w", err)
+	}
+	out := []Sigmet{}
+	for _, s := range in {
+		area := awcArea(s.Coords)
+		if s.Kind != "SIGMET" || s.To < now || len(area) < 3 {
+			continue
+		}
+		haz := s.Hazard
+		if v, ok := hazardDialect[haz]; ok {
+			haz = v
+		}
+		top := s.High
+		if top == nil {
+			top = s.High1
+		}
+		out = append(out, Sigmet{ID: hash(fmt.Sprint("sigmet", "US", s.Series, haz, s.From)), Region: "United States", Hazard: haz, Base: s.Low, Top: top, From: s.From, To: s.To, Raw: plain(s.Raw, 900), Area: area})
+	}
+	return out, nil
+}
+
+func fetchSigmets(ctx context.Context, env *Env) (*Result, error) {
+	now := env.Now().Unix()
+	all := []Sigmet{}
+	for _, x := range []struct {
+		path  string
+		parse func([]byte, int64) ([]Sigmet, error)
+	}{{"/api/data/isigmet?format=json", ParseSigmets}, {"/api/data/airsigmet?format=json", ParseUSSigmets}} {
+		// Two halves of one list, so neither may answer "nothing new".
+		r, err := env.HTTP.Get(ctx, egress.Req{URL: awc + x.path, Fresh: true})
+		if err != nil {
+			return nil, err
+		}
+		if r.Status == 204 || len(bytes.TrimSpace(r.Body)) == 0 { // nothing in force
+			continue
+		}
+		s, err := x.parse(r.Body, now)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, s...)
+	}
+	data, err := json.Marshal(all)
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Count: len(all), Blobs: map[string]Blob{"sigmet": {"application/json", data, now}}}, nil
+}
+
+// Delay is one American airport that is closed, stopped or slow.
+type Delay struct {
+	Airport string `json:"apt"`
+	Kind    string `json:"kind"`
+	Why     string `json:"why"`
+	Extent  string `json:"extent,omitempty"`
+	Until   string `json:"until,omitempty"`
+}
+
+var notam = regexp.MustCompile(`^!\w+ \d+/\d+ \w+ `)
+
+// ParseFAA reads the status page of the US air traffic control system.
+func ParseFAA(b []byte, env *Env) (*Result, error) {
+	var in struct {
+		Updated string `xml:"Update_Time"`
+		Types   []struct {
+			Name   string `xml:"Name"`
+			Ground []struct {
+				Apt string `xml:"ARPT"`
+				Why string `xml:"Reason"`
+				Avg string `xml:"Avg"`
+				Max string `xml:"Max"`
+			} `xml:"Ground_Delay_List>Ground_Delay"`
+			Stops []struct {
+				Apt string `xml:"ARPT"`
+				Why string `xml:"Reason"`
+				End string `xml:"End_Time"`
+			} `xml:"Ground_Stop_List>Program"`
+			Slow []struct {
+				Apt string `xml:"ARPT"`
+				Why string `xml:"Reason"`
+				AD  struct {
+					Type  string `xml:"Type,attr"`
+					Min   string `xml:"Min"`
+					Max   string `xml:"Max"`
+					Trend string `xml:"Trend"`
+				} `xml:"Arrival_Departure"`
+			} `xml:"Arrival_Departure_Delay_List>Delay"`
+			Closed []struct {
+				Apt    string `xml:"ARPT"`
+				Why    string `xml:"Reason"`
+				Reopen string `xml:"Reopen"`
+			} `xml:"Airport_Closure_List>Airport"`
+		} `xml:"Delay_type"`
+	}
+	d := xml.NewDecoder(bytes.NewReader(b))
+	d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
+	if err := d.Decode(&in); err != nil {
+		return nil, fmt.Errorf("unexpected format: %w", err)
+	}
+	if in.Updated == "" {
+		return nil, errors.New("unexpected format: no update time")
+	}
+	out := []Delay{}
+	why := func(s string) string { return sentence(plain(s, 90)) }
+	for _, t := range in.Types {
+		for _, x := range t.Ground {
+			out = append(out, Delay{Airport: x.Apt, Kind: "Ground delay", Why: why(x.Why), Extent: "average " + plain(x.Avg, 40)})
+		}
+		for _, x := range t.Stops {
+			out = append(out, Delay{Airport: x.Apt, Kind: "Ground stop", Why: why(x.Why), Until: plain(x.End, 40)})
+		}
+		for _, x := range t.Slow {
+			out = append(out, Delay{Airport: x.Apt, Kind: x.AD.Type + " delay", Why: why(x.Why), Extent: plain(x.AD.Min, 30) + " to " + plain(x.AD.Max, 30)})
+		}
+		for _, x := range t.Closed {
+			// Standing notices that shut an airport to one kind of traffic only.
+			if s := strings.ToUpper(x.Why); strings.Contains(s, "CLSD TO") || strings.Contains(s, "CLSD EXC") {
+				continue
+			}
+			out = append(out, Delay{Airport: x.Apt, Kind: "Closed", Why: "Closed by a notice to pilots", Until: plain(x.Reopen, 40)})
+		}
+	}
+	data, err := json.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Count: len(out), Blobs: map[string]Blob{"faa": {"application/json", data, env.Now().Unix()}}}, nil
+}
+
+var icaoCode = regexp.MustCompile(`^[A-Z][A-Z0-9]{3}$`)
+
+// Outlook is the official forecast for one airport, as issued.
+func Outlook(ctx context.Context, env *Env, icao string) (string, error) {
+	if !icaoCode.MatchString(icao) {
+		return "", errors.New("not an airport code")
+	}
+	r, err := env.get(ctx, awc+"/api/data/taf?ids="+url.QueryEscape(icao)+"&format=raw")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(r.Body)), nil
+}
