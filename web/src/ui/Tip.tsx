@@ -1,7 +1,7 @@
 import { createMemo, For, Match, Show, Switch, type JSX } from 'solid-js'
 import type { Airports, Buoys, Ev, Metar, Peak, Sigmet } from '../lib/types'
 import { ago, aqi, clock, compass, coords, eruption, measure, num, plural, sky, span, stamp, utcDay } from '../lib/fmt'
-import { airportName, CATEGORY, flightLevel, hazard, weatherWords } from '../lib/flying'
+import { airportName, CATEGORY, flightLevel, grave, warning, weatherWords } from '../lib/flying'
 import { levelAt } from '../lib/spell'
 import { countdown, timed } from '../lib/heavens'
 import { distance, EARTH_KM } from '../lib/sphere'
@@ -63,7 +63,7 @@ export function Tip(p: { t: Target; globe: Globe | null }) {
       <Match when={is(p.t, 'gauge')}>{(t) => <><b>{t().gauge.name}</b><div class="dim">Tide gauge{t().gauge.iso3 ? `, ${countryName(t().gauge.iso3)}` : ''}. Heard {ago(t().gauge.last, now())} ago</div><div class="go">Click for the sea level</div></>}</Match>
       <Match when={is(p.t, 'peak')}>{(t) => <><b>{t().peak.name}</b><div class="dim">{[t().peak.type, t().peak.elev !== null && `${num(t().peak.elev)} m`].filter(Boolean).join(', ')}</div><div>{eruption(t().peak.last)}</div></>}</Match>
       <Match when={is(p.t, 'pad')}>{(t) => <><b>{t().launch.rocket}</b><div>{t().launch.load}</div><div class="dim">{countdown(t().launch, now())}, {t().launch.place}</div></>}</Match>
-      <Match when={is(p.t, 'sigmet')}>{(t) => <><b class={dire(t().sigmet) ? 'l2' : ''}>{hazard(t().sigmet.haz)}</b> <span class="dim">{t().sigmet.fir}</span><div class="dim">{heights(t().sigmet)}until {stamp(t().sigmet.to)}</div><div class="go">Click for the message</div></>}</Match>
+      <Match when={is(p.t, 'sigmet')}>{(t) => <><b class={grave(t().sigmet) ? 'l2' : ''}>{warning(t().sigmet)}</b> <span class="dim">{t().sigmet.fir}</span><Show when={t().sigmet.later}><div class="calc">where it is forecast to be</div></Show><div class="dim">{heights(t().sigmet)}until {stamp(t().sigmet.to)}</div><div class="go">Click for the message</div></>}</Match>
     </Switch>
   )
 }
@@ -90,7 +90,6 @@ function PortTip(p: { m: Metar; i: number; ports: Airports }) {
   )
 }
 
-const dire = (s: Sigmet) => ['VA', 'TC', 'RDOACT_CLD'].includes(s.haz)
 const heights = (s: Sigmet) => { const l = [flightLevel(s.base), flightLevel(s.top)].filter(Boolean); return l.length ? `${l.length > 1 ? `between ${l.join(' and ')}` : `up to ${l[0]}`}, ` : '' }
 /** What a buoy or ship measured, in words. */
 function sea(b: Buoys, i: number): [string, string][] {
@@ -139,7 +138,7 @@ export function Pinned(p: { t: Target; globe: Globe | null; onClose: () => void 
         )
       }}</Match>
       <Match when={is(p.t, 'sigmet')}>{(t) => (
-        <Card name={<span class={dire(t().sigmet) ? 'l2' : ''}>{hazard(t().sigmet.haz)}</span>} sub={`${t().sigmet.fir} airspace`}>
+        <Card name={<span class={grave(t().sigmet) ? 'l2' : ''}>{warning(t().sigmet)}</span>} sub={`${t().sigmet.fir} airspace${t().sigmet.later ? ', where it is forecast to be' : ''}`}>
           <Rows of={[['Height', heights(t().sigmet).replace(/, $/, '') || 'not told'], ['From', stamp(t().sigmet.from)], ['Until', stamp(t().sigmet.to)]]} />
           <p class="code wrap" style={{ 'margin-top': '4px', 'font-size': '10px' }}>{t().sigmet.raw}</p>
           <p class="note">A message to pilots, as it was sent.</p>

@@ -224,7 +224,7 @@ function Seas(p: { tsunami: Ev[] }) {
 function Volcano(p: { list: Ev[] }) {
   const ash = data<Sigmet[]>('sigmet')
   const list = createMemo(() => [...p.list].sort((a, b) => b.level - a.level || b.t0 - a.t0))
-  const clouds = createMemo(() => (ash() ?? []).filter((s) => s.haz === 'VA' && s.to > beat()))
+  const clouds = createMemo(() => (ash() ?? []).filter((s) => s.haz === 'VA' && s.to > beat() && !s.later))
   return (
     <Tile name="Volcanoes" page="seismic" side={list().length ? `${list().length} restless` : ''}>
       <For each={list().slice(0, theatre() ? 4 : 3)} fallback={<p class="dim">{none('None restless.', 'volcano')}</p>}>{(e) => <Kv k={e.title.replace(/ volcano\b.*$/, '')} v={/colour (\w+)/i.exec(e.why ?? '')?.[1] ?? (e.open ? 'active' : describeAge(e, now()))} ink={`l${e.level}`} go={() => chooseEvent(e.id)} title={e.why} />}</For>
@@ -277,7 +277,7 @@ function Flying() {
   const sum = () => Object.values(n() ?? {}).reduce((a, b) => a + b, 0)
   const by = createMemo(() => {
     const m = new Map<string, number>()
-    for (const s of warn() ?? []) if (s.to > beat()) m.set(s.haz, (m.get(s.haz) ?? 0) + 1)
+    for (const s of warn() ?? []) if (s.to > beat() && !s.later) m.set(s.haz, (m.get(s.haz) ?? 0) + 1)
     return [...m].sort((a, b) => b[1] - a[1])
   })
   return (

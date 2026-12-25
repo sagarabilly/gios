@@ -267,11 +267,23 @@ func ParseStations(b []byte, env *Env) (*Result, error) {
 	return &Result{Count: len(out), Blobs: map[string]Blob{"airports": {"application/json", data, env.Now().Unix()}}}, nil
 }
 
-var airportWords = strings.NewReplacer(" Intl", " International", " Rgnl", " Regional", " Muni", " Municipal", " Arpt", " Airport", " Cnty", " County", " Fld", " Field", "/", ", ")
+var (
+	airportShort = regexp.MustCompile(`\b(?:Intl|Rgnl|Muni|Arpt|Cnty|Fld|Arfld|Mem|Exec|Univ|Ft|Mtn|AFB|ARB|AAF|NAS)\b`)
+	airportLong  = map[string]string{"Intl": "International", "Rgnl": "Regional", "Muni": "Municipal", "Arpt": "Airport", "Cnty": "County", "Fld": "Field", "Arfld": "Airfield", "Mem": "Memorial", "Exec": "Executive", "Univ": "University", "Ft": "Fort", "Mtn": "Mountain", "ARB": "Air Reserve Base", "AFB": "Air Force Base", "AAF": "Army Airfield", "NAS": "Naval Air Station"}
+	airportMarks = strings.NewReplacer("/", ", ", "(", " (")
+	spacedComma  = regexp.MustCompile(`\s+,`)
+	brackets     = strings.NewReplacer("(", " ", ")", " ")
+)
 
+// airportName spells out the short forms. Some names lost a bracket at their
+// source, which cuts them to a fixed length.
 func airportName(s string) string {
-	s = plain(s, 70)
-	return strings.TrimSpace(airportWords.Replace(s))
+	s = airportShort.ReplaceAllStringFunc(plain(s, 70), func(w string) string { return airportLong[w] })
+	s = airportMarks.Replace(s)
+	if strings.Count(s, "(") != strings.Count(s, ")") {
+		s = brackets.Replace(s)
+	}
+	return strings.Trim(strings.Join(strings.Fields(spacedComma.ReplaceAllString(s, ",")), " "), " ,")
 }
 
 // Sigmet is one warning to aircraft about an area of dangerous weather.
@@ -280,7 +292,8 @@ type Sigmet struct {
 	Region string       `json:"fir"`
 	Hazard string       `json:"haz"` // TS, TURB, ICE, VA, MTW, DS, SS, TC, GR, RDOACT_CLD
 	Detail string       `json:"note,omitempty"`
-	Base   *float64     `json:"base,omitempty"` // ft
+	Later  bool         `json:"later,omitempty"` // where the same hazard is forecast to be
+	Base   *float64     `json:"base,omitempty"`  // ft
 	Top    *float64     `json:"top,omitempty"`
 	From   int64        `json:"from"`
 	To     int64        `json:"to"`
@@ -316,6 +329,16 @@ var hazardDialect = map[string]string{"CONVECTIVE": "TS", "TSGR": "TS", "MTN OBS
 
 // ParseSigmets reads the international list; ParseUSSigmets the American one,
 // which is published separately and in another shape.
+// firName drops the code in front of a region's name. It is not always the
+// region's own: Central America is MHTG, and named "MHCC CENTRAL AMERICAN".
+func firName(id, name string) string {
+	code, rest, ok := strings.Cut(strings.TrimSpace(name), " ")
+	if ok && len(code) == 4 && len(id) > 1 && strings.HasPrefix(code, id[:2]) {
+		name = rest
+	}
+	return titleCase(name)
+}
+
 func ParseSigmets(b []byte, now int64) ([]Sigmet, error) {
 	var in []struct {
 		ICAO   string          `json:"icaoId"`
@@ -334,14 +357,20 @@ func ParseSigmets(b []byte, now int64) ([]Sigmet, error) {
 	if err := json.Unmarshal(b, &in); err != nil {
 		return nil, fmt.Errorf("unexpected format: %w", err)
 	}
+	// An ash cloud or a cyclone comes as two areas with one text: number "2" is
+	// where it was seen, "2F" where it is forecast to be.
+	seen := map[string]bool{}
+	for _, s := range in {
+		seen[s.Series+s.Raw] = true
+	}
 	out := []Sigmet{}
 	for _, s := range in {
 		area := awcArea(s.Coords)
 		if s.To < now || s.From == 0 || len(area) < 1 || s.Hazard == "" {
 			continue
 		}
-		name := strings.TrimSpace(strings.TrimPrefix(s.Name, s.FIR))
-		out = append(out, Sigmet{ID: hash(fmt.Sprint("sigmet", s.FIR, s.Series, s.Hazard, s.From)), Region: titleCase(name), Hazard: s.Hazard, Detail: plain(s.Qual, 60), Base: s.Base, Top: s.Top, From: s.From, To: s.To, Raw: plain(s.Raw, 900), Area: area})
+		first, twin := strings.CutSuffix(s.Series, "F")
+		out = append(out, Sigmet{ID: hash(fmt.Sprint("sigmet", s.FIR, s.Series, s.Hazard, s.From)), Region: firName(s.FIR, s.Name), Later: twin && seen[first+s.Raw], Hazard: s.Hazard, Detail: plain(s.Qual, 60), Base: s.Base, Top: s.Top, From: s.From, To: s.To, Raw: plain(s.Raw, 900), Area: area})
 	}
 	return out, nil
 }

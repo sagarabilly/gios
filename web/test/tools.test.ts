@@ -3,7 +3,7 @@ import { json2satrec } from 'satellite.js'
 import type { Airports, Entry, Metar, Numbers, Stats } from '../src/lib/types'
 import { numbersOf } from '../src/lib/facts'
 import { compression } from '../src/lib/fault'
-import { feet, flightLevel, inCountry, nearestReport, weatherWords } from '../src/lib/flying'
+import { feet, flightLevel, inCountry, nearestReport, warning, weatherWords } from '../src/lib/flying'
 import { moon, moonAngle, nextMoon, nextPass } from '../src/lib/heavens'
 import { merge } from '../src/lib/journal'
 import { pictureDate } from '../src/lib/overlays'
@@ -18,6 +18,14 @@ describe('airport reports in words', () => {
   it('says what the codes mean', () => {
     const words = { '+TSRA BR': 'thunderstorm, heavy rain, mist', '-SHSN': 'light snow showers', 'FZFG': 'freezing fog', 'VCSH': 'showers nearby', 'BCFG': 'patches of fog', '-RASN BLSN': 'light rain and snow, blowing snow', '': '', 'NSW': '', 'TS': 'thunderstorm' }
     for (const [code, said] of Object.entries(words)) expect([code, weatherWords(code)]).toEqual([code, said])
+  })
+  it('puts a warning to pilots into words', () => {
+    const said: [string, string | undefined, string][] = [
+      ['ICE', 'SEV', 'Severe icing'], ['TURB', 'SEV', 'Severe turbulence'], ['TS', 'EMBD', 'Thunderstorms, hidden in cloud'], ['TS', undefined, 'Thunderstorms'], ['DS', 'HVY', 'Heavy dust storm'], ['ICE', 'SEV (FZRA)', 'Severe icing, freezing rain'],
+      ['VA', 'ERUPTION MT IBU', 'Volcanic ash, Ibu'], ['VA', 'CLD MT VOLCAN PURACE', 'Volcanic ash, Purace'], ['VA', 'FUEGO', 'Volcanic ash, Fuego'], ['VA', 'ERUPTION MT NEVADO DEL RUIZ', 'Volcanic ash, Nevado del Ruiz'], ['VA', '', 'Volcanic ash'],
+      ['TC', 'FREDDY', 'Tropical cyclone, Freddy'], ['XX', 'YY', 'XX'],
+    ]
+    for (const [haz, note, words] of said) expect(warning({ haz, note })).toBe(words)
   })
   it('names heights as pilots do', () => {
     expect([feet(1200), flightLevel(35000), flightLevel(null)]).toEqual(['1,200 ft', 'FL350', ''])

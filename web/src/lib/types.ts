@@ -84,7 +84,7 @@ export interface Metar {
   hot: number[]; cold: number[]; windy: number[]; murky: number[]; high: number[]; low: number[]
 }
 export type Airports = Record<string, [name: string, iata: string, iso3: string]>
-export interface Sigmet { id: string; fir: string; haz: string; note?: string; base?: N; top?: N; from: number; to: number; raw: string; area: [number, number][] }
+export interface Sigmet { id: string; fir: string; haz: string; note?: string; later?: boolean; base?: N; top?: N; from: number; to: number; raw: string; area: [number, number][] }
 export interface Faa { apt: string; kind: string; why?: string; extent?: string; until?: string }
 export interface Buoys { t: number; id: string[]; lat: number[]; lon: number[]; at: number[]; wind: N[]; gust: N[]; dir: N[]; wave: N[]; per: N[]; sea: N[]; air: N[]; pres: N[] }
 export interface Gauge { id: string; name: string; iso3?: string; lat: number; lon: number; last: number }

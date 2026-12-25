@@ -116,6 +116,64 @@ func TestAirportNames(t *testing.T) {
 	}
 }
 
+func TestNamesAreSpelledOut(t *testing.T) {
+	for in, want := range map[string]string{
+		"Tampa/MacDill AFB": "Tampa, MacDill Air Force Base", "Norfolk NAS": "Norfolk Naval Air Station", "Jakarta/Soekarno-Hatta Intl": "Jakarta, Soekarno-Hatta International",
+		"Schleswig)": "Schleswig", "Yeovilton Arpt)": "Yeovilton Airport", "Pascagoula /  Ja": "Pascagoula, Ja", "Fort Campbell Arpt(AAF)": "Fort Campbell Airport (Army Airfield)",
+		"Cape Canaveral NASA Shuttle": "Cape Canaveral NASA Shuttle", "Dallas-Ft Worth Intl": "Dallas-Fort Worth International", "Lehighton/Arner Mem": "Lehighton, Arner Memorial", "Memphis": "Memphis",
+	} {
+		if got := airportName(in); got != want {
+			t.Errorf("airport %q: %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[[2]string]string{
+		{"MHTG", "MHCC CENTRAL AMERICAN"}: "Central American", {"CZQX/O", "CZQX GANDER OCEANIC"}: "Gander Oceanic", {"WBFC", "WBFC KOTA KINABALU"}: "Kota Kinabalu", {"KZWY", "NEW YORK OCEANIC"}: "New York Oceanic",
+		{"FACA", "CAPE TOWN"}: "Cape Town", {"URRV", "URRV ROSTOV-NA-DONU"}: "Rostov-na-Donu", {"", "LIMA"}: "Lima",
+	} {
+		if got := firName(in[0], in[1]); got != want {
+			t.Errorf("region %q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestForecastAshIsNotASecondCloud(t *testing.T) {
+	const one = `{"firId":"UHMM","firName":"UHMM MAGADAN","validTimeFrom":100,"validTimeTo":900,"seriesId":"%s","hazard":"VA","qualifier":"ERUPTION MT SHEVELUCH","base":0,"top":33000,"coords":[{"lat":57,"lon":161},{"lat":56,"lon":162},{"lat":56,"lon":161}],"rawSigmet":"%s"}`
+	s, err := ParseSigmets([]byte("["+fmt.Sprintf(one, "P01", "a")+","+fmt.Sprintf(one, "P01F", "a")+","+fmt.Sprintf(one, "2F", "b")+"]"), 200)
+	if err != nil || len(s) != 3 || s[0].Later || !s[1].Later || s[2].Later {
+		t.Errorf("%+v, %v", s, err)
+	}
+}
+
+func TestPlainText(t *testing.T) {
+	for in, want := range map[string]string{
+		"Demonstrations\u202foccur\u00a0often&nbsp;<b>here</b>": "Demonstrations occur often here",
+		"in\u200bvis\u00adible \u202egnp.exe":                   "invisible gnp.exe", "a\x00b\tc\u2003d": "ab c d", "R&amp;amp;D": "R&D", "  ": "",
+	} {
+		if got := plain(in, 100); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	const long = "First sentence here. The U.S. embassy is open. And a third one that is far too long for the space there is."
+	if got := upTo(long, 60); got != "First sentence here. The U.S. embassy is open." {
+		t.Errorf("%q", got)
+	}
+	if got := upTo("one two three four", 9); got != "one two t…" {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestAdviceReadsAsText(t *testing.T) {
+	for in, want := range map[string]string{
+		"Exercise increased caution<p>in <b>Brazil </b>due to\u202f<b>crime\u202f</b>and<b>\u202fkidnapping</b>.</p>\n<p><b>Crime</b></p>\n<p>It occurs day and night.\u00a0</p>":                                                                                "Exercise increased caution in Brazil due to crime and kidnapping. Crime: It occurs day and night.",
+		"Exercise increased caution<p><b>Exercise increased caution</b> in <b>Türkiye </b>due to <b>terrorism</b>.</p><h5><b>Terrorism</b></h5><p>Attacks may target:\u202f</p><ul><li><span>Markets\u202f</span></li><li>Hotels.</li><li>Clubs&nbsp;</li></ul>": "Exercise increased caution in Türkiye due to terrorism. Terrorism: Attacks may target: Markets; Hotels. Clubs",
+		"Exercise normal precaution<p>in <b>Japan.</b></p>": "Exercise normal precaution in Japan.",
+	} {
+		if got := adviceProse(in); got != want {
+			t.Errorf("%q", got)
+		}
+	}
+}
+
 func TestWarningsToAircraft(t *testing.T) {
 	now := christmas().Now().Unix()
 	for file, parse := range map[string]func([]byte, int64) ([]Sigmet, error){"isigmet.json": ParseSigmets, "airsigmet.json": ParseUSSigmets} {

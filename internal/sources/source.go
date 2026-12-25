@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"gios/internal/egress"
 	"gios/internal/geo"
@@ -159,11 +160,38 @@ var (
 // plain strips markup and collapses whitespace, keeping at most n runes.
 func plain(s string, n int) string {
 	s = html.UnescapeString(html.UnescapeString(s))
-	s = strings.TrimSpace(spaceRe.ReplaceAllString(tagRe.ReplaceAllString(s, " "), " "))
+	s = strings.Join(strings.Fields(strings.Map(visible, tagRe.ReplaceAllString(s, " "))), " ")
 	if r := []rune(s); len(r) > n {
 		return strings.TrimSpace(string(r[:n])) + "…"
 	}
 	return s
+}
+
+// visible drops what a reader cannot see: control characters, zero-width marks,
+// soft hyphens, and direction overrides, which can make a text read differently
+// from what it is.
+func visible(r rune) rune {
+	switch {
+	case r == '\u00ad', r == '\u200b', r == '\u2060', r == '\ufeff', r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069':
+		return -1
+	case unicode.IsControl(r) && !unicode.IsSpace(r):
+		return -1
+	}
+	return r
+}
+
+// upTo shortens a text of several sentences to those that fit whole.
+func upTo(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	for i := n; i > n/3 && i > 1; i-- {
+		if r[i] == ' ' && strings.ContainsRune(".!?", r[i-1]) && unicode.IsLower(r[i-2]) {
+			return string(r[:i])
+		}
+	}
+	return strings.TrimSpace(string(r[:n])) + "…"
 }
 
 func sentence(s string) string {
@@ -176,7 +204,7 @@ func sentence(s string) string {
 }
 
 // Small words inside hyphenated names: Rostov-on-Don, Port-au-Prince.
-var joining = map[string]bool{"on": true, "upon": true, "de": true, "du": true, "la": true, "le": true, "les": true, "en": true, "au": true, "aux": true, "sur": true, "di": true, "am": true, "der": true, "the": true, "of": true}
+var joining = map[string]bool{"on": true, "upon": true, "na": true, "de": true, "du": true, "la": true, "le": true, "les": true, "en": true, "au": true, "aux": true, "sur": true, "di": true, "am": true, "der": true, "the": true, "of": true}
 
 // titleCase capitalises each word of an all-caps agency place name.
 func titleCase(s string) string {

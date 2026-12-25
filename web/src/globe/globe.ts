@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { countryAt, HIGH, loadCountries, WIDE } from '../lib/countries'
 import type { Airports, Buoys, City, Ev, Fleet, Gauge, Kind, Launch, Metar, Peak, Relation, Sigmet } from '../lib/types'
-import { CATEGORY } from '../lib/flying'
+import { CATEGORY, grave } from '../lib/flying'
 import { distance, dot, EARTH_KM, greatCircle, latlon, RAD, subsolar, travel, vec, within, wrap, type V3 } from '../lib/sphere'
 import { GLYPHS, KIND_ORDER } from '../lib/glyph'
 import { lasts, levelAt } from '../lib/spell'
@@ -420,7 +420,7 @@ export class Globe {
   }
   setSigmets(l: Sigmet[]) {
     this.sigmets = l
-    this.stroke(this.ribbons.sigmets, l.map((s) => ({ pts: close(s.area).map(([lo, la]) => vec(la, lo, 1.0006)), color: rgb(GRAVE.has(s.haz) ? AMBER : INK), a: GRAVE.has(s.haz) ? 0.95 : 0.42, width: GRAVE.has(s.haz) ? 1.7 : 1 })))
+    this.stroke(this.ribbons.sigmets, l.map((s) => ({ pts: close(s.area).map(([lo, la]) => vec(la, lo, 1.0006)), color: rgb(s.later ? MAGENTA : grave(s) ? AMBER : INK), a: grave(s) ? 0.95 : 0.42, width: grave(s) ? 1.7 : 1, dash: s.later ? 60 : undefined })))
     this.ribbons.sigmets.visible = this.show.sigmets && this.live
   }
   pickedSat = -1
@@ -886,7 +886,7 @@ export class Globe {
     if (best) return best
     const g = this.ground(x, y)
     if (g && this.ribbons.sigmets.visible) {
-      const s = this.sigmets.filter((s) => within(s.area, g[0], g[1])).sort((a, b) => Number(GRAVE.has(b.haz)) - Number(GRAVE.has(a.haz)))[0]
+      const s = this.sigmets.filter((s) => within(s.area, g[0], g[1])).sort((a, b) => Number(grave(b)) - Number(grave(a)) || Number(!!a.later) - Number(!!b.later))[0]
       if (s) return { type: 'sigmet', sigmet: s }
     }
     const id = g ? countryAt(g[0], g[1]) : 0
@@ -1010,7 +1010,6 @@ export class Globe {
 // ------------------------------------------------------------------ helpers
 
 /** Hazards that ground aircraft rather than shake them. */
-const GRAVE = new Set(['VA', 'TC', 'RDOACT_CLD'])
 const close = (ring: [number, number][]) => (ring.length && (ring[0][0] !== ring.at(-1)![0] || ring[0][1] !== ring.at(-1)![1]) ? [...ring, ring[0]] : ring)
 const filled = (u: T.IUniform) => ((u.value as T.Texture).image as { width: number } | null)!.width > 1
 

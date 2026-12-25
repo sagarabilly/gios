@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Airports, Faa, Fleet, Metar, Sigmet } from '../lib/types'
-import { airportName, CATEGORIES, CATEGORY, feet, flightLevel, hazard, inCountry, weatherWords } from '../lib/flying'
+import { airportName, CATEGORIES, CATEGORY, feet, flightLevel, grave, hazard, inCountry, warning, weatherWords } from '../lib/flying'
 import { compass, km, num, span, stamp } from '../lib/fmt'
 import { port, setPort } from '../lib/chosen'
 import { distance } from '../lib/sphere'
@@ -55,7 +55,7 @@ export function Flying() {
     const own = pointed() ? m.id.indexOf(pointed()!) : -1
     return own < 0 ? list : [own, ...list.filter((i) => i !== own)]
   })
-  const warnings = createMemo(() => (warn() ?? []).filter((s) => s.to > beat()).sort((a, b) => Number(b.haz === 'VA' || b.haz === 'TC' || b.haz === 'RDOACT_CLD') - Number(a.haz === 'VA' || a.haz === 'TC' || a.haz === 'RDOACT_CLD') || a.haz.localeCompare(b.haz) || a.fir.localeCompare(b.fir)))
+  const warnings = createMemo(() => (warn() ?? []).filter((s) => s.to > beat() && !s.later).sort((a, b) => Number(grave(b)) - Number(grave(a)) || a.haz.localeCompare(b.haz) || a.fir.localeCompare(b.fir)))
   const kinds = createMemo(() => { const m = new Map<string, number>(); for (const s of warnings()) m.set(s.haz, (m.get(s.haz) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1]) })
   const [only, setOnly] = createSignal<string | null>(null)
   const middle = (s: Sigmet) => [s.area.reduce((a, b) => a + b[1], 0) / s.area.length, s.area.reduce((a, b) => a + b[0], 0) / s.area.length] as const
@@ -104,10 +104,10 @@ export function Flying() {
           <table class="rows">
             <thead><tr><th>Hazard</th><th>Region</th><th class="fit">Between</th><th class="n fit">Until</th></tr></thead>
             <tbody><For each={warnings().filter((s) => !only() || s.haz === only()).slice(0, only() ? 80 : 26)} fallback={<tr><td colspan="4" class="dim all">{warn() ? 'None in force.' : 'Not received yet.'}</td></tr>}>{(s) => (
-              <tr class="go" title={s.raw} onClick={() => lookAt(...middle(s), 0.6)}><td class="cut"><button class={['VA', 'TC', 'RDOACT_CLD'].includes(s.haz) ? 'l2' : 'pick'}>{hazard(s.haz)}{s.note ? `, ${s.note.toLowerCase()}` : ''}</button></td><td class="cut dim">{s.fir}</td><td class="fit">{[flightLevel(s.base), flightLevel(s.top)].filter(Boolean).join(' and ') || '–'}</td><td class="n fit dim">{s.from > now() ? `from ${stamp(s.from).split(', ')[1]}` : `${span(s.to - now())} left`}</td></tr>
+              <tr class="go" title={s.raw} onClick={() => lookAt(...middle(s), 0.6)}><td class="cut"><button class={grave(s) ? 'l2' : 'pick'}>{warning(s)}</button></td><td class="cut dim">{s.fir}</td><td class="fit">{[flightLevel(s.base), flightLevel(s.top)].filter(Boolean).join(' and ') || '–'}</td><td class="n fit dim">{s.from > now() ? `from ${stamp(s.from).split(', ')[1]}` : `${span(s.to - now())} left`}</td></tr>
             )}</For></tbody>
           </table>
-          <p class="note" style={{ 'margin-top': '4px' }}>SIGMETs, drawn on the globe. FL350 is 35,000 feet of pressure altitude, 10.7 km up.</p>
+          <p class="note" style={{ 'margin-top': '4px' }}>SIGMETs, drawn on the globe, with the forecast place of an ash cloud in magenta. FL350 is 35,000 feet of pressure altitude, 10.7 km up.</p>
         </section>
 
         <Show when={!theatre() || theatre() === 'USA'}>

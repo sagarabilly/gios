@@ -397,6 +397,38 @@ var (
 // usOwn holds the department's own codes for places that GIOS knows by another.
 var usOwn = map[string]string{"XGZ": "PSE", "XWB": "PSE", "XKS": "XKX"}
 
+var (
+	adviceHead = regexp.MustCompile(`(?is)<h[3-6][^>]*>(.*?)</h[3-6]>|<p[^>]*>\s*<b>([^<]{2,60})</b>\s*</p>`)
+	adviceItem = regexp.MustCompile(`(?is)([^\s<>;])((?:&nbsp;|[\s\p{Z}]|</?[a-z][^>]*>)*)</li>`)
+)
+
+// adviceProse turns the department's page into running text: "Crime: Violent
+// crime occurs in urban areas." A plain removal of the markup would join
+// headings and list items to the sentences that follow.
+func adviceProse(page string) string {
+	if lead, rest, ok := strings.Cut(page, "<p>"); ok && lead != "" && strings.HasPrefix(plain(rest, 200), plain(lead, 100)) {
+		page = "<p>" + rest // the first words, given twice
+	}
+	page = adviceHead.ReplaceAllStringFunc(page, func(h string) string {
+		s := strings.TrimRight(plain(h, 400), " .:")
+		if s == "" {
+			return " "
+		}
+		if len(s) > 80 {
+			return " " + s + ". " // a paragraph marked as a heading
+		}
+		return " " + s + ": "
+	})
+	page = adviceItem.ReplaceAllStringFunc(page, func(s string) string {
+		m := adviceItem.FindStringSubmatch(s)
+		if strings.ContainsAny(m[1], ".:!?") {
+			return m[1] + " "
+		}
+		return m[1] + "; "
+	})
+	return strings.TrimRight(stray.ReplaceAllString(plain(page, 4000), "$1$2"), " ;:")
+}
+
 // ParseUSAdvice reads the State Department's list. Worse levels win where two
 // pages cover one country. A page is matched by the code in its address, or by
 // its full title. The two-letter categories are never used: they look like ISO
@@ -432,7 +464,7 @@ func ParseUSAdvice(b []byte, env *Env) (map[string]*Advice, error) {
 		if old := out[iso]; old != nil && old.Level >= level {
 			continue
 		}
-		out[iso] = &Advice{Level: level, Name: m[3], Why: stray.ReplaceAllString(plain(strings.ReplaceAll(x.Summary, "</p>", "</p> "), 700), "$1$2"), T: unix(x.Updated), URL: safeURL(x.Link)}
+		out[iso] = &Advice{Level: level, Name: m[3], Why: upTo(adviceProse(x.Summary), 700), T: unix(x.Updated), URL: safeURL(x.Link)}
 	}
 	if len(out) < 100 {
 		return nil, fmt.Errorf("only %d countries", len(out))

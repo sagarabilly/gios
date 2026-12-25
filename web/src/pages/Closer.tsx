@@ -113,7 +113,7 @@ export function Crater(p: { e: FullEvent }) {
     }
     return best
   })
-  const clouds = createMemo(() => (ash() ?? []).filter((s) => s.haz === 'VA' && s.area.some(([lon, lat]) => distance(p.e.lat, p.e.lon, lat, lon) < 500)))
+  const clouds = createMemo(() => (ash() ?? []).filter((s) => s.haz === 'VA' && !s.later && s.area.some(([lon, lat]) => distance(p.e.lat, p.e.lon, lat, lon) < 500)))
   const views = createMemo(() => (cams() ?? []).filter((c) => c.vnum === peak()?.id || distance(p.e.lat, p.e.lon, c.lat, c.lon) < 40))
   return (
     <section style={{ 'margin-top': '8px' }}>

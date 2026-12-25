@@ -1,5 +1,5 @@
 /** Airport weather reports and warnings to pilots, put into plain words. */
-import type { Airports, Metar } from './types'
+import type { Airports, Metar, Sigmet } from './types'
 import { distance } from './sphere'
 
 /** How far a pilot can see and how low the clouds hang decide the category. */
@@ -12,9 +12,27 @@ export const CATEGORY: Record<string, { name: string; about: string; level: 0 | 
 export const CATEGORIES = ['VFR', 'MVFR', 'IFR', 'LIFR'] as const
 
 export const HAZARD: Record<string, string> = {
-  TS: 'Thunderstorms', TURB: 'Turbulence', ICE: 'Icing', VA: 'Volcanic ash', MTW: 'Mountain waves', DS: 'Dust storm', SS: 'Sandstorm', TC: 'Tropical cyclone', GR: 'Hail', RDOACT_CLD: 'Radioactive cloud',
+  TS: 'Thunderstorms', TSGR: 'Thunderstorms with hail', TURB: 'Turbulence', ICE: 'Icing', VA: 'Volcanic ash', MTW: 'Mountain waves', DS: 'Dust storm', SS: 'Sandstorm', TC: 'Tropical cyclone', GR: 'Hail', RDOACT_CLD: 'Radioactive cloud',
 }
 export const hazard = (h: string) => HAZARD[h] ?? (h || 'Hazard')
+/** Warnings that name a volcano, a cyclone or a radioactive cloud stand out. */
+export const grave = (s: Pick<Sigmet, 'haz'>) => s.haz === 'VA' || s.haz === 'TC' || s.haz === 'RDOACT_CLD'
+
+const MANNER: Record<string, string> = { EMBD: 'hidden in cloud', OBSC: 'hard to see', FRQ: 'close together', SQL: 'in a line', OCNL: 'occasional', ISOL: 'single', GR: 'with hail', FZRA: 'freezing rain' }
+const FILLER = new Set(['ERUPTION', 'CLD', 'CLOUD', 'ASH', 'MT', 'MOUNT', 'VOLCAN', 'VOLCANO', 'VA', 'TC', 'FROM', 'NN', 'UNNAMED'])
+const LINKS = new Set(['DE', 'DEL', 'LA', 'LAS', 'LOS', 'OF', 'THE'])
+
+/** "SEV ICE" becomes "Severe icing", "VA ERUPTION MT IBU" becomes "Volcanic ash, Ibu". */
+export function warning(s: Pick<Sigmet, 'haz' | 'note'>): string {
+  const words = (s.note ?? '').toUpperCase().split(/[^\p{L}\p{N}'-]+/u).filter(Boolean)
+  const name = hazard(s.haz)
+  if (s.haz === 'VA' || s.haz === 'TC') {
+    const who = words.filter((w) => !FILLER.has(w)).map((w, i) => (i && LINKS.has(w) ? w.toLowerCase() : w[0] + w.slice(1).toLowerCase()))
+    return who.length ? `${name}, ${who.join(' ')}` : name
+  }
+  const grade = words.includes('SEV') ? 'Severe ' : words.includes('HVY') ? 'Heavy ' : ''
+  return [grade ? grade + name.toLowerCase() : name, ...words.map((w) => MANNER[w]).filter(Boolean)].join(', ')
+}
 
 const WHAT: Record<string, string> = {
   DZ: 'drizzle', RA: 'rain', SN: 'snow', SG: 'snow grains', IC: 'ice crystals', PL: 'ice pellets', GR: 'hail', GS: 'small hail', UP: 'precipitation', BR: 'mist', FG: 'fog', FU: 'smoke',
