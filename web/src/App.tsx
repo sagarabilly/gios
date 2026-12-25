@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, ErrorBoundary, For, onCleanup, onMount, Show, type JSX } from 'solid-js'
 import { Dynamic } from 'solid-js/web'
-import { analysis, alerts, boot, chooseEvent, chooseCity, chooseTheatre, city, connect, desk, feeds, isAcked, journal, link, page, PAGES, selected, setPage, setPlayhead, setRelation, playhead, relation, rev, stats, theatre, type Page } from './state'
+import { analysis, alerts, boot, chooseEvent, chooseCity, chooseTheatre, city, connect, desk, feeds, inTrouble, isAcked, journal, link, page, PAGES, selected, setPage, setPlayhead, setRelation, playhead, relation, rev, stats, theatre, type Page } from './state'
 import './lib/chime'
 import { PAGE } from './lib/icons'
 import { isOn, station } from './lib/tuner'
@@ -103,7 +103,7 @@ function Rail() {
     alerts: String(alerts().filter((e) => e.level >= 2).length || ''),
     links: String(analysis()?.relations.filter((r) => r.grade === 'consistent' || r.grade === 'stated').length || ''),
     report: desk()?.busy ? '…' : '',
-    system: String(feeds.filter((f) => f.state === 'failing' || f.state === 'resting').length || ''),
+    system: String(feeds.filter(inTrouble).length || ''),
     log: String(journal().filter((e) => e.lv >= 2 && e.cat !== 'event' && e.t > Date.now() - 3.6e6).length || ''),
     radio: isOn(station()) ? '♪' : '',
   }))

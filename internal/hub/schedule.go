@@ -204,7 +204,7 @@ func (h *Hub) loop(ctx context.Context, s *sources.Source, lane chan struct{}) {
 		// Spread requests out a little, and back off when a service struggles.
 		wait := time.Duration(float64(s.Every) * (0.97 + 0.06*rand.Float64()))
 		if fails > 0 {
-			wait = min(max(s.Every, time.Hour), time.Minute<<min(fails, 10))
+			wait = patience(s.Every, fails)
 			if h.offline() { // nobody is reached, so nobody is bothered
 				wait = time.Minute
 			}
@@ -215,6 +215,15 @@ func (h *Hub) loop(ctx context.Context, s *sources.Source, lane chan struct{}) {
 		}
 		next = time.Now().Add(wait)
 	}
+}
+
+// patience is how long to wait after failed tries. One broken answer is often
+// gone half a minute later, such as a file read while it was being replaced.
+func patience(every time.Duration, fails int) time.Duration {
+	if fails == 1 {
+		return 30 * time.Second
+	}
+	return min(max(every, time.Hour), time.Minute<<min(fails-1, 10))
 }
 
 // offline guesses whether this computer has lost its connection: no feed, of
@@ -280,11 +289,15 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int, retry ti
 		})
 		if !h.reached(!egress.Unreached(err)) {
 			h.log("%s: %v", s.ID, err)
-			level, times := journal.Caution, "" // the first failure is news, the next ones are not
-			if fails > 1 {
-				level, times = journal.Routine, fmt.Sprintf(" (try %d)", fails)
+			// The second failure in a row is news. The first may be a slip, and the later ones repeat it.
+			level, how := journal.Routine, fmt.Sprintf("failed %d times in a row", fails)
+			switch fails {
+			case 1:
+				how = "gave no usable answer and is asked again"
+			case 2:
+				level, how = journal.Caution, "failed twice"
 			}
-			h.Journal.Addf("feed", level, s.ID, "page:system", "%s failed%s: %s", s.Name, times, clip(err.Error()))
+			h.Journal.Addf("feed", level, s.ID, "page:system", "%s %s: %s", s.Name, how, clip(err.Error()))
 		}
 		return fails, 0
 	}

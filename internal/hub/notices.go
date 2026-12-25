@@ -94,7 +94,8 @@ func (h *Hub) links(a, was *correlate.Analysis) {
 	}
 	n := 0
 	for _, r := range a.Relations {
-		if known[r.ID] {
+		// Pairs that chance explains, and everyday sequences, are on the Links page only.
+		if known[r.ID] || r.Grade != correlate.Stated && r.Grade != correlate.Consistent {
 			continue
 		}
 		if n++; n <= mostLinks {
@@ -322,13 +323,8 @@ func (h *Hub) delivered(s *sources.Source, r *sources.Result, changed int, took 
 	}
 	text += fmt.Sprintf(" (%.1f s)", took.Seconds())
 	level := journal.Routine
-	if fails > 0 {
-		level = journal.Note
-		tries := "one failed try"
-		if fails > 1 {
-			tries = fmt.Sprintf("%d failed tries", fails)
-		}
-		text = s.Name + " answers again after " + tries
+	if fails > 1 { // a single failure was not reported as one
+		level, text = journal.Note, fmt.Sprintf("%s answers again after %d failed tries", s.Name, fails)
 	}
 	h.Journal.Add("feed", level, s.ID, "page:system", text)
 }

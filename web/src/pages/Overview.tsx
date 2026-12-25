@@ -1,5 +1,5 @@
 import { createMemo, createResource, createSignal, For, Show, type JSX } from 'solid-js'
-import type { Advice, Airports, Buoys, City, Entry, Ev, Faa, Fleet, Guide as Local, Ice, Kev, Kind, Launch, Metar, Nino, Series, Sigmet, Station, Uprooted, Warming, Wiki } from '../lib/types'
+import type { Advice, Airports, Buoys, City, Entry, Ev, Faa, Feed, Fleet, Guide as Local, Ice, Kev, Kind, Launch, Metar, Nino, Series, Sigmet, Station, Uprooted, Warming, Wiki } from '../lib/types'
 import { ADVICE, adviceLevel, briefly, factOf, numbersOf } from '../lib/facts'
 import { airportName, CATEGORIES, CATEGORY, hazard, inCountry, nearestReport } from '../lib/flying'
 import { ago, airInk, aqi, clock, compass, describeAge, isoDay, measure, num, plural, short, signed, sky, span, stormScale, utc, utcDay, xrayClass } from '../lib/fmt'
@@ -10,7 +10,7 @@ import { population, worldPopulation } from '../lib/people'
 import { AMBER, INK, LEVEL_INK, RED } from '../lib/theme'
 import { isOn, toggle } from '../lib/tuner'
 import {
-  activeAll, alerts, analysis, asleep, beat, blind, boot, chooseCity, chooseEvent, chooseTheatre, cityNow, countryName, data, events, fed, feeds, follow, get, inScope, journal, live, none, now, place, rev, safety, setPage, settings, stats, theatre, time, type Page,
+  activeAll, alerts, analysis, asleep, beat, blind, boot, chooseCity, chooseEvent, chooseTheatre, cityNow, countryName, data, events, fed, feeds, follow, get, inScope, inTrouble, journal, live, none, now, place, rev, safety, setPage, settings, stats, theatre, time, type Page,
 } from '../state'
 import { useWidth, Glyph, Icon, Live } from '../ui/bits'
 import { Spark, type Pt } from '../ui/chart'
@@ -480,12 +480,12 @@ function Listen(p: { iso: string }) {
 function Feeds() {
   const all = createMemo(() => feeds.filter((f) => f.every > 0 || f.id === 'emsc-live'))
   const [at, setAt] = createSignal('')
-  const kind = (s: string) => ({ ok: 'ok', done: 'ok', running: 'run', failing: 'bad', resting: 'bad' })[s] ?? 'wait'
-  const down = () => all().filter((f) => kind(f.state) === 'bad')
+  const kind = (f: Feed) => (inTrouble(f) ? 'bad' : ({ ok: 'ok', done: 'ok', running: 'run' } as Record<string, string>)[f.state] ?? 'wait')
+  const down = () => all().filter(inTrouble)
   const begun = () => all().every((f) => f.last || (f.state !== 'waiting' && f.state !== 'running'))
   return (
     <Tile name="Feeds" page="system" side={down().length ? <span class="l2">{down().length} down</span> : begun() ? <span class="good">all working</span> : 'starting'}>
-      <div class="dots" style={{ margin: '4px 0 5px' }} onPointerLeave={() => setAt('')}><For each={all()}>{(f) => <i class={kind(f.state)} title={f.name} onPointerEnter={() => setAt(`${f.name}: ${f.last ? `${span(now() - f.last)} ago` : f.state}`)} />}</For></div>
+      <div class="dots" style={{ margin: '4px 0 5px' }} onPointerLeave={() => setAt('')}><For each={all()}>{(f) => <i class={kind(f)} title={f.name} onPointerEnter={() => setAt(`${f.name}: ${f.last ? `${span(now() - f.last)} ago` : f.state}`)} />}</For></div>
       <p class="dim cut" style={{ 'font-size': '10px' }}>{at() || (down().length ? down().map((f) => f.name).join(', ') : `${all().length} sources, each at its own pace`)}</p>
       <p class="dim" style={{ 'font-size': '10px' }}>{num(events.size && (rev(), events.size))} events on record</p>
     </Tile>

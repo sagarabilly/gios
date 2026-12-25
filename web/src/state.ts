@@ -125,18 +125,22 @@ export const fed = (...ids: string[]) => feeds.filter((f) => ids.includes(f.id))
 
 /**
  * Who speaks for each kind of event. One feed of every group is needed: with a
- * whole group silent, an empty list says nothing about the world.
+ * whole group silent, an empty list says nothing about the world. Feeds that
+ * cover only a part of it, like the US hurricane centre, do not count.
  */
 const SPEAKS: Record<Kind, string[][]> = {
-  quake: [['usgs', 'emsc']], tsunami: [['tsu-pac'], ['tsu-us']], volcano: [['gvp', 'hans']], storm: [['gdacs', 'nhc']], flood: [['gdacs'], ['wmo']], weather: [['nws'], ['wmo']],
+  quake: [['usgs', 'emsc']], tsunami: [['tsu-pac'], ['tsu-us']], volcano: [['gvp']], storm: [['gdacs']], flood: [['gdacs'], ['wmo']], weather: [['nws'], ['wmo']],
   fire: [['firms']], air: [['openmeteo-air']], drought: [['gdacs']], space: [['swpc-kp'], ['swpc-xray']], outage: [['ioda']], unrest: [['gdelt']], health: [['who']],
   object: [['cad'], ['fireball']], news: [['news']],
 }
 /**
  * Feeds that cannot judge before they have seen the past: until a week of
- * fires has shown which heat never goes out, any gas flare may be a wildfire.
+ * fires has shown which heat never goes out, any gas flare may be a wildfire,
+ * and until a month of air is known, nobody can say what is usual in a city.
  */
-const LEARNS: Record<string, string> = { firms: 'firms-week' }
+const LEARNS: Record<string, string> = { firms: 'firms-week', 'openmeteo-air': 'city-month' }
+/** A feed that rests, or that failed more than once in a row. A single broken answer is asked for again at once. */
+export const inTrouble = (f: Feed) => f.state === 'resting' || (f.fails > 1 && f.state !== 'idle')
 const fresh = (f: Feed, t: number) => f.last > 0 && t - f.last <= Math.max(4 * f.every, 3600)
 /** Live feeds that have not delivered lately. */
 export const silent = createRoot(() => createMemo(() => feeds.filter((f) => f.every > 0 && f.state !== 'idle' && !fresh(f, beat()))))

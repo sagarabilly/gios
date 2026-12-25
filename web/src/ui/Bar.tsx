@@ -1,14 +1,14 @@
 import { createMemo, For } from 'solid-js'
 import type { Level } from '../lib/types'
 import { clock, plural, utc, utcDay } from '../lib/fmt'
-import { acknowledge, alerts, blind, boot, city, feeds, hushed, inScope, isAcked, kinds, link, live, now, setPage, soloKind, tallies, theatreInfo } from '../state'
+import { acknowledge, alerts, blind, boot, city, feeds, hushed, inScope, inTrouble, isAcked, kinds, link, live, now, setPage, soloKind, tallies, theatreInfo } from '../state'
 
 /** The warning lights along the top. Dark means nothing to worry about, hatched means that GIOS cannot tell. */
 export function Bar(p: { test: boolean; onSearch: () => void }) {
   const lights = createMemo(() => (boot()?.kinds ?? []).filter((k) => k.kind !== 'news'))
   const here = () => city() ?? theatreInfo()?.cities[0]
   const history = createMemo(() => feeds.filter((f) => !f.every && (f.state === 'waiting' || f.state === 'running')).length)
-  const failing = createMemo(() => feeds.filter((f) => f.state === 'failing' || f.state === 'resting').length)
+  const failing = createMemo(() => feeds.filter(inTrouble).length)
   const state = createMemo<[word: string, small: string, ink: 'amber' | 'green', why?: string]>(() => {
     if (link() === 'lost') return ['Stopped', 'no program', 'amber', 'This window has lost the GIOS program behind it. It tries again by itself.']
     if (link() === 'starting' || hushed() === 'waiting') return ['Starting', 'asking feeds', 'green']

@@ -5,7 +5,7 @@ import { homeCity } from '../lib/home'
 import { PAGE } from '../lib/icons'
 import { allowed, setNotify } from '../lib/notify'
 import { setVolume } from '../lib/tuner'
-import { beat, boot, events, feeds, get, link, now, PAGES, rev, setPage, setSetting, settings, type Page } from '../state'
+import { beat, boot, events, feeds, get, inTrouble, link, now, PAGES, rev, setPage, setSetting, settings, type Page } from '../state'
 import { Choice, Key, Out } from '../ui/bits'
 import { chime, setSound, sound } from '../lib/chime'
 
@@ -24,7 +24,7 @@ export function System() {
   const live = createMemo(() => feeds.filter((f) => f.every > 0 || f.id === 'emsc-live'))
   const past = createMemo(() => feeds.filter((f) => !(f.every > 0 || f.id === 'emsc-live')))
   const asked = createMemo(() => feeds.filter((f) => f.state !== 'idle').length) // idle ones are read only while needed
-  const down = createMemo(() => feeds.filter((f) => f.state === 'failing' || f.state === 'resting').length)
+  const down = createMemo(() => feeds.filter(inTrouble).length)
   const sum = (k: 'requests' | 'bytes') => (src.latest?.hosts ?? []).reduce((a, h) => a + h[k], 0)
   return (
     <>
@@ -77,7 +77,7 @@ function FeedTable(p: { list: Feed[]; title: string }) {
         <tbody><For each={p.list}>{(f) => (
           <>
             <tr class="go" aria-expanded={open() === f.id} onClick={() => setOpen(open() === f.id ? null : f.id)}>
-              <td class="cut"><button class="pick">{f.name}</button></td><td class="cut dim">{f.org}</td><td class={`fit ${STATE[f.state][1]}`}>{STATE[f.state][0]}</td><td class="n fit dim">{f.count ? num(f.count) : '·'}</td><td class="n fit dim">{f.every ? span(f.every) : f.id === 'emsc-live' ? 'live' : 'once'}</td><td class="n fit">{f.last ? span(now() - f.last) : '–'}</td>
+              <td class="cut"><button class="pick">{f.name}</button></td><td class="cut dim">{f.org}</td><td class={`fit ${f.fails === 1 ? '' : STATE[f.state][1]}`}>{f.state === 'failing' && f.fails === 1 ? 'Trying again' : STATE[f.state][0]}</td><td class="n fit dim">{f.count ? num(f.count) : '·'}</td><td class="n fit dim">{f.every ? span(f.every) : f.id === 'emsc-live' ? 'live' : 'once'}</td><td class="n fit">{f.last ? span(now() - f.last) : '–'}</td>
             </tr>
             <Show when={open() === f.id}>
               <tr><td colspan="6" class="all" style={{ padding: '7px 10px 9px', background: 'var(--raise)' }}>

@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"gios/internal/correlate"
 	"gios/internal/egress"
 	"gios/internal/geo"
 	"gios/internal/journal"
@@ -295,6 +297,39 @@ func TestLostConnection(t *testing.T) {
 	}
 }
 
+func TestOneBrokenAnswerIsNoAlarm(t *testing.T) {
+	r := newRig(t)
+	r.keepJournal()
+	var bad error
+	list := []sources.Source{{ID: "a", Name: "A", Every: time.Minute, Fetch: func(context.Context, *sources.Env) (*sources.Result, error) { return &sources.Result{}, bad }}}
+	r.enrol(list)
+	try := func(err error) { bad = err; r.fetch(context.Background(), &list[0]) }
+	loud := func() (out []string) {
+		for _, e := range r.Journal.All() {
+			if e.Level > journal.Routine {
+				out = append(out, e.Text)
+			}
+		}
+		return out
+	}
+	broken := errors.New("unexpected end of JSON input")
+	try(broken)
+	try(nil)
+	if l := loud(); len(l) != 0 {
+		t.Errorf("one slip was reported: %q", l)
+	}
+	for range 3 {
+		try(broken)
+	}
+	try(nil)
+	if l := loud(); !slices.Equal(l, []string{"A failed twice: unexpected end of JSON input", "A answers again after 3 failed tries"}) {
+		t.Errorf("%q", l)
+	}
+	if a, b, c := patience(time.Minute, 1), patience(time.Minute, 2), patience(time.Minute, 20); a != 30*time.Second || b != 2*time.Minute || c != time.Hour {
+		t.Errorf("waits %v, %v, %v", a, b, c)
+	}
+}
+
 func TestHealthSurvivesARestart(t *testing.T) {
 	r := newRig(t)
 	list := []sources.Source{{ID: "usgs", Name: "USGS", Every: time.Minute}, {ID: "firms", Name: "FIRMS", Every: time.Hour}, {ID: "who", Name: "WHO", Every: time.Hour}}
@@ -338,6 +373,22 @@ func (r *rig) keepJournal() {
 		r.t.Fatal(err)
 	}
 	r.Journal = j
+}
+
+func TestJournalTellsOnlyOfLinksBeyondCoincidence(t *testing.T) {
+	r := newRig(t)
+	r.keepJournal()
+	rel := func(id string, g correlate.Grade) correlate.Relation {
+		return correlate.Relation{ID: id, Grade: g, Statement: id}
+	}
+	first := &correlate.Analysis{Relations: []correlate.Relation{rel("known", correlate.Stated)}}
+	next := &correlate.Analysis{Relations: append(first.Relations, rel("luck", correlate.Chance), rel("aftershock", correlate.Sequence), rel("headline", correlate.Coverage), rel("shock", correlate.Stated), rel("flood", correlate.Consistent))}
+	r.links(first, nil)
+	r.links(next, first)
+	r.links(next, next)
+	if l := r.lines("engine"); len(l) != 4 || l[2] != "New link: shock" || l[3] != "New link: flood" {
+		t.Errorf("%q", l)
+	}
 }
 
 func TestJournalTellsOfNewAndWorseEvents(t *testing.T) {
