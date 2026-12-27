@@ -587,14 +587,18 @@ func nameFire(env *Env, e *model.Event, what string) {
 	}
 }
 
-// Rename gives a fire that an older version stored the name it would get today.
-func Rename(env *Env, e *model.Event) {
+// Renew brings an event that an older version stored up to date, or tells that
+// it should be left behind. A fire gets the name it would have today.
+func Renew(env *Env, e *model.Event) (keep bool) {
 	switch {
+	case e.Src == "gdelt":
+		return renewNews(env, e)
 	case e.Src == "firms" && e.Kind == model.Fire:
 		nameFire(env, e, "Fire cluster")
 	case strings.HasPrefix(e.Title, "Wildfire in ") && e.Kind == model.Fire && e.Geo:
 		nameFire(env, e, "Wildfire")
 	}
+	return true
 }
 
 func finishFires(env *Env, events []*model.Event) []*model.Event {

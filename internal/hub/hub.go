@@ -99,8 +99,7 @@ func (h *Hub) Load(ctx context.Context) error {
 	}
 	h.mu.Lock()
 	for _, e := range events {
-		if k := keep[e.Kind]; k == 0 || max(e.T1, e.T0) > h.now()-k {
-			sources.Rename(h.env, e)
+		if k := keep[e.Kind]; (k == 0 || max(e.T1, e.T0) > h.now()-k) && sources.Renew(h.env, e) {
 			h.put(e)
 		}
 	}

@@ -38,6 +38,7 @@ Everything that moves: aircraft, ships, prices and power. Any country can join t
 - Aircraft over a city come from adsb.fi, with a daily limit. Version 2 could ask adsb.lol more often than its free service allows.
 - Without internet the header says so within seconds, old figures say how old they are, and aircraft of hours ago are no longer drawn as if they were still flying. The Planet page can be opened before its data has arrived.
 - Memory no longer grows with every place, event and forecast that is opened.
+- "Armed violence reports, White House": the software that reads the news often takes the place where somebody speaks about a war for the place of the war. Violence in a capital now counts only if it was aimed at that country.
 - A broken thermometer could be the hottest or coldest place of a country.
 - Airports outside North America have their whole names: Jakarta has Soekarno-Hatta, not Hatta.
 - Figures of countries that are more than five years old show their year.

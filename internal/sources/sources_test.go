@@ -237,6 +237,60 @@ func TestUnrestNeedsThreeOutlets(t *testing.T) {
 	}
 }
 
+// TestAWarIsNotWhereOneSpeaksOfIt: on 27 December 2026 sixteen outlets had
+// "armed violence" at the White House, because it spoke about strikes on Iran.
+func TestAWarIsNotWhereOneSpeaksOfIt(t *testing.T) {
+	capitol, moscow, kyiv := [2]float64{38.89, -77.04}, [2]float64{55.75, 37.62}, [2]float64{50.45, 30.52}
+	for _, c := range []struct {
+		root, place, iso3, by, on string
+		at                        [2]float64
+		title                     string // nothing if it must not be shown
+	}{
+		{"19", "White House, District of Columbia, United States", "USA", "USA", "IRN", capitol, ""},
+		{"19", "White House, District of Columbia, United States", "USA", "", "USA", capitol, ""},
+		{"14", "White House, District of Columbia, United States", "USA", "", "USA", capitol, "Protest reports, White House, United States"},
+		{"19", "Washington, District of Columbia, United States", "USA", "USA", "", capitol, ""},
+		{"19", "Washington, District of Columbia, United States", "USA", "", "USA", capitol, "Armed violence reports, Washington, United States"},
+		{"19", "Moscow, Moskva, Russia", "RUS", "RUS", "UKR", moscow, ""},
+		{"19", "Moscow, Moskva, Russia", "RUS", "UKR", "RUS", moscow, "Armed violence reports, Moscow, Russia"},
+		{"14", "Kremlin, Moskva, Russia", "RUS", "", "", moscow, "Protest reports, Moscow, Russia"},
+		{"19", "Kiev, Kyyiv, Misto, Ukraine", "UKR", "RUS", "UKR", kyiv, "Armed violence reports, Kyiv, Ukraine"},
+		{"19", "Kherson, Khersons'ka Oblast', Ukraine", "UKR", "RUS", "", [2]float64{46.65, 32.61}, "Armed violence reports, Kherson, Ukraine"}, // no capital
+		{"19", "Porvoo, Uusimaa Region, Finland", "FIN", "FIN", "RUS", [2]float64{60.39, 25.66}, ""},
+		{"19", "Gaza, Israel (general), Israel", "ISR", "ISR", "PSE", [2]float64{31.5, 34.46}, "Armed violence reports, Gaza, Palestine"}, // our map knows better
+		{"19", "Cairo, Al Qahirah, Egypt", "EGY", "ISR", "PSE", [2]float64{30.05, 31.25}, ""},
+		{"19", "Gulma, Kebbi, Nigeria", "NGA", "NGA", "AFR", [2]float64{12.64, 4.36}, "Armed violence reports, Gulma, Nigeria"}, // a region is no country
+	} {
+		var rows []CodedEvent
+		for _, d := range []string{"a.com", "b.com", "c.com"} {
+			rows = append(rows, CodedEvent{Root: c.root, By: c.by, On: c.on, GeoType: 4, Place: c.place, ISO3: c.iso3, Lat: c.at[0], Lon: c.at[1], T: captured.Unix(), Domain: d, URL: "https://" + d + "/x"})
+		}
+		got := ""
+		for _, e := range Unrest(rows, world) {
+			got = e.Title
+			if e.Props = map[string]any{"rule": float64(newsRule)}; !Renew(&Env{Geo: world}, e) {
+				t.Errorf("%s does not survive a restart", e.Title)
+			}
+		}
+		if got != c.title {
+			t.Errorf("%s against %q in %s: %q, want %q", c.by, c.on, c.place, got, c.title)
+		}
+	}
+	for place, stays := range map[string]bool{"White House, United States": false, "Washington, United States": false, "Chicago, United States": true} {
+		at := capitol
+		if place[0] == 'C' {
+			at = [2]float64{41.88, -87.63}
+		}
+		e := &model.Event{Src: "gdelt", Kind: model.Unrest, Place: place, ISO3: "USA", Lat: at[0], Lon: at[1], Props: map[string]any{"type": "Armed violence"}}
+		if Renew(&Env{Geo: world}, e) != stays {
+			t.Errorf("stored by version 2: %s stays %v", place, !stays)
+		}
+		if e.Props["type"] = "Protest"; !Renew(&Env{Geo: world}, e) {
+			t.Errorf("a protest in %s was left behind", place)
+		}
+	}
+}
+
 func TestHeadlines(t *testing.T) {
 	for _, id := range []string{"bbc", "dw", "guardian", "antara", "un"} {
 		for _, o := range outlets {
@@ -453,10 +507,10 @@ func TestAFireIsNamedByWhereItBurns(t *testing.T) {
 		t.Errorf("%q and %q", e[0].Title, e[1].Title)
 	}
 	old := &model.Event{Src: "firms", Kind: model.Fire, Title: "Fire cluster, Ghana", ISO3: "GHA", Geo: true, Lat: 9.63, Lon: -0.81}
-	if Rename(&Env{Geo: world}, old); old.Title != e[0].Title {
+	if Renew(&Env{Geo: world}, old); old.Title != e[0].Title {
 		t.Errorf("stored by an older version: %q", old.Title)
 	}
-	if Rename(&Env{Geo: world}, own); own.Title != "Hutchinson Wildfire, Hutchinson, Texas" {
+	if Renew(&Env{Geo: world}, own); own.Title != "Hutchinson Wildfire, Hutchinson, Texas" {
 		t.Errorf("a fire with its own name became %q", own.Title)
 	}
 }

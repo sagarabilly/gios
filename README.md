@@ -157,7 +157,7 @@ Prices and traffic are left out on purpose. They react to everything, so a searc
 - **Ships are live only where they are published,** see [above](#optional-ships-on-most-coasts). Ports and straits are counted by the IMF, about a week late.
 - **Weather warnings are uneven.** So far none has come from India, Pakistan, Nigeria, Brazil, Bangladesh, Ethiopia or Japan through the worldwide feed GIOS uses. The country view says so.
 - **Air quality** comes from a global model, not from sensors in the street.
-- **Civil unrest** is coded by software from news text and can be misplaced or wrong. It never rises above the lowest alert level.
+- **Civil unrest** is coded by software from news text and can be misplaced or wrong. That software likes to put a war where somebody speaks about it, so GIOS counts violence in a capital only if it was aimed at that country. It never rises above the lowest alert level.
 - **Rain radar** covers only some regions, and an empty picture does not prove a dry sky.
 - **Some questions about relationships** need weeks or months of record before they can be answered.
 - **Borders** come from Natural Earth, which draws who controls land in practice. That is not a statement about who should.

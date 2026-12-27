@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,7 @@ import (
 type CodedEvent struct {
 	Root     string // CAMEO root code: 14 protest, 19 fight, 20 mass violence
 	Base     string // CAMEO base code: 183 is a bombing
+	By, On   string // the countries of who acts and of whom it is aimed at, where the software knew them
 	Mentions int
 	Sources  int
 	Articles int
@@ -69,7 +71,7 @@ func ParseGDELT(b []byte, g *geo.DB) ([]CodedEvent, error) {
 			continue
 		}
 		e := CodedEvent{
-			Root: c[28], Base: c[27], Mentions: int(numOr(c[31], 0)), Sources: int(numOr(c[32], 0)), Articles: int(numOr(c[33], 0)), Tone: numOr(c[34], 0),
+			Root: c[28], Base: c[27], By: c[7], On: c[17], Mentions: int(numOr(c[31], 0)), Sources: int(numOr(c[32], 0)), Articles: int(numOr(c[33], 0)), Tone: numOr(c[34], 0),
 			GeoType: int(numOr(c[51], 0)), Place: plain(c[52], 80), Lat: num(c[56]), Lon: num(c[57]), T: at.Unix(), URL: safeURL(strings.TrimSpace(c[60])),
 		}
 		if ct := g.ByFIPS(c[53]); ct != nil {
@@ -79,7 +81,7 @@ func ParseGDELT(b []byte, g *geo.DB) ([]CodedEvent, error) {
 			e.Domain = strings.TrimPrefix(u.Hostname(), "www.")
 		}
 		// A piece of a line keeps the whole line in memory, so copy what stays.
-		for _, s := range []*string{&e.Root, &e.Base, &e.Place, &e.URL, &e.Domain} {
+		for _, s := range []*string{&e.Root, &e.Base, &e.By, &e.On, &e.Place, &e.URL, &e.Domain} {
 			*s = strings.Clone(*s)
 		}
 		out = append(out, e)
@@ -109,6 +111,8 @@ func Unrest(rows []CodedEvent, g *geo.DB) []*model.Event {
 		label := "Armed violence"
 		if r.Root == "14" {
 			label = "Protest"
+		} else if elsewhere(r, g) {
+			continue
 		}
 		k := fmt.Sprintf("%s|%.1f|%.1f|%d", label, r.Lat, r.Lon, r.T/86400)
 		c := cells[k]
@@ -129,7 +133,8 @@ func Unrest(rows []CodedEvent, g *geo.DB) []*model.Event {
 		if n < 3 {
 			continue
 		}
-		short := strings.SplitN(c.place, ",", 2)[0]
+		short, _, _ := strings.Cut(c.place, ",")
+		short = cmp.Or(presentNames[short], short)
 		country, iso := strings.TrimSpace(c.place[strings.LastIndex(c.place, ",")+1:]), c.iso3
 		if x := g.At(c.lat, c.lon); x != nil { // our own map outranks the coder's label
 			country, iso = x.Name, x.ISO3
@@ -141,11 +146,50 @@ func Unrest(rows []CodedEvent, g *geo.DB) []*model.Event {
 		out = append(out, &model.Event{
 			ID: "gdelt:" + hash(k), Src: "gdelt", Kind: model.Unrest, Title: fmt.Sprintf("%s reports, %s", c.label, where), Place: where,
 			T0: c.t0, T1: c.t1, Upd: c.t1, Geo: true, Lat: round(c.lat, 3), Lon: round(c.lon, 3), ISO3: iso, Mag: float64(n), Unit: "outlets", URL: c.link,
-			Props: map[string]any{"articles": len(c.stories), "coded": true, "type": c.label},
+			Props: map[string]any{"articles": len(c.stories), "coded": true, "type": c.label, "rule": newsRule},
 		})
 	}
 	return out
 }
+
+// Places that stand in the news for those who speak there.
+var speakers = map[string]bool{"White House": true, "Pentagon": true, "Capitol Hill": true, "State Department": true, "Kremlin": true, "Downing Street": true, "Whitehall": true, "Westminster": true}
+
+// elsewhere tells whether violence was hardly where the software has placed it.
+// Governments speak about wars far away, and the software then often takes the
+// place of the speaker for the place of the war: strikes on Iran came from the
+// White House. What is aimed at another country did not happen here, and in a
+// capital only what is aimed at the country itself counts.
+func elsewhere(r CodedEvent, g *geo.DB) bool {
+	land := r.ISO3
+	if c := g.At(r.Lat, r.Lon); c != nil {
+		land = c.ISO3
+	}
+	name, _, _ := strings.Cut(r.Place, ",")
+	return speakers[name] || r.On != land && (g.ByISO3(r.On) != nil || inCapital(g, land, r.Lat, r.Lon))
+}
+
+func inCapital(g *geo.DB, land string, lat, lon float64) bool {
+	towns := g.CitiesOf(land)
+	return len(towns) > 0 && towns[0].Capital && geo.Km(lat, lon, towns[0].Lat, towns[0].Lon) < 25
+}
+
+// newsRule is raised when news is placed in another way than before.
+const newsRule = 2
+
+// renewNews tells whether a report of violence that an older version stored
+// may stay. In a capital nobody can know any more whom it was aimed at. The
+// past week is read once more, which brings back what was true.
+func renewNews(env *Env, e *model.Event) bool {
+	if e.Props["rule"] != nil || e.Props["type"] == "Protest" {
+		return true
+	}
+	name, _, _ := strings.Cut(e.Place, ",")
+	return !speakers[name] && !inCapital(env.Geo, e.ISO3, e.Lat, e.Lon)
+}
+
+// Names on the map of the software that nobody uses for the place today.
+var presentNames = map[string]string{"Kiev": "Kyiv", "Kremlin": "Moscow", "Petersburg": "Saint Petersburg"}
 
 const gdeltStep = 15 * 60
 
@@ -162,7 +206,7 @@ func newGDELT(history time.Duration) func(context.Context, *Env) (*Result, error
 		now := env.Now().Unix()
 		if last == 0 {
 			var old gdeltState
-			if b, _, _ := env.Store.GetKV("gdelt.window"); b != nil && json.Unmarshal(b, &old) == nil {
+			if b, _, _ := env.Store.GetKV("gdelt.window"); b != nil && json.Unmarshal(b, &old) == nil && old.Rule == newsRule {
 				window, last = old.Rows, old.Last
 			}
 			first := now - int64(history.Seconds())
@@ -216,7 +260,7 @@ func newGDELT(history time.Duration) func(context.Context, *Env) (*Result, error
 		res.Same = res.Count == 0
 		if !res.Same {
 			res.Events = Unrest(window, env.Geo)
-			if b, err := json.Marshal(gdeltState{last, window}); err == nil && now-saved > 3600 {
+			if b, err := json.Marshal(gdeltState{newsRule, last, window}); err == nil && now-saved > 3600 {
 				if env.Store.SetKV("gdelt.window", now, b) == nil {
 					saved = now
 				}
@@ -227,6 +271,7 @@ func newGDELT(history time.Duration) func(context.Context, *Env) (*Result, error
 }
 
 type gdeltState struct {
+	Rule int
 	Last int64
 	Rows []CodedEvent
 }
