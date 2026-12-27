@@ -138,8 +138,10 @@ describe('silence is not calm', () => {
   it('tells a first launch from a lost connection', () => {
     s.setFeeds([feed('usgs', -1, { state: 'running' }), feed('emsc', -1, { state: 'waiting' }), feed('gdelt', -1, { state: 'running' })] as never)
     expect([s.hushed(), s.blind().get('quake'), s.none('None.', 'quake')]).toEqual(['waiting', 'waiting', 'Waiting for the first answer.'])
+    expect(s.asleep('usgs', 'gdelt')).toBe(false) // nothing is late yet
     s.setFeeds([feed('usgs', -1, { state: 'failing', fails: 1 }), feed('emsc', -1, { state: 'running', fails: 1 }), feed('gdelt', -1)] as never)
     expect([s.hushed(), s.blind().get('quake'), s.none('None.', 'quake')]).toEqual(['silent', 'silent', expect.stringMatching(/^Not known/)])
+    expect(s.asleep('usgs')).toBe(true)
     s.setFeeds([feed('usgs', 30), feed('gdelt', -1, { state: 'failing', fails: 9 })] as never)
     expect([s.hushed(), s.blind().get('unrest'), s.blind().has('quake')]).toEqual([null, 'silent', false])
   })
@@ -163,7 +165,7 @@ describe('silence is not calm', () => {
   })
   it('does not complain about a feed that waits for a key', () => {
     s.setFeeds([feed('usgs', 60), feed('ships-world', -1, { every: 60, state: 'off', fails: 3 })] as never)
-    expect([s.silent().length, s.hushed(), s.feeds.filter(s.inTrouble).length, s.feeds.filter(s.awake).length]).toEqual([0, null, 0, 1])
+    expect([s.silent().length, s.hushed(), s.feeds.filter(s.inTrouble).length, s.feeds.filter(s.awake).length, s.liveFeeds().length]).toEqual([0, null, 0, 1, 1])
   })
   it('leaves out feeds that rest on purpose, and says nothing about replays', () => {
     s.setFeeds([feed('opensky', -1, { state: 'idle' }), feed('usgs-year', -1, { every: 0 }), feed('usgs', -1)] as never)

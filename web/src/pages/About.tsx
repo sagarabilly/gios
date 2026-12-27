@@ -2,7 +2,7 @@ import more from '../lib/credits.json'
 import { createMemo, createResource, createSignal, For, Match, Show, Switch } from 'solid-js'
 import { num, span, stamp } from '../lib/fmt'
 import { PAGE } from '../lib/icons'
-import { REPO } from '../lib/project'
+import { NEWS, REPO } from '../lib/project'
 import { analysis, events, feeds, get, inTrouble, liveFeeds, now, PAGES, rev, setPage } from '../state'
 import { Logo } from '../ui/Bar'
 import { Choice, Out } from '../ui/bits'
@@ -41,7 +41,7 @@ export function About() {
               </section>
               <section><h3>Pages and keys</h3>
                 <dl class="pairs" style={{ 'margin-top': '4px', gap: '1px 9px' }}><For each={PAGES}>{(k) => <><dt class="mono" style={{ color: 'var(--ink)' }}>{PAGE[k].key.toUpperCase()}</dt><dd class="cut"><button class="pick" onClick={() => setPage(k)}>{PAGE[k].name}</button> <span class="dim">{PAGE[k].about}</span></dd></>}</For>
-                  <dt class="mono" style={{ color: 'var(--ink)' }}>/</dt><dd>Go to any country, city, airport, station or event</dd><dt class="mono" style={{ color: 'var(--ink)' }}>Esc</dt><dd>Step back out</dd><dt class="mono" style={{ color: 'var(--ink)' }}>+ −</dt><dd>With the arrows: turn and zoom the globe</dd>
+                  <dt class="mono" style={{ color: 'var(--ink)' }}>T</dt><dd>Change how GIOS looks</dd><dt class="mono" style={{ color: 'var(--ink)' }}>/</dt><dd>Go to any country, city, flight, ship, share or event</dd><dt class="mono" style={{ color: 'var(--ink)' }}>Esc</dt><dd>Step back out</dd><dt class="mono" style={{ color: 'var(--ink)' }}>+ −</dt><dd>With the arrows: turn and zoom the globe</dd>
                 </dl>
               </section>
             </div>
@@ -85,6 +85,7 @@ export function About() {
                   <Show when={REPO}><dt>Source code</dt><dd><Out url={REPO}>{REPO.replace('https://', '')}</Out>, <Out url={`${REPO}/issues`}>report something wrong</Out></dd></Show>
                   <dt>Licence</dt><dd>MIT. <a href="/licences.txt" target="_blank" rel="noopener">Licences of everything inside</a></dd>
                 </dl>
+                <section><h3>What each version brought</h3><dl class="pairs" style={{ 'margin-top': '4px' }}><For each={NEWS}>{([v, what]) => <><dt class="mono">{v}</dt><dd>{what}</dd></>}</For></dl></section>
                 <section><h3>Built with</h3><p class="note" style={{ 'margin-top': '3px' }}>Go, SQLite, Solid, Three.js, satellite.js, Vite and the B612 typeface, which Airbus had drawn for cockpit screens. All open source.</p>
                   <table class="rows" style={{ 'margin-top': '5px' }}><tbody><For each={x().parts}>{(m) => <tr><td class="cut mono">{m.name}</td><td class="n fit dim">{m.version}</td></tr>}</For></tbody></table>
                 </section>

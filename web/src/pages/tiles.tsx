@@ -144,7 +144,7 @@ export function PowerTile() {
           <Kv k="Without coal, oil, gas" v={`${num(low())}%`} />
           <Show when={!theatre()} fallback={<Kv k={`Most from ${SOURCES[first()[1]].name.toLowerCase()}`} v={`${num((first()[0] / all()) * 100)}%`} />}>
             <Show when={best()[0]}>{(g) => <Kv k={`${g().name}, cleanest`} v={`${num(lowCarbon(g()))}%`} go={open(g().id)} />}</Show>
-            <Show when={best().at(-1)}>{(g) => <Kv k={`${g().name}, least clean`} v={`${num(lowCarbon(g()))}%`} go={open(g().id)} />}</Show>
+            <Show when={best().length > 1 && best().at(-1)}>{(g) => <Kv k={`${g().name}, least clean`} v={`${num(lowCarbon(g()))}%`} go={open(g().id)} />}</Show>
           </Show>
         </Show>
       </Show>

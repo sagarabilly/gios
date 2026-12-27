@@ -22,7 +22,8 @@ const RECORDS: [string, string][] = [['usgs', 'Earthquakes, M 4.5+'], ['gdacs', 
 export function System() {
   const [view, setView] = createSignal<View>('feeds')
   const [src] = createResource(() => Math.floor(beat() / 60), () => get<Source>('/api/sources'))
-  const past = createMemo(() => feeds.filter((f) => !liveFeeds().includes(f)))
+  const past = createMemo(() => feeds.filter((f) => !f.every && !f.live))
+  const locked = createMemo(() => feeds.filter((f) => f.state === 'off'))
   const asked = createMemo(() => feeds.filter(awake).length)
   const down = createMemo(() => feeds.filter(inTrouble).length)
   const sum = (k: 'requests' | 'bytes') => (src.latest?.hosts ?? []).reduce((a, h) => a + h[k], 0)
@@ -40,6 +41,7 @@ export function System() {
         <Show when={src.latest?.aside.length}><p class="note">A damaged database was found when GIOS started, so a new one was begun. The old one is still in the data folder as {src.latest!.aside.join(', ')}. Delete it if you do not need its past reports.</p></Show>
         <Show when={view() === 'feeds'}>
           <FeedTable list={liveFeeds()} title={`Live feeds, ${liveFeeds().length}`} />
+          <Show when={locked().length}><FeedTable list={locked()} title="Only with a free key of your own, see Settings" /></Show>
           <FeedTable list={past()} title="History, downloaded once" />
           <section>
             <h3>How far back each record is complete</h3>

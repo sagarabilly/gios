@@ -125,8 +125,8 @@ function apply(d: { seq: number; up?: Ev[]; gone?: string[] }) {
 // ------------------------------------------------- feeds and shared data
 
 export const [feeds, setFeeds] = createStore<Feed[]>([])
-/** The feeds that keep coming, without the one-off readings of the past. Every page counts these. */
-export const liveFeeds = createRoot(() => createMemo(() => feeds.filter((f) => f.every > 0 || f.live)))
+/** The feeds that keep coming, without the one-off readings of the past and what waits for a key. Every page counts these. */
+export const liveFeeds = createRoot(() => createMemo(() => feeds.filter((f) => (f.every > 0 || f.live) && f.state !== 'off')))
 /** Changes whenever one of these feeds delivers, so charts refresh with their data. */
 export const fed = (...ids: string[]) => feeds.filter((f) => ids.includes(f.id)).map((f) => f.last).join()
 
@@ -197,8 +197,8 @@ export const hushed = createRoot(() =>
     return quiet.filter(early).length * 2 > quiet.length ? 'waiting' : 'silent'
   }),
 )
-/** Whether any of these feeds has kept silent for too long to trust what is missing from its data. */
-export const asleep = (...ids: string[]) => silent().some((f) => ids.includes(f.id))
+/** Whether any of these feeds has kept silent for too long to trust what is missing from its data. One on its very first request has not. */
+export const asleep = (...ids: string[]) => silent().some((f) => ids.includes(f.id) && !early(f))
 /** What stands where a list is empty: the calm words only if someone would have told otherwise. */
 export const none = (calm: string, ...of: Kind[]) => {
   const why = of.map((k) => blind().get(k))

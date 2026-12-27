@@ -62,6 +62,8 @@ export class Hud {
     c.lineJoin = 'round'
     c.textBaseline = 'middle'
     this.taken = [...this.covered()]
+    const hoop = g.ringed && g.project(vec(g.ringed.lat, g.ringed.lon))
+    if (hoop) { const { r } = g.ringed!; this.taken.push([hoop[0] - r, hoop[1] - r, 2 * r, 2 * r]) } // no lettering under the ring
     const alt = g.view.alt
     this.petals(alt)
     this.bezel(alt)
@@ -198,7 +200,7 @@ export class Hud {
     this.label(clip(e.title, 44), s, pen.ink, 22)
   }
 
-  /** Letters a point where there is room: right of it, left, above or below. */
+  /** Letters a point where there is room: right of it, left, above or below. The gap leaves space for the ring that the point gets when it is chosen. */
   private label(words: string, [x, y]: readonly number[], ink: string, gap = 14): boolean {
     const w = this.c.measureText(words).width
     for (const [dx, dy] of [[gap, 0], [-gap - w, 0], [-w / 2, -gap - 3], [-w / 2, gap + 3]]) {
@@ -340,7 +342,7 @@ export class Hud {
     c.textAlign = 'left'
     for (const l of g.launches.slice(0, 5)) {
       const s = g.project(vec(l.lat, l.lon))
-      if (s) this.label(`${clip(l.rocket, 22)}  ${countdown(l, g.time)}`, s, pen.magenta, 10)
+      if (s) this.label(`${clip(l.rocket, 22)}  ${countdown(l, g.time)}`, s, pen.magenta, 15)
     }
   }
 
@@ -358,7 +360,7 @@ export class Hud {
       const s = g.project(vec(m.lat[i], m.lon[i]))
       if (!s || s[0] < 0 || s[1] < 0 || s[0] > g.width || s[1] > g.height) continue
       const more = alt < 0.24 ? [m.temp[i] === null ? '' : `${num(m.temp[i])}°`, m.spd[i] ? `${num(m.spd[i])}kt` : ''].filter(Boolean).join(' ') : ''
-      if (this.label(`${g.ports[m.id[i]]?.[1] || m.id[i]}${more ? ' ' + more : ''}`, s, alpha(pen.ink, 0.82), 8) && ++n > 90) return
+      if (this.label(`${g.ports[m.id[i]]?.[1] || m.id[i]}${more ? ' ' + more : ''}`, s, alpha(pen.ink, 0.82), 13) && ++n > 90) return
     }
   }
 
@@ -557,7 +559,7 @@ export class Hud {
     for (const [i, s] of this.around(l.id.length, l.lat, l.lon, (k) => g.shipAt(k), alt)) {
       const on = l.id[i] === g.pickedShip
       c.font = `${on ? 700 : 400} 10px ${FONT}`
-      if (l.name[i] && this.label(clip(l.name[i], 24), s, on ? pen.cyan : alpha(pen.ink, 0.86), 10) && ++n > 60) return
+      if (l.name[i] && this.label(clip(l.name[i], 24), s, on ? pen.cyan : alpha(pen.ink, 0.86), 16) && ++n > 60) return
     }
   }
 
@@ -607,7 +609,7 @@ export class Hud {
       if (!s || (alt > 1.6 && x.usual < 40 && k > 0.5)) continue
       c.font = `10.5px ${FONT}`
       const day = lately(x.n)
-      this.label(`${x.name.replace(/ ?\bStrait( of)?\b ?/, '')}  ${num(day, day < 20 ? 1 : 0)} a day${Math.abs(k - 1) >= 0.2 ? `, ${change((k - 1) * 100, 0)}` : ''}`, s, empty(x) ? pen.amber : pen.ink, 11)
+      this.label(`${x.name.replace(/ ?\bStrait( of)?\b ?/, '')}  ${num(day, day < 20 ? 1 : 0)} a day${Math.abs(k - 1) >= 0.2 ? `, ${change((k - 1) * 100, 0)}` : ''}`, s, empty(x) ? pen.amber : pen.ink, 17)
     }
   }
   /** The largest ports by name, more of them the closer one looks. */
@@ -619,7 +621,7 @@ export class Hud {
     const least = alt > 0.4 ? 9000 : alt > 0.2 ? 2500 : 0
     let n = 0
     for (const [i, s] of this.around(p.id.length, p.lat, p.lon, (k) => [p.lat[k], p.lon[k]], alt).sort((a, b) => p.year[b[0]] - p.year[a[0]]))
-      if (p.year[i] >= least && this.label(p.name[i], s, alpha(pen.title, 0.95), 7 + Math.sqrt(p.year[i]) * 0.04) && ++n > 50) return
+      if (p.year[i] >= least && this.label(p.name[i], s, alpha(pen.title, 0.95), 12 + Math.sqrt(p.year[i]) * 0.05) && ++n > 50) return
   }
   private exchanges() {
     const { g, c } = this
@@ -628,7 +630,7 @@ export class Hud {
     for (const { x, on } of list) {
       const s = g.project(vec(x.lat, x.lon))
       c.font = `${on ? 700 : 400} 10.5px ${FONT}`
-      if (s) this.label(x.city, s, on ? pen.green : pen.dim, 9)
+      if (s) this.label(x.city, s, on ? pen.green : pen.dim, 13)
     }
   }
 }
