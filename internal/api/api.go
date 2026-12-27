@@ -36,6 +36,8 @@ type Server struct {
 	UI     fs.FS
 	Cache  string // directory for map and imagery tiles
 	DB     string // the database file, for its size
+	Build  string // tells a page or a second launch that this is another program
+	Quit   func() // stops the program
 	Log    func(string, ...any)
 	memo   sync.Map // short-lived answers
 	flight flight
@@ -62,6 +64,10 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/reports", s.reports)
 	m.HandleFunc("GET /api/report", s.report)
 	m.HandleFunc("POST /api/report", s.write)
+	m.HandleFunc("POST /api/quit", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+		s.Quit()
+	})
 	s.more(m)
 	s.live(m)
 	m.HandleFunc("GET /", s.static)
@@ -143,7 +149,7 @@ func (s *Server) boot(w http.ResponseWriter, _ *http.Request) {
 	for k, l := range sources.Layers {
 		layers[k] = map[string]any{"max": l.Max, "step": l.Step, "lag": l.Lag}
 	}
-	s.json(w, map[string]any{"app": "gios", "version": Version, "now": s.Env.Now().Unix(), "theatres": ts, "countries": names, "zones": s.Env.Geo.Zones(), "spots": spots, "ids": ids, "iso2": twos, "kinds": model.Kinds, "outlets": sources.Outlets(), "layers": layers})
+	s.json(w, map[string]any{"app": "gios", "version": Version, "build": s.Build, "now": s.Env.Now().Unix(), "theatres": ts, "countries": names, "zones": s.Env.Geo.Zones(), "spots": spots, "ids": ids, "iso2": twos, "kinds": model.Kinds, "outlets": sources.Outlets(), "layers": layers})
 }
 
 func (s *Server) snapshot(w http.ResponseWriter, _ *http.Request) {

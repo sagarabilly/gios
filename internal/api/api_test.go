@@ -40,7 +40,7 @@ func newServer(t *testing.T) (*Server, http.Handler) {
 	t.Cleanup(func() { st.Close() })
 	env := &sources.Env{Geo: g, Store: st, Now: time.Now}
 	h := hub.New(env, t.Logf)
-	s := &Server{Hub: h, Env: env, Desk: report.NewDesk(h, env, t.TempDir(), t.Logf), Cache: t.TempDir(), Log: t.Logf,
+	s := &Server{Hub: h, Env: env, Desk: report.NewDesk(h, env, t.TempDir(), t.Logf), Cache: t.TempDir(), Log: t.Logf, Quit: func() {},
 		Radio: radio.New(env, nil), DB: "missing.db", UI: fstest.MapFS{"index.html": {Data: []byte("<title>GIOS</title>")}, "assets/a.js": {Data: []byte("1")}}}
 	return s, s.Handler()
 }
@@ -122,7 +122,9 @@ func TestAnEmptyRecordIsAList(t *testing.T) {
 }
 
 func TestOtherWebsitesAreKeptOut(t *testing.T) {
-	_, h := newServer(t)
+	s, h := newServer(t)
+	stopped := 0
+	s.Quit = func() { stopped++ }
 	for _, c := range []struct {
 		why, method, host, path string
 		headers                 []string
@@ -137,10 +139,17 @@ func TestOtherWebsitesAreKeptOut(t *testing.T) {
 		{"a post without the header", "POST", "127.0.0.1:4600", "/api/report", nil, 403},
 		{"own request for a report", "POST", "127.0.0.1:4600", "/api/report", []string{"X-GIOS", "1"}, 200},
 		{"deleting", "DELETE", "127.0.0.1:4600", "/api/report", []string{"X-GIOS", "1"}, 405},
+		{"another site stopping the program", "POST", "127.0.0.1:4600", "/api/quit", []string{"Sec-Fetch-Site", "cross-site"}, 403},
+		{"stopping it without the header", "POST", "127.0.0.1:4600", "/api/quit", nil, 403},
+		{"stopping it with a link", "GET", "127.0.0.1:4600", "/api/quit", []string{"X-GIOS", "1"}, 404},
+		{"a newer GIOS taking over", "POST", "127.0.0.1:4600", "/api/quit", []string{"X-GIOS", "1"}, 204},
 	} {
 		if w := ask(h, c.method, c.host, c.path, c.headers...); w.Code != c.want {
 			t.Errorf("%s: got %d, want %d", c.why, w.Code, c.want)
 		}
+	}
+	if stopped != 1 {
+		t.Errorf("the program was stopped %d times, want once", stopped)
 	}
 	w := ask(h, "GET", "127.0.0.1:4600", "/")
 	csp := w.Header().Get("Content-Security-Policy")

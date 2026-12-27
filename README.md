@@ -81,10 +81,10 @@ Windows will warn about an unknown publisher, because the program is not signed.
 
 - **First launch:** GIOS also reads up to a year of history. That takes a few minutes and about 110 MB.
 - **After that** it uses about 40 MB an hour while it is open, plus the maps and satellite pictures you look at. Be careful on a phone connection.
-- **Closing the window** stops everything. Starting GIOS twice opens a second view of the same data, for a second screen.
+- **Closing the window** stops everything. Starting GIOS twice opens a second window with the same data, for a second screen. Then the last one counts.
 - **Without internet** it opens with what it already knows and says what it cannot tell.
 - **Everything it knows** is in the `data` folder next to the program. Delete that folder to begin again.
-- **A new version** replaces `GIOS.exe`. Keep the `data` folder, and your history stays.
+- **A new version** replaces `GIOS.exe`. Keep the `data` folder, and your history stays. If the old one is still running, the new one offers to stop it.
 
 ### Optional: ships on most coasts
 

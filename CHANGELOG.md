@@ -32,6 +32,8 @@ Everything that moves: aircraft, ships, prices and power. Any country can join t
 ### Corrected
 
 - Right after the start, some new events could be lost, because two parts of the program wrote to the database at the same moment. They now take turns.
+- Closing the window did not always stop GIOS. It could go on unseen, mostly after the first start of a new version.
+- Starting a new version while an old one was running showed the old one. Now the new one offers to take its place.
 - The date beside a local clock was the date in UTC.
 - A cyclone that nobody has reported on for two days is over, even if its source still lists it. The daily report names storms and floods that are still open even if the last bulletin is more than a day old.
 - The shading in charts no longer covers hours without measurements.

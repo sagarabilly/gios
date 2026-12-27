@@ -96,7 +96,7 @@ func (h *Hub) listen(ctx context.Context, s *sources.Source) {
 				continue
 			}
 		}
-		if s.Demand && !h.watched() {
+		if s.Demand && !h.Watched() {
 			rest("idle")
 			continue
 		}
@@ -115,7 +115,7 @@ func (h *Hub) listen(ctx context.Context, s *sources.Source) {
 					if s.Key != "" && h.env.Key(s.Key) != key {
 						return // another key, or none any more
 					}
-					if !s.Demand || h.watched() {
+					if !s.Demand || h.Watched() {
 						alone = 0
 					}
 				}
@@ -165,7 +165,8 @@ func (h *Hub) lastRun(id string) int64 {
 	return h.runs[id]
 }
 
-func (h *Hub) watched() bool {
+// Watched tells whether a window is open.
+func (h *Hub) Watched() bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return h.viewers > 0
@@ -237,7 +238,7 @@ func (h *Hub) loop(ctx context.Context, s *sources.Source, lane chan struct{}) {
 		if !sleep(ctx, next, wake) {
 			return
 		}
-		if s.Demand && !h.watched() {
+		if s.Demand && !h.Watched() {
 			h.note(s.ID, func(x *Health) { x.State, x.Next = "idle", 0 })
 			select {
 			case <-wake:

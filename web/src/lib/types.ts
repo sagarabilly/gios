@@ -54,6 +54,7 @@ export interface Picture { max: number; step: '' | 'day' | 'half'; lag: number }
 /** Any country on Earth. The watched ones also have their cities, as a Theatre. */
 export interface Land extends Omit<Theatre, 'cities'> { polys: [number, number][][][]; /** how many cities could be watched */ towns?: number; /** the capital, if any city is known */ first?: City[] }
 export interface Boot {
+  build?: string
   now: number; theatres: Theatre[]; countries: Record<string, string>; ids: Record<number, string>; iso2: Record<string, string>
   /** Which country lives by each time zone. */
   zones: Record<string, string>

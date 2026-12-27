@@ -82,35 +82,87 @@ func TestDamagedRecord(t *testing.T) {
 }
 
 func TestListen(t *testing.T) {
-	other, err := net.Listen("tcp", "127.0.0.1:0") // some other program's port
+	taken, err := net.Listen("tcp", "127.0.0.1:0") // some other program's port
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer other.Close()
-	go http.Serve(other, http.NotFoundHandler())
-	port := other.Addr().(*net.TCPAddr).Port
+	defer taken.Close()
+	go http.Serve(taken, http.NotFoundHandler())
+	port := taken.Addr().(*net.TCPAddr).Port
 
 	ln, url, there, err := listen(port)
-	if err != nil || ln == nil || there != "" {
-		t.Fatalf("a taken port should lead to the next one, got %v %q %q %v", ln, url, there, err)
+	if err != nil || ln == nil || there != nil {
+		t.Fatalf("a taken port should lead to the next one, got %v %q %v %v", ln, url, there, err)
 	}
 	// Once GIOS answers there, a second launch finds it instead of a new port.
 	var says atomic.Value
-	says.Store(`{"app":"gios","version":"` + api.Version + `"}`)
+	says.Store(`{"app":"gios","version":"` + api.Version + `","build":"a1"}`)
 	app := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(says.Load().(string))) }))
 	app.Listener.Close()
 	app.Listener = ln
 	app.Start()
 	defer app.Close()
 	again, same, there, err := listen(port)
-	if err != nil || again != nil || same != url || there != api.Version {
-		t.Fatalf("second launch: got %v %q %q %v, want the running copy at %q", again, same, there, err, url)
+	if want := (other{"gios", api.Version, "a1", ln.Addr().(*net.TCPAddr).Port}); err != nil || again != nil || same != url || there == nil || *there != want {
+		t.Fatalf("second launch: got %v %q %v %v, want the running copy at %q", again, same, there, err, url)
 	}
-	// An older one must not pass for the new one after an update.
-	for older, answer := range map[string]string{"1": `{"app":"gios"}`, "1.9.0": `{"app":"gios","version":"1.9.0"}`} {
+	// Without a window there is nobody to ask, whichever version it is.
+	for older, answer := range map[string]string{"1": `{"app":"gios"}`, "1.9.0": `{"app":"gios","version":"1.9.0"}`, api.Version: says.Load().(string)} {
 		says.Store(answer)
-		if err := run(port, t.TempDir(), t.TempDir(), true); err == nil || !strings.HasPrefix(err.Error(), "GIOS "+older+" is still open") {
+		if err := run(port, t.TempDir(), t.TempDir(), true); err == nil || !strings.HasPrefix(err.Error(), "GIOS "+older+" is already running at "+url) {
 			t.Errorf("version %s is open: got %v", older, err)
 		}
+	}
+	if stamp() == "" {
+		t.Error("this build cannot be told from another")
+	}
+}
+
+// TestAlone: the program ends soon after its window is gone, whoever holds the
+// window, and never while somebody looks.
+func TestAlone(t *testing.T) {
+	beat = 2 * time.Millisecond
+	defer func() { beat = time.Second }()
+	watch := func(profile string, looking func() bool) chan struct{} {
+		done := make(chan struct{})
+		go func() { alone(profile, looking); close(done) }()
+		return done
+	}
+	ends := func(done chan struct{}, within time.Duration) bool {
+		select {
+		case <-done:
+			return true
+		case <-time.After(within):
+			return false
+		}
+	}
+	nobody := func() bool { return false }
+
+	profile := t.TempDir()
+	done := watch(profile, nobody)
+	if ends(done, 100*beat) {
+		t.Fatal("it did not wait for the browser to start")
+	}
+	release := hold(t, profile)
+	if ends(done, 900*beat) {
+		t.Fatal("it ended although the window was open")
+	}
+	release()
+	if !ends(done, 400*beat) {
+		t.Error("the window was closed, but it runs on")
+	}
+	// In a usual browser only the connection tells that somebody looks.
+	var looks atomic.Bool
+	looks.Store(true)
+	done = watch("", looks.Load)
+	if ends(done, 900*beat) {
+		t.Error("it ended although a tab was open")
+	}
+	looks.Store(false)
+	if ends(done, 100*beat) {
+		t.Error("a tab that fell asleep has ended it")
+	}
+	if !ends(done, 30*time.Second) {
+		t.Error("nobody looks, but it runs on for ever")
 	}
 }

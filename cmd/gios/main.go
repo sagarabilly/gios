@@ -64,11 +64,34 @@ func run(port int, data, models string, serve bool) (failed error) {
 	if err != nil {
 		return err
 	}
-	if there == api.Version { // a second launch just opens another view
+	build := stamp()
+	switch {
+	case there == nil:
+	case serve:
+		return fmt.Errorf("GIOS %s is already running at %s. Stop it first.", there.Version, url)
+	case there.Version == api.Version && there.Build == build: // a second launch just opens another view
 		window(url, data)
 		return nil
-	} else if there != "" { // or an update would seem to change nothing
-		return fmt.Errorf("GIOS %s is still open, and this is GIOS %s. Close the window of the other one, then start this one again.", there, api.Version)
+	default: // the window would show the other one, and an update would seem to change nothing
+		news := fmt.Sprintf("GIOS %s is still running, and this is GIOS %s.", there.Version, api.Version)
+		if there.Version == api.Version {
+			news = fmt.Sprintf("Another build of GIOS %s is still running.", api.Version)
+		}
+		if !asks {
+			return errors.New(news + " Stop it, then start this one again.")
+		}
+		if !ask(news + " Its window may be closed already.\n\nStop it and start this one?\n\nIf you choose No, you will see the one that is running.") {
+			window(url, data)
+			return nil
+		}
+		if err := dismiss(url, there.port); err != nil {
+			return fmt.Errorf("The other GIOS could not be stopped. End it in the Task Manager or restart the computer, then start this one again. (%w)", err)
+		}
+		if ln, url, there, err = listen(port); err != nil {
+			return err
+		} else if there != nil {
+			return fmt.Errorf("Yet another GIOS is running at %s.", url)
+		}
 	}
 	logFile := filepath.Join(data, "gios.log")
 	if st, err := os.Stat(logFile); err == nil && st.Size() > 4<<20 {
@@ -122,7 +145,7 @@ func run(port int, data, models string, serve bool) (failed error) {
 	player := radio.New(env, book)
 	player.Show = func(p radio.Playing) { h.Push("playing", p) }
 	cache := filepath.Join(data, "tiles")
-	s := &api.Server{Hub: h, Env: env, Desk: desk, Radio: player, UI: web.Files(), Cache: cache, DB: filepath.Join(data, "gios.db"), Log: log.Printf}
+	s := &api.Server{Hub: h, Env: env, Desk: desk, Radio: player, UI: web.Files(), Cache: cache, DB: filepath.Join(data, "gios.db"), Build: build, Quit: stop, Log: log.Printf}
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	go func() {
 		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
@@ -143,9 +166,9 @@ func run(port int, data, models string, serve bool) (failed error) {
 	}()
 	if !serve {
 		go func() {
-			if window(url, data) {
-				stop() // the window was closed
-			}
+			alone(window(url, data), h.Watched)
+			say("the window was closed")
+			stop()
 		}()
 	}
 	<-ctx.Done()
@@ -204,46 +227,86 @@ type quiet struct{ w io.Writer }
 
 func (q quiet) Write(b []byte) (int, error) { _, _ = q.w.Write(b); return len(b), nil }
 
+// stamp tells this build from another one of the same version.
+func stamp() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	st, err := os.Stat(exe)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x-%x", st.Size(), st.ModTime().Unix())
+}
+
+// other is a GIOS that is running already.
+type other struct {
+	App, Version, Build string
+	port                int
+}
+
 // listen takes the wanted port, or one of the next few if another program has
-// it. If GIOS itself is running there, it returns that one's version instead.
-func listen(port int) (ln net.Listener, url, there string, err error) {
+// it. If GIOS itself is running there, it returns that one instead.
+func listen(port int) (ln net.Listener, url string, there *other, err error) {
 	var first error
 	for p := port; p < port+10; p++ {
 		addr := fmt.Sprintf("127.0.0.1:%d", p)
 		url := "http://" + addr + "/"
 		ln, err := net.Listen("tcp", addr)
 		if err == nil {
-			return ln, url, "", nil
+			return ln, url, nil, nil
 		}
-		if v := running(url); v != "" {
-			return nil, url, v, nil
+		if o := running(url); o != nil {
+			o.port = p
+			return nil, url, o, nil
 		}
 		if first == nil {
 			first = err
 		}
 	}
-	return nil, "", "", fmt.Errorf("ports %d to %d are all taken by other programs. (%w)", port, port+9, first)
+	return nil, "", nil, fmt.Errorf("ports %d to %d are all taken by other programs. (%w)", port, port+9, first)
 }
 
 // running tells which GIOS answers at an address, or nothing if none does.
-func running(url string) string {
+func running(url string) *other {
 	c := http.Client{Timeout: 8 * time.Second} // it may still be starting
 	r, err := c.Get(url + "api/boot")
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer r.Body.Close()
-	var b struct{ App, Version string }
-	if json.NewDecoder(r.Body).Decode(&b) != nil || b.App != "gios" {
-		return ""
+	var o other
+	if json.NewDecoder(r.Body).Decode(&o) != nil || o.App != "gios" {
+		return nil
 	}
-	return cmp.Or(b.Version, "1") // the first release did not say
+	o.Version = cmp.Or(o.Version, "1") // the first release did not say
+	return &o
+}
+
+// quit asks the GIOS at an address to save its work and stop.
+func quit(url string) error {
+	q, err := http.NewRequest(http.MethodPost, url+"api/quit", nil)
+	if err != nil {
+		return err
+	}
+	q.Header.Set("X-GIOS", "1")
+	c := http.Client{Timeout: 5 * time.Second}
+	r, err := c.Do(q)
+	if err != nil {
+		return err
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusNoContent {
+		return errors.New(r.Status)
+	}
+	return nil
 }
 
 // window opens GIOS in an app-style browser window with a profile of its own,
-// so extensions and personal tabs stay out of it. It returns true when that
-// window has been closed, false if GIOS cannot tell.
-func window(url, data string) bool {
+// so extensions and personal tabs stay out of it. It returns the folder of that
+// profile, or nothing if it had to ask the usual browser.
+func window(url, data string) (profile string) {
 	var found string
 	for _, p := range browsers() {
 		if _, err := os.Stat(p); err == nil {
@@ -259,17 +322,38 @@ func window(url, data string) bool {
 		if err := exec.Command(open[0], append(open[1:], url)...).Start(); err != nil {
 			log.Printf("open %s in a browser to see GIOS", url)
 		}
-		return false
+		return ""
 	}
-	profile, _ := filepath.Abs(filepath.Join(data, "window"))
-	began := time.Now()
+	profile, _ = filepath.Abs(filepath.Join(data, "window"))
 	cmd := exec.Command(found, "--app="+url, "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check", "--start-maximized",
 		"--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-background-mode", "--autoplay-policy=no-user-gesture-required",
 		"--disable-component-update") // or Edge fetches hundreds of megabytes for features that this window never uses
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Start(); err != nil {
 		log.Printf("window: %v", err)
+	} else {
+		go cmd.Wait()
 	}
-	return time.Since(began) > 5*time.Second // a quick exit means it handed over to a running browser
+	return profile
+}
+
+var beat = time.Second
+
+// alone waits until nobody has GIOS open any more. The browser that was started
+// says little about that. It hands over to another process and ends if a window
+// with this profile is open already, and Edge also does so when Windows runs
+// GIOS in a "compatibility layer", which happens to programs it has not seen
+// before. But a browser keeps its profile locked for as long as it runs.
+func alone(profile string, looking func() bool) {
+	for sure, quiet := false, 0; ; time.Sleep(beat) {
+		held := profile != "" && locked(profile)
+		sure = sure || held
+		if quiet++; held || looking() {
+			quiet = 0
+		}
+		if sure && quiet >= 5 || quiet >= 600 { // a tab of the usual browser may be asleep, so it gets ten minutes
+			return
+		}
+	}
 }
 
 func browsers() []string {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // A stand-in for the local server: what it answers, and the line it pushes on.
-const server = { seq: 0, events: [] as unknown[], up: true, asked: 0, during: null as null | (() => void) }
+const server = { seq: 0, events: [] as unknown[], up: true, asked: 0, build: 'a', during: null as null | (() => void) }
 let line: Record<string, (m: { data: string }) => void>
 const push = (kind: string, d: unknown) => line[kind]({ data: JSON.stringify(d) })
 const ev = (id: string) => ({ id, kind: 'quake', level: 0, title: id, t0: 1, t1: 1, src: 'usgs', lat: 0, lon: 0 })
@@ -10,7 +10,7 @@ const settle = () => vi.advanceTimersByTimeAsync(5)
 let s: typeof import('../src/state')
 beforeEach(async () => {
   vi.useFakeTimers({ now: 1_798_000_000_000 })
-  Object.assign(server, { seq: 0, events: [], up: true, asked: 0, during: null })
+  Object.assign(server, { seq: 0, events: [], up: true, asked: 0, build: 'a', during: null })
   line = {}
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} })
   vi.stubGlobal('EventSource', class { addEventListener(kind: string, f: (m: { data: string }) => void) { line[kind] = f } })
@@ -18,7 +18,7 @@ beforeEach(async () => {
     await null // a real answer never comes within the call itself
     if (path.startsWith('/api/blob/')) return { ok: true, status: 204, headers: new Headers() } // nothing yet
     if (path === '/api/snapshot') server.asked++
-    const body = { '/api/boot': { theatres: [], kinds: [] }, '/api/snapshot': { seq: server.seq, events: [...server.events] }, '/api/sources': { feeds: [{ id: 'usgs', every: 60, last: 0, state: 'failing' }] }, '/api/analysis': null, '/api/reports': { days: null, desk: { busy: false } } }[path]
+    const body = { '/api/boot': { build: server.build, theatres: [], kinds: [] }, '/api/snapshot': { seq: server.seq, events: [...server.events] }, '/api/sources': { feeds: [{ id: 'usgs', every: 60, last: 0, state: 'failing' }] }, '/api/analysis': null, '/api/reports': { days: null, desk: { busy: false } } }[path]
     if (path === '/api/snapshot') server.during?.()
     return { ok: server.up, status: server.up ? 200 : 500, json: async () => (server.up ? body : null) }
   })
@@ -79,5 +79,19 @@ describe('connecting', () => {
     server.up = true
     await vi.advanceTimersByTimeAsync(2100)
     expect([s.link(), s.rev() > 0, s.feeds.length]).toEqual(['live', true, 1])
+  })
+  it('loads its own pages anew when another build of the program answers', async () => {
+    const reload = vi.fn()
+    vi.stubGlobal('location', { reload })
+    const away = async (build: string) => { // for a moment
+      server.up = false
+      push('hello', { seq: 0 })
+      await settle()
+      Object.assign(server, { up: true, build })
+      await vi.advanceTimersByTimeAsync(2100)
+      return [s.link(), reload.mock.calls.length]
+    }
+    expect(await away('a')).toEqual(['live', 0])
+    expect(await away('b')).toEqual(['lost', 1])
   })
 })

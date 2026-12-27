@@ -595,6 +595,7 @@ export async function connect() {
     const call = ++calls
     const back = link() === 'lost'
     try {
+      if (back && (await get<Boot>('/api/boot')).build !== boot()?.build) return location.reload() // another program answers, and these pages may not fit it
       if (at !== seq) await resync()
       await load()
     } catch { // the line is open but the server did not answer, so ask again
