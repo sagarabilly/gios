@@ -7,7 +7,7 @@ import { bands, isOn, nowOn, setVolume, station, toggle, trouble, tuned, where }
 import { beat, blind, boot, events, fed, feeds, get, live, now, rev, setPage, settings, silent, theatre } from '../state'
 import { Spark, type Pt } from './chart'
 import { Icon, Live, Out } from './bits'
-import { homeCity } from '../lib/home'
+import { homeIso } from '../lib/home'
 import { ownPair } from '../lib/market'
 import { setSeaView } from '../lib/chosen'
 import { hush, ships } from '../lib/sea'
@@ -65,8 +65,8 @@ export function Strip() {
         <span>Ships{nowadays()}</span><b><Live v={num(ships()?.id.length)} /></b><span>heard {hush() ? `${hush()} ago` : 'live'}</span>
       </button>
       <PriceGauge id="SPY" />
-      <PriceGauge id="GOLD" />
-      <PriceGauge id="BRENT" />
+      <PriceGauge id="GOLD" spare />
+      <PriceGauge id="BRENT" spare />
       <PriceGauge id="BTC" />
       <PriceGauge id={ownPair()} />
       <div class="gauge long" title="World Bank counts carried forward at current growth rates">
@@ -94,7 +94,7 @@ function Tuner() {
   const [list] = createResource(() => boot() && true, () => get<Station[]>('/api/radio').catch(() => [] as Station[]))
   /** What play means before anything was chosen: a station from the open country, or from home. */
   const ready = createMemo(() => {
-    const iso = theatre() ?? homeCity()?.iso3
+    const iso = theatre() ?? homeIso()
     const l = list.latest ?? []
     return station() ?? l.find((x) => x.iso3 === iso) ?? l.find((x) => !x.iso3) ?? l[0] ?? null
   })

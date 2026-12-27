@@ -21,7 +21,6 @@ import (
 	"github.com/coder/websocket"
 
 	"gios/internal/egress"
-	"gios/internal/geo"
 )
 
 // ---------------------------------------------------------------- ships, live
@@ -891,7 +890,7 @@ func fetchTrade(ctx context.Context, env *Env) (*Result, error) {
 		return nil, err
 	}
 	start := end.AddDate(0, 0, -89)
-	days, err := ask[tradeDay](ctx, env, table, url.Values{"where": {within(start, end) + " AND ISO3 IN ('" + strings.Join(geo.Theatres, "','") + "')"}, "outFields": {"ISO3,date,portcalls,import,export"}}, "ObjectId")
+	days, err := ask[tradeDay](ctx, env, table, url.Values{"where": {within(start, end) + " AND ISO3 IN ('" + strings.Join(env.Geo.Watched(), "','") + "')"}, "outFields": {"ISO3,date,portcalls,import,export"}}, "ObjectId")
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,6 @@
 import { createMemo, For } from 'solid-js'
 import type { Level } from '../lib/types'
-import { clock, plural, utc, utcDay } from '../lib/fmt'
+import { clock, localDay, plural, utc } from '../lib/fmt'
 import { acknowledge, alerts, blind, boot, city, feeds, hushed, inScope, inTrouble, isAcked, kinds, link, live, liveFeeds, now, setPage, soloKind, tallies, theatreInfo } from '../state'
 
 /** The warning lights along the top. Dark means nothing to worry about, hatched means that GIOS cannot tell. */
@@ -40,7 +40,7 @@ export function Bar(p: { test: boolean; onSearch: () => void }) {
       </nav>
       <div class="clocks">
         <b>{utc(now(), true)}<small>UTC</small></b>
-        <div>{utcDay(now(), true)}, {here() ? `${clock(now(), here()!.tz)} in ${here()!.name}` : `${clock(now())} here`}</div>
+        <div>{here() ? `${localDay(now(), here()!.tz)}, ${clock(now(), here()!.tz)} in ${here()!.name}` : `${localDay(now(), undefined, true)}, ${clock(now())} here`}</div>
       </div>
       <button class="search" onClick={p.onSearch} aria-label="Go to a place, event or page">
         <span>Go to</span><small>press /</small>

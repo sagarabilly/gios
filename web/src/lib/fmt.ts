@@ -24,6 +24,28 @@ export function clock(t: number, tz?: string): string {
   return f.format(t * 1000)
 }
 
+const date = (t: number, tz?: string) => {
+  const k = `day ${tz ?? ''}`
+  let f = zones.get(k)
+  if (!f) zones.set(k, (f = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'numeric', year: 'numeric', timeZone: tz })))
+  return f.format(t * 1000).split('/').map(Number)
+}
+/** The date that goes with that clock: after midnight in Jakarta it is still yesterday in UTC. */
+export function localDay(t: number, tz?: string, year = false): string {
+  const [d, m, y] = date(t, tz)
+  return `${d} ${MONTHS[m - 1]}${year ? ` ${y}` : ''}`
+}
+const reading = (t: number, tz?: string) => {
+  const [d, m, y] = date(t, tz), [h, min] = clock(t, tz).split(':').map(Number)
+  return Date.UTC(y, m - 1, d, h, min) / 60000
+}
+/** How far a place's clock is from the reader's: 5.5 h behind you. */
+export function apart(t: number, tz: string): string {
+  const m = Math.round(reading(t, tz) - reading(t))
+  if (!m) return 'the same as yours'
+  return `${+(Math.abs(m) / 60).toFixed(2)} h ${m > 0 ? 'ahead of' : 'behind'} you`
+}
+
 /** A length of time in its largest sensible unit: 40 s, 12 min, 3.5 h, 6 d. */
 export function span(sec: number): string {
   const s = Math.abs(sec)

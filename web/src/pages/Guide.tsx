@@ -2,7 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Advice, Guide as Local, Phone, Uprooted } from '../lib/types'
 import { ADVICE, adviceLevel, numbersOf, UK_ALERTS } from '../lib/facts'
 import { isoDay, num, utcDay } from '../lib/fmt'
-import { homeCity } from '../lib/home'
+import { homeIso } from '../lib/home'
 import { boot, chooseTheatre, countryName, data, get, now, safety, theatre } from '../state'
 import { Choice, Key, Out } from '../ui/bits'
 import { Steps } from '../ui/safe'
@@ -28,7 +28,7 @@ function Directory() {
     return all.sort((a, b) => (sort() === 'level' ? (b.a?.level ?? 0) - (a.a?.level ?? 0) : 0) || a.name.localeCompare(b.name))
   })
   const levels = createMemo(() => [1, 2, 3, 4].map((l) => Object.values(advice() ?? {}).filter((a) => a.level === l).length))
-  const home = () => homeCity()?.iso3
+  const home = () => homeIso()
   return (
     <>
       <div class="head"><h2>Safety</h2><span class="dim cut">whom to call, in {rows().filter((r) => numbersOf(r.n)).length} countries and territories</span><span class="fill" /><Choice<Sort> label="Sort" value={sort()} onPick={setSort} options={[['name', 'A to Z'], ['level', 'By advice']]} /></div>

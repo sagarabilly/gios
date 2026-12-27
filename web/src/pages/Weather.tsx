@@ -1,8 +1,8 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import type { Airports, Buoys, City, CityNow, Ev, Metar } from '../lib/types'
 import { airportName, inCountry } from '../lib/flying'
-import { compass, coords, measure, num, plural, signed, sky, span } from '../lib/fmt'
-import { beat, boot, chooseCity, chooseEvent, city, cityNow, countryName, data, events, inScope, layers, none, now, place, rev, selected, setLayer, theatre } from '../state'
+import { compass, coords, km, measure, num, plural, signed, sky, span } from '../lib/fmt'
+import { beat, boot, chooseCity, chooseEvent, city, cityNow, countryName, data, events, inScope, layers, none, now, place, rev, selected, setLayer, theatre, warners } from '../state'
 import { Badge, Choice, Key } from '../ui/bits'
 import { lookAt } from '../ui/Scope'
 
@@ -66,7 +66,7 @@ export function Weather() {
                 </div>
               )}</For>
             </div>
-            <p class="note" style={{ 'margin-top': '6px' }}>Amber marks cautions. Countries differ in how freely they warn and in whether they share their feed, so this does not rank danger. India, Pakistan, Nigeria, Brazil, Bangladesh, Ethiopia and Japan send nothing to the WMO hub.</p>
+            <p class="note" style={{ 'margin-top': '6px' }}>Amber marks cautions. Countries differ in how freely they warn and in whether they share their feed, so this does not rank danger.<Show when={mute().length}> Nothing has ever come from {new Intl.ListFormat('en-GB').format(mute())}.</Show></p>
           </section>
         </Show>
         <Measured />
@@ -108,9 +108,9 @@ function Measured() {
         <Col name="Hottest" rows={top(metar()?.hot, metar()?.temp, 1)} v={(i) => `${num(metar()!.temp[i])}°C`} />
         <Col name="Coldest" rows={top(metar()?.cold, metar()?.temp, -1)} v={(i) => `${num(metar()!.temp[i])}°C`} />
         <Col name="Windiest" rows={top(metar()?.windy, metar()?.spd, 1)} v={(i) => `${num(metar()!.spd[i])} kt`} />
-        <Show when={!theatre()} fallback={<Col name="Lowest pressure" rows={top(metar()?.low, metar()?.qnh, -1)} v={(i) => `${num(metar()!.qnh[i])} hPa`} />}>
-          <Col name="Lowest pressure" rows={top(metar()?.low, metar()?.qnh, -1)} v={(i) => `${num(metar()!.qnh[i])} hPa`} />
-          <Col name="Highest pressure" rows={top(metar()?.high, metar()?.qnh, 1)} v={(i) => `${num(metar()!.qnh[i])} hPa`} />
+        <Col name="Lowest pressure" rows={top(metar()?.low, metar()?.qnh, -1)} v={(i) => `${num(metar()!.qnh[i])} hPa`} />
+        <Col name="Highest pressure" rows={top(metar()?.high, metar()?.qnh, 1)} v={(i) => `${num(metar()!.qnh[i])} hPa`} />
+        <Show when={!theatre()} fallback={<Col name="Shortest sight" rows={top(metar()?.murky, metar()?.vis, -1)} v={(i) => (metar()!.vis[i]! >= 10 ? '10 km+' : km(metar()!.vis[i]!))} />}>
           <section>
             <h3>Highest waves</h3>
             <table class="rows" style={{ 'margin-top': '2px' }}><tbody><For each={waves()} fallback={<tr><td class="dim">Not received yet</td></tr>}>{(i) => <tr class="go" onClick={() => lookAt(buoys()!.lat[i], buoys()!.lon[i], 0.4)}><td class="cut">{coords(buoys()!.lat[i], buoys()!.lon[i], 0)} <span class="dim">{buoys()!.id[i]}</span></td><td class="n fit">{num(buoys()!.wave[i], 1)} m</td></tr>}</For></tbody></table>
@@ -121,8 +121,9 @@ function Measured() {
   )
 }
 
-const NO_FEED = new Set(['IND', 'PAK', 'NGA', 'BRA', 'BGD', 'ETH', 'JPN'])
-const silent = (iso: string | null) => (iso && NO_FEED.has(iso) ? 'This country does not share its warnings with the WMO hub, so there may be warnings GIOS cannot see. Check the national weather service.' : none('No warning is in force.', 'weather'))
+const silent = (iso: string | null) => (iso && !warners().has(iso) ? `GIOS has never received a warning from ${countryName(iso)}. Many weather services do not pass theirs on to the World Meteorological Organization, so there may be some that GIOS cannot see. Ask the national weather service.` : none('No warning is in force.', 'weather'))
+/** Watched countries that no warning ever came from. */
+const mute = () => (boot()?.theatres ?? []).filter((t) => !warners().has(t.iso3)).map((t) => t.short)
 
 function Storm(p: { e: Ev }) {
   const next = () => p.e.track?.filter((x) => x.t > now()) ?? []

@@ -2,7 +2,7 @@
 import { createMemo, For, Show } from 'solid-js'
 import type { Airport, Outlook, Policy, Straits, Trade, Yields } from '../lib/types'
 import { setAirView, setBoardAt, setExchange, setGrid, setHarbour, setMarketView, setMoney, setSeaView, setStrait } from '../lib/chosen'
-import { num, short, signed, span, utcDay } from '../lib/fmt'
+import { num, plural, short, signed, span, utcDay } from '../lib/fmt'
 import { amount, bell, change, exchangeOf, exchanges, gained, leading, openNow, pairOf, purse, quotes, trading } from '../lib/market'
 import { counts, grids, lowCarbon, parts, recent, size, SOURCES } from '../lib/power'
 import { against, empty, hush, lately, ports, ships } from '../lib/sea'
@@ -18,7 +18,7 @@ export function MarketTile() {
   const next = createMemo(() => { const t = now(); return (exchanges() ?? []).map((x) => ({ x, h: trading(x, t) })).filter((e) => !e.h.open && e.h.until).sort((a, b) => a.h.until! - b.h.until!)[0] })
   return (
     <Tile name="Markets" page="markets" wide go={() => { setMarketView('prices'); setPage('markets') }}
-      side={<button onClick={() => { setMarketView('hours'); setPage('markets') }}>{openNow().length ? <span class="good">{openNow().length} exchanges open</span> : next() ? `all closed, ${next()!.x.city} ${bell(next()!.x, now())}` : ''}</button>}>
+      side={<button onClick={() => { setMarketView('hours'); setPage('markets') }}>{openNow().length ? <span class="good">{plural(openNow().length, 'exchange')} open</span> : next() ? `all closed, ${next()!.x.city} ${bell(next()!.x, now())}` : ''}</button>}>
       <Show when={leading().length} fallback={<p class="dim">{asleep('shares', 'materials', 'dollar') ? 'No prices have arrived lately.' : 'Asking for the first prices.'}</p>}>
         <div class="cells"><For each={leading()}>{(id) => <Cell q={quotes[id]} onPick={() => openQuote(id)} />}</For></div>
       </Show>

@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"unicode"
 )
 
@@ -69,7 +71,7 @@ type Country struct {
 	boxes [][4]float64
 }
 
-// City is one of the 144 monitored places.
+// City is a place whose weather and air can be followed.
 type City struct {
 	ID      int     `json:"id"`
 	Name    string  `json:"name"`
@@ -83,7 +85,8 @@ type City struct {
 	Capital bool    `json:"capital"`
 }
 
-// Theatres are the monitored countries, most populous first.
+// Theatres are the countries that every copy watches, most populous first. The
+// reader can add others.
 var Theatres = []string{"IND", "CHN", "USA", "IDN", "PAK", "NGA", "BRA", "BGD", "RUS", "ETH", "MEX", "JPN"}
 
 //go:embed data/countries.json.gz
@@ -91,6 +94,9 @@ var countriesGz []byte
 
 //go:embed data/cities.json
 var citiesJSON []byte
+
+//go:embed data/towns.json.gz
+var townsGz []byte
 
 //go:embed data/gazetteer.json.gz
 var gazetteerGz []byte
@@ -107,15 +113,18 @@ type place struct {
 	Type     byte // 'c' city, 'a' province, 'n' nation
 }
 
-// DB is the loaded geography. It is read-only after Load.
+// DB is the loaded geography. Only the list of watched countries can change
+// after Load.
 type DB struct {
 	Countries []*Country
-	Cities    []City
 	iso3      map[string]*Country
 	iso2      map[string]*Country
 	fips      map[string]*Country
 	name      map[string]*Country
 	city      map[int]*City
+	towns     map[string][]City // of every country, capital first
+	zones     map[string]string
+	watch     atomic.Pointer[watch]
 	coast     map[[2]int][]vertex // 2-degree cells
 	places    map[string]place
 	maxWords  int
@@ -143,7 +152,7 @@ func cellOf(lat, lon float64) [2]int {
 func Load() (*DB, error) {
 	db := &DB{
 		iso3: map[string]*Country{}, iso2: map[string]*Country{}, fips: map[string]*Country{}, name: map[string]*Country{},
-		city: map[int]*City{}, coast: map[[2]int][]vertex{}, places: map[string]place{},
+		city: map[int]*City{}, towns: map[string][]City{}, coast: map[[2]int][]vertex{}, places: map[string]place{},
 	}
 	if err := gunzip(countriesGz, &db.Countries); err != nil {
 		return nil, err
@@ -180,11 +189,20 @@ func Load() (*DB, error) {
 	for code, iso := range map[string]string{"IS": "ISR", "NO": "NOR", "WE": "PSE", "GZ": "PSE", "OD": "SSD"} {
 		db.fips[code] = db.iso3[iso]
 	}
-	if err := json.Unmarshal(citiesJSON, &db.Cities); err != nil {
+	var first, more []City
+	if err := json.Unmarshal(citiesJSON, &first); err != nil {
 		return nil, err
 	}
-	for i := range db.Cities {
-		db.city[db.Cities[i].ID] = &db.Cities[i]
+	if err := gunzip(townsGz, &more); err != nil {
+		return nil, err
+	}
+	for _, c := range append(first, more...) {
+		db.city[c.ID] = &c
+		db.towns[c.ISO3] = append(db.towns[c.ISO3], c)
+	}
+	db.zones = zonesOf(db.towns)
+	if err := db.Watch(nil); err != nil {
+		return nil, err
 	}
 	return db, db.loadGazetteer()
 }
@@ -195,16 +213,79 @@ func (db *DB) ByFIPS(s string) *Country { return db.fips[s] }
 func (db *DB) ByName(s string) *Country { return db.name[Fold(s)] }
 func (db *DB) City(id int) *City        { return db.city[id] }
 
-// CitiesOf lists a theatre's cities, capital first.
-func (db *DB) CitiesOf(iso3 string) []City {
-	var out []City
-	for _, c := range db.Cities {
-		if c.ISO3 == iso3 {
-			out = append(out, c)
+// CitiesOf lists the cities of a country that can be followed, capital first.
+func (db *DB) CitiesOf(iso3 string) []City { return db.towns[iso3] }
+
+// Browsers still call some time zones by their older names.
+var oldZones = map[string]string{
+	"Asia/Kolkata": "Asia/Calcutta", "Asia/Ho_Chi_Minh": "Asia/Saigon", "Asia/Kathmandu": "Asia/Katmandu", "Asia/Yangon": "Asia/Rangoon", "Europe/Kyiv": "Europe/Kiev",
+	"America/Argentina/Buenos_Aires": "America/Buenos_Aires", "America/Nuuk": "America/Godthab", "Atlantic/Faroe": "Atlantic/Faeroe", "Africa/Asmara": "Africa/Asmera",
+	"Pacific/Chuuk": "Pacific/Truk", "Pacific/Pohnpei": "Pacific/Ponape", "America/Argentina/Cordoba": "America/Cordoba", "America/Indiana/Indianapolis": "America/Indianapolis",
+}
+
+func zonesOf(towns map[string][]City) map[string]string {
+	out, most := map[string]string{}, map[string]int64{}
+	for iso, l := range towns {
+		for _, c := range l {
+			if out[c.TZ] == "" || c.Pop > most[c.TZ] {
+				out[c.TZ], most[c.TZ] = iso, c.Pop
+			}
+		}
+	}
+	for name, old := range oldZones {
+		if out[name] != "" {
+			out[old] = out[name]
+		} else if out[old] != "" {
+			out[name] = out[old]
 		}
 	}
 	return out
 }
+
+// Zones tells which country lives by each time zone, so that the window can
+// guess where the reader is without asking anybody.
+func (db *DB) Zones() map[string]string { return db.zones }
+
+// Spare is how many countries can be added. Open-Meteo gives away 10,000
+// answers a day, and the cities of twenty countries need most of them.
+const Spare = 8
+
+type watch struct {
+	added, all []string
+	cities     []City
+}
+
+// Watch replaces the countries that are watched besides the Theatres.
+func (db *DB) Watch(more []string) error {
+	w := &watch{all: slices.Clone(Theatres)}
+	for _, iso := range more {
+		if slices.Contains(w.all, iso) {
+			continue
+		}
+		c := db.ByISO3(iso)
+		if c == nil {
+			return fmt.Errorf("GIOS knows no country %q", iso)
+		}
+		if len(db.towns[iso]) == 0 {
+			return fmt.Errorf("GIOS knows no city of %s", c.Name)
+		}
+		w.added, w.all = append(w.added, iso), append(w.all, iso)
+	}
+	if len(w.added) > Spare {
+		return fmt.Errorf("no more than %d countries can be added, because the free weather service sets a limit", Spare)
+	}
+	for _, iso := range w.all {
+		w.cities = append(w.cities, db.towns[iso]...)
+	}
+	db.watch.Store(w)
+	return nil
+}
+
+// Watched lists the watched countries, the Theatres first. Added lists only
+// the others, and Cities the cities of all of them.
+func (db *DB) Watched() []string { return db.watch.Load().all }
+func (db *DB) Added() []string   { return db.watch.Load().added }
+func (db *DB) Cities() []City    { return db.watch.Load().cities }
 
 func inRing(lat, lon float64, ring [][2]float64) bool {
 	in := false
@@ -267,13 +348,14 @@ func (db *DB) Near(lat, lon, maxKm float64) (*Country, float64) {
 	return best, bestKm
 }
 
-// NearestCity returns the closest monitored city and its distance.
+// NearestCity returns the closest watched city and its distance.
 func (db *DB) NearestCity(lat, lon float64) (*City, float64) {
 	var best *City
 	d := math.Inf(1)
-	for i := range db.Cities {
-		if k := Km(lat, lon, db.Cities[i].Lat, db.Cities[i].Lon); k < d {
-			best, d = &db.Cities[i], k
+	cities := db.Cities()
+	for i := range cities {
+		if k := Km(lat, lon, cities[i].Lat, cities[i].Lon); k < d {
+			best, d = &cities[i], k
 		}
 	}
 	return best, d

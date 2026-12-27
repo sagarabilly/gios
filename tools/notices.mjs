@@ -59,6 +59,13 @@ const data = `Data inside the program
 - Pictures of the Earth by day and by night, Blue Marble and Black Marble, and the
   colour scales of the satellite layers: NASA Global Imagery Browse Services.
   NASA does not stand behind this program.
+- Airlines, airports and the routes behind call signs: standing data of the Virtual
+  Radar Server community, CC0, repacked.
+  https://github.com/vradarserver/standing-data
+- Trading hours and holidays of stock exchanges: exchange_calendars, Copyright 2018
+  Quantopian, Inc., under the Apache License 2.0, whose text is among the licences
+  below. Turned into JSON, with corrections and more exchanges added.
+  https://github.com/gerrymanoim/exchange_calendars
 - Emergency numbers: GOV.UK travel advice (contains public sector information
   licensed under the Open Government Licence v3.0), ITU national number tables,
   Wikidata (CC0), and the official pages named beside each checked entry in

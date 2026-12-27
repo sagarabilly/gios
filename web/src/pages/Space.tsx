@@ -1,6 +1,6 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Dsn, Launch, Series } from '../lib/types'
-import { ago, clock, compass, num, plural, span, stamp, utc, utcDay, xrayClass } from '../lib/fmt'
+import { ago, clock, compass, localDay, num, plural, span, stamp, utc, utcDay, xrayClass } from '../lib/fmt'
 import { moon, moonPath, nextMoon, nextPass, timed, type Pass } from '../lib/heavens'
 import { homeCity } from '../lib/home'
 import { AMBER, INK, MAGENTA, RED } from '../lib/theme'
@@ -213,17 +213,11 @@ function Above() {
         <div><div>{m().name}, {num(m().lit * 100)}% lit</div><div class="dim">Full {utcDay(nextMoon(180, beat()))}, new {utcDay(nextMoon(0, beat()))}</div></div>
       </div>
       <table class="rows"><thead><tr><th>Seen from</th><th class="n fit">Local time</th><th class="n fit">For</th><th class="n fit">Up to</th><th class="n fit">From, to</th></tr></thead>
-        <tbody><For each={seen()} fallback={<tr><td colspan="5" class="dim all">{orbits() ? 'Nothing passes in the dark while lit by the sun in the next four days.' : 'Orbits have not arrived yet.'}</td></tr>}>{({ name, p }) => <tr><td class="cut">{name}</td><td class="n fit calc">{utcDay(p.from + offset(h()!.tz, p.from))} {clock(p.from, h()!.tz)}</td><td class="n fit calc">{span(p.to - p.from)}</td><td class="n fit calc">{num(p.high)}°</td><td class="n fit dim">{compass(p.rise)}, {compass(p.set)}</td></tr>}</For></tbody></table>
+        <tbody><For each={seen()} fallback={<tr><td colspan="5" class="dim all">{orbits() ? 'Nothing passes in the dark while lit by the sun in the next four days.' : 'Orbits have not arrived yet.'}</td></tr>}>{({ name, p }) => <tr><td class="cut">{name}</td><td class="n fit calc">{localDay(p.from, h()!.tz)} {clock(p.from, h()!.tz)}</td><td class="n fit calc">{span(p.to - p.from)}</td><td class="n fit calc">{num(p.high)}°</td><td class="n fit dim">{compass(p.rise)}, {compass(p.set)}</td></tr>}</For></tbody></table>
       <p class="note" style={{ 'margin-top': '3px' }}>Worked out here from orbits by CelesTrak. It needs a clear sky. The home city is set under System.</p>
     </section>
   )
 }
-/** Seconds a time zone is ahead of UTC. */
-const offset = (tz: string, t: number) => {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(t * 1000).map((x) => [x.type, +x.value]))
-  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) / 1000 - Math.floor(t / 60) * 60
-}
-
 const sentence = (s: string) => {
   const [a, ...b] = s.split(': ')
   return b.length ? `${a[0]}${a.slice(1).toLowerCase()}: ${b.join(': ')}` : s

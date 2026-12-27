@@ -48,7 +48,7 @@ export function Power() {
         <div class="grids"><Show when={told().length > 1}><div class="gridrow cap"><span /><span>made from</span><span>used, 24 h</span><span class="n">now</span><span class="n" title="Made without coal, oil and gas">clean</span></div><div class="gridrow all"><span title="All that tell from what they make it">{told().length} together</span><Bars v={every()} /><span /><span class="mono n"><Live v={gw(made())} /><small> GW</small></span><span class="mono n">{share() === null ? '–' : `${num(share())}%`}</span></div></Show><For each={rows()} fallback={<p class="empty">{asleep('power-gb', 'power-fr', 'power-de') ? 'No grid has answered lately.' : 'Asking the grids. The first answers come within a minute.'}</p>}>{(g) => <Row g={g} day={(day.latest?.[`power.${g.id}`] ?? []) as Pt[]} />}</For></div>
         <Show when={lead().length > 1}>
           <section>
-            <h3>By source</h3>
+            <h3>By source, in the {told().length} grids that tell all of it</h3>
             <table class="rows" style={{ 'margin-top': '3px' }}>
               <thead><tr><th style={{ width: '23%' }}>Source</th><th class="n fit">Together</th><th class="n fit">Share</th><th>Most of it in</th><th class="n fit" /><th>Leans on it most</th><th class="n fit" /></tr></thead>
               <tbody><For each={lead()}>{(x) => <tr><td class="cut"><i class="spot" style={{ background: x.s.ink }} />{x.s.name}</td><td class="n fit">{gw(x.all)} <small class="dim">GW</small></td><td class="n fit">{num((x.all / made()) * 100)}%</td><td class="cut">{x.most.g.name}</td><td class="n fit dim">{gw(x.most.mw)} GW</td><td class="cut">{x.leans.g.name}</td><td class="n fit dim">{num(x.leans.part * 100)}%</td></tr>}</For></tbody>

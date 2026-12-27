@@ -23,8 +23,9 @@ export function About() {
           <Match when={view() === 'what'}>
             <div class="row" style={{ gap: '16px' }}><Logo size={62} /><div><div style={{ font: '700 25px/1.1 var(--text)', 'letter-spacing': '0.05em' }}>GIOS</div><div class="dim" style={{ 'font-size': '12px' }}>Global Intelligence Overseer System{a.latest ? `, version ${a.latest.version}` : ''}</div></div></div>
             <section class="prose">
-              <p style={{ 'margin-top': 0 }}>GIOS watches the planet from one window: earthquakes, storms, fires, air, volcanoes, floods, the sun, flights, networks, outbreaks and the news. It reads {liveFeeds().length || 'dozens of'} public feeds, each at its own pace, puts what they say on one globe and one timeline, and keeps a record on this computer.</p>
-              <p>It also looks for links between events. That is easy to get wrong, because on a busy planet something always happens after something else. So every link is tested against chance, shown with the case for it and the case against it, and never called a cause.</p>
+              <p style={{ 'margin-top': 0 }}>GIOS watches the planet from one window: earthquakes, storms, fires, air, volcanoes, floods and the sun, and what people keep in motion: aircraft, ships, prices, currencies, electricity, networks and the news. It reads {liveFeeds().length || 'dozens of'} public feeds, each at its own pace, puts what they say on one globe and one timeline, and keeps a record on this computer.</p>
+              <p>Any place can be opened: click it on the globe, or press /. The twelve countries with the most people are on the list from the start, with the weather and the air of twelve cities each. Watch, beside the name of any other country, adds it with its own cities. Eight can be added.</p>
+              <p>It also looks for links between events. That is easy to get wrong, because on a busy planet something always happens after something else. So every link is tested against chance, shown with the case for it and the case against it, and never called a cause. Prices and traffic take no part in this. They change every minute, so something would always seem to go with them.</p>
             </section>
             <div class="quad">
               <div><span>Events on record</span><b>{(rev(), num(events.size))}</b></div><div><span>Feeds working</span><b>{working()} of {liveFeeds().length}</b></div>
@@ -53,7 +54,10 @@ export function About() {
                 <li>Silence is not calm. When a feed stops answering, GIOS says so instead of showing zero.</li>
                 <li>Countries differ in what they measure and share. Some send no weather warnings, few have public air sensors, and a quiet place on the map may simply be unobserved.</li>
                 <li>Air quality and city weather come from models, and news events are labelled by software. Both can be wrong in places.</li>
-                <li>Free sources have limits. Flights cover only what volunteers receive, and some data arrives days late.</li>
+                <li>Exchanges sell their live share prices. GIOS shows tokens that stand for a share and follow its price: closely while the exchange is open, loosely at night and at weekends. Nothing here is advice.</li>
+                <li>Aircraft are those that volunteers receive. Their routes are looked up by call sign and can be out of date, and landing times are estimates, except on the boards that airports publish themselves.</li>
+                <li>Ships are heard live only where a country shares them, which Finland and Norway do. A free key of your own adds stations around the world. Ports and straits are counted by the IMF about a week later.</li>
+                <li>Free sources have limits, and some data arrives days late.</li>
                 <li>Passing a test is not proof. A link that beats chance still says nothing about cause.</li>
               </ul>
             </section>
@@ -61,12 +65,13 @@ export function About() {
               <ul style={{ 'list-style': 'disc', 'padding-left': '18px', display: 'grid', gap: '4px', 'margin-top': '5px' }}>
                 <li>GIOS has no account, no telemetry and no server of its own. Your settings and the record stay on this computer.</li>
                 <li>The program fetches public data from a fixed list of hosts, shown under System, Traffic. Like any website, they see your internet address. The requests carry a generic name and nothing about you.</li>
-                <li>Opening a city, an earthquake, a country’s guide or an airport asks a source about that place.</li>
+                <li>Opening a city, an earthquake, a country’s guide, an airport, an aircraft or a price asks a source about just that.</li>
+                <li>A free key that you enter is kept on this computer and sent only to the service it belongs to.</li>
                 <li>Map tiles are fetched for the places you look at. A radio station is contacted only while you play it.</li>
                 <li>The window itself can reach only this program. Links open in your browser, and unknown sites ask first.</li>
               </ul>
             </section>
-            <section class="prose"><h3>For personal use</h3><p>GIOS is free software for private, non-commercial use of the data: several sources, among them OpenSky, Open-Meteo and RainViewer, allow their free service only on that condition. The program itself is under the MIT licence.</p></section>
+            <section class="prose"><h3>For personal use</h3><p>GIOS is free software for private, non-commercial use of the data: several sources, among them OpenSky, adsb.fi, Open-Meteo, CoinGecko and RainViewer, allow their free service only on that condition. The program itself is under the MIT licence.</p></section>
           </Match>
 
           <Match when={view() === 'build'}>

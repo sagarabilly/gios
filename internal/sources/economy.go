@@ -374,6 +374,9 @@ func fetchPolicy(ctx context.Context, env *Env) (*Result, error) {
 	}
 	out := map[string]*Policy{}
 	for iso2, p := range byArea {
+		if env.Now().Unix()-p.At > 200*86400 { // some banks stop setting a rate, as Argentina's did in 2025
+			continue
+		}
 		if iso2 == "XM" {
 			for _, iso := range Euro {
 				out[iso] = p
@@ -415,25 +418,27 @@ func fetchOutlook(ctx context.Context, env *Env) (*Result, error) {
 	return jsonBlob("outlook", map[string]any{"issued": issued, "of": out}, env.Now().Unix(), n)
 }
 
-// parseOutlook reads the World Economic Outlook: country, measure, year.
-func parseOutlook(body []byte, env *Env) (out map[string]map[string][][2]float64, issued int64, n int, err error) {
+// eachValue walks through a table in the IMF's format. What it hands over looks
+// up what the file says about the whole table, a line of it, and one value.
+func eachValue(body []byte, each func(table, line, value func(string) string)) error {
 	d := xml.NewDecoder(bytes.NewReader(body))
-	out = map[string]map[string][][2]float64{}
-	iso, what := "", ""
-	attr := func(s xml.StartElement, name string) string {
-		for _, a := range s.Attr {
-			if a.Name.Local == name {
-				return a.Value
+	said := func(s xml.StartElement) func(string) string {
+		return func(name string) string {
+			for _, a := range s.Attr {
+				if a.Name.Local == name {
+					return a.Value
+				}
 			}
+			return ""
 		}
-		return ""
 	}
+	var table, line func(string) string
 	for {
 		t, err := d.Token()
 		if err == io.EOF {
-			return out, issued, n, nil
+			return nil
 		} else if err != nil {
-			return nil, 0, 0, fmt.Errorf("unexpected format: %w", err)
+			return fmt.Errorf("unexpected format: %w", err)
 		}
 		s, ok := t.(xml.StartElement)
 		if !ok {
@@ -441,34 +446,57 @@ func parseOutlook(body []byte, env *Env) (out map[string]map[string][][2]float64
 		}
 		switch s.Name.Local {
 		case "DataSet":
-			issued = unix(attr(s, "PUBLICATION_DATE"))
+			table = said(s.Copy())
 		case "Series":
-			iso, what = attr(s, "COUNTRY"), expected[attr(s, "INDICATOR")]
-			if iso == "UVK" || iso == "KOS" {
-				iso = "XKX"
-			} else if iso == "WBG" {
-				iso = "PSE"
-			} else if iso == "G001" {
-				iso = everybody
-			}
+			line = said(s.Copy())
 		case "Obs":
-			v, y := num(attr(s, "OBS_VALUE")), num(attr(s, "TIME_PERIOD"))
-			if what == "" || len(iso) != 3 || math.IsNaN(v) || math.IsNaN(y) || (iso != everybody && env.Geo.ByISO3(iso) == nil) {
-				continue
+			if table != nil && line != nil {
+				each(table, line, said(s))
 			}
-			if out[iso] == nil {
-				out[iso] = map[string][][2]float64{}
-			}
-			out[iso][what] = append(out[iso][what], [2]float64{y, digits(v, 6)})
-			n++
 		}
 	}
 }
 
+// imfLand turns the few codes that only the IMF uses into the usual ones.
+func imfLand(code string) string {
+	switch code {
+	case "UVK", "KOS":
+		return "XKX"
+	case "WBG":
+		return "PSE"
+	}
+	return code
+}
+
+// parseOutlook reads the World Economic Outlook: country, measure, year.
+func parseOutlook(body []byte, env *Env) (out map[string]map[string][][2]float64, issued int64, n int, err error) {
+	out = map[string]map[string][][2]float64{}
+	err = eachValue(body, func(table, line, value func(string) string) {
+		issued = unix(table("PUBLICATION_DATE"))
+		iso, what := imfLand(line("COUNTRY")), expected[line("INDICATOR")]
+		if iso == "G001" {
+			iso = everybody
+		}
+		v, y := num(value("OBS_VALUE")), num(value("TIME_PERIOD"))
+		if what == "" || len(iso) != 3 || math.IsNaN(v) || math.IsNaN(y) || (iso != everybody && env.Geo.ByISO3(iso) == nil) {
+			return
+		}
+		if out[iso] == nil {
+			out[iso] = map[string][][2]float64{}
+		}
+		out[iso][what] = append(out[iso][what], [2]float64{y, digits(v, 6)})
+		n++
+	})
+	return out, issued, n, err
+}
+
 // ---------------------------------------------------------------- month by month
 
-var monthly = []struct{ key, code string }{
-	{"prices", "CPTOTSAXNZGY"}, {"stocks", "DSTKMKTXN"}, {"exports", "DXGSRMRCHSACD"}, {"imports", "DMGSRMRCHSACD"}, {"industry", "IPTOTSAKD"}, {"reserves", "TOTRESV"}, {"jobless", "UNEMPSA_"},
+var monthly = []struct {
+	key, code string
+	years     int
+}{
+	{"prices", "CPTOTSAXNZGY", 2}, {"stocks", "DSTKMKTXN", 2}, {"industry", "IPTOTSAKD", 3}, {"reserves", "TOTRESV", 2}, {"jobless", "UNEMPSA_", 2},
 }
 
 type monthRow struct {
@@ -503,6 +531,61 @@ func parseMonths(body []byte, env *Env) (map[string][][2]float64, error) {
 	return out, nil
 }
 
+// fitMonths turns what the World Bank writes into what the window shows:
+// dollars instead of millions of them, and for industry the change on a year
+// ago instead of an amount in the prices of 2005.
+func fitMonths(key string, t map[string][][2]float64) {
+	for iso, l := range t {
+		switch key {
+		case "stocks": // a zero stands for a month that is missing
+			l = slices.DeleteFunc(l, func(p [2]float64) bool { return p[1] <= 0 })
+		case "reserves":
+			for i := range l {
+				l[i][1] *= 1e6
+			}
+		case "industry":
+			l = onYear(l)
+		}
+		if t[iso] = l; len(l) == 0 {
+			delete(t, iso)
+		}
+	}
+}
+
+// onYear holds every month against the same month of the year before, in per cent.
+func onYear(l [][2]float64) [][2]float64 {
+	of := map[int64]float64{}
+	out := [][2]float64{}
+	for _, p := range l {
+		t := time.Unix(int64(p[0]), 0).UTC()
+		if old := of[t.AddDate(-1, 0, 0).Unix()]; old > 0 {
+			out = append(out, [2]float64{p[0], round(100*(p[1]/old-1), 1)})
+		}
+		of[t.Unix()] = p[1]
+	}
+	return out
+}
+
+// parseTrade reads what every country sells to and buys from the whole world,
+// month by month in US dollars. The World Bank has the same, but gives some
+// countries in millions and others in billions without saying so.
+func parseTrade(body []byte, env *Env) (map[string]map[string][][2]float64, error) {
+	out := map[string]map[string][][2]float64{"exports": {}, "imports": {}}
+	err := eachValue(body, func(_, line, value func(string) string) {
+		t := out[map[string]string{"XG_FOB_USD": "exports", "MG_CIF_USD": "imports"}[line("INDICATOR")]]
+		iso, v := imfLand(line("COUNTRY")), num(value("OBS_VALUE"))
+		at, err := time.Parse("2006-M01", value("TIME_PERIOD"))
+		if t == nil || err != nil || math.IsNaN(v) || v <= 0 || env.Geo.ByISO3(iso) == nil {
+			return
+		}
+		t[iso] = append(t[iso], [2]float64{float64(at.Unix()), math.Round(v/1e5) * 1e5})
+	})
+	if err == nil && len(out["exports"]) == 0 {
+		err = errors.New("unexpected format: no trade")
+	}
+	return out, err
+}
+
 // parseShares reads the OECD's monthly share price indexes, which are a few
 // months fresher than the World Bank's but cover fewer countries.
 func parseShares(body []byte) (map[string][][2]float64, error) {
@@ -517,7 +600,7 @@ func parseShares(body []byte) (map[string][][2]float64, error) {
 	out := map[string][][2]float64{}
 	for _, r := range rows[1:] {
 		t, err := time.Parse("2006-01", r[period])
-		if v := num(r[value]); err == nil && !math.IsNaN(v) && len(r[area]) == 3 {
+		if v := num(r[value]); err == nil && v > 0 && len(r[area]) == 3 { // Chile's missing months are zeros
 			out[r[area]] = append(out[r[area]], [2]float64{float64(t.Unix()), digits(v, 6)})
 		}
 	}
@@ -534,7 +617,7 @@ func fetchMonths(ctx context.Context, env *Env) (*Result, error) {
 	var last error
 	n := 0
 	for _, m := range monthly {
-		r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, Timeout: 40 * time.Second, URL: fmt.Sprintf("https://api.worldbank.org/v2/country/all/indicator/%s?source=15&format=json&per_page=20000&date=%s:%s", m.code, from.Format("2006M01"), now.Format("2006M01"))})
+		r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, Timeout: 40 * time.Second, URL: fmt.Sprintf("https://api.worldbank.org/v2/country/all/indicator/%s?source=15&format=json&per_page=20000&date=%s:%s", m.code, now.AddDate(-m.years, 0, 0).Format("2006M01"), now.Format("2006M01"))})
 		if err != nil {
 			last = err
 			continue
@@ -544,8 +627,22 @@ func fetchMonths(ctx context.Context, env *Env) (*Result, error) {
 			last = err
 			continue
 		}
+		fitMonths(m.key, t)
 		tables[m.key] = t
 		n += len(t)
+	}
+	asked := len(monthly) + 1
+	r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, Timeout: time.Minute, URL: "https://api.imf.org/external/sdmx/2.1/data/IMF.STA,IMTS/.XG_FOB_USD+MG_CIF_USD.G001.M?startPeriod=" + from.Format("2006-01")})
+	if err == nil {
+		var t map[string]map[string][][2]float64
+		if t, err = parseTrade(r.Body, env); err == nil {
+			tables["exports"], tables["imports"] = t["exports"], t["imports"]
+			n += len(t["exports"])
+			asked++ // two tables in one answer
+		}
+	}
+	if err != nil {
+		last = err
 	}
 	if len(tables) == 0 {
 		return nil, last
@@ -573,8 +670,8 @@ func fetchMonths(ctx context.Context, env *Env) (*Result, error) {
 		}
 	}
 	res, err := jsonBlob("months", map[string]any{"of": out, "oecd": src}, now.Unix(), n)
-	if err == nil && len(tables) < len(monthly) {
-		res.Note, res.Retry = fmt.Sprintf("%d of %d tables did not answer and will be asked for again.", len(monthly)-len(tables), len(monthly)), time.Hour
+	if miss := asked - len(tables); err == nil && miss > 0 {
+		res.Note, res.Retry = fmt.Sprintf("%d of %d tables did not answer and will be asked for again.", miss, asked), time.Hour
 	}
 	return res, err
 }
@@ -727,7 +824,7 @@ func economyFeeds() []Source {
 			Fetch: simple("https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny?sort=-record_date&page%5Bsize%5D=260", parseDebt)},
 		{ID: "policy", Name: "Central bank interest rates", Org: "Bank for International Settlements", Class: "official", Home: "https://data.bis.org/topics/CBPOL", Terms: "Free to use, credit BIS", Every: 3 * days, Fetch: fetchPolicy},
 		{ID: "outlook", Name: "Economic forecasts for every country", Org: "International Monetary Fund", Class: "official", Home: "https://www.imf.org/en/Publications/WEO", Terms: "Free to use, credit IMF", Every: 7 * days, Fetch: fetchOutlook},
-		{ID: "months", Name: "Prices, trade and share indexes by month", Org: "World Bank and OECD", Class: "official", Home: "https://datatopics.worldbank.org/", Terms: "CC BY 4.0", Every: 4 * days, Fetch: fetchMonths},
+		{ID: "months", Name: "Prices, trade and share indexes by month", Org: "World Bank, IMF and OECD", Class: "official", Home: "https://datacatalog.worldbank.org/search/dataset/0037798", Terms: "CC BY 4.0, IMF data free to use with credit", Every: 4 * days, Rev: 1, Fetch: fetchMonths},
 		{ID: "food", Name: "World food prices", Org: "UN Food and Agriculture Organization", Class: "official", Home: "https://www.fao.org/worldfoodsituation/foodpricesindex/en/", Terms: "CC BY 4.0", Every: 24 * time.Hour,
 			Fetch: simple("https://www.fao.org/media/docs/worldfoodsituationlibraries/wfs-library/food_price_indices_data.csv", parseFood)},
 		{ID: "supply", Name: "Supply chain pressure", Org: "Federal Reserve Bank of New York", Class: "official", Home: "https://www.newyorkfed.org/research/policy/gscpi", Terms: "Free to use, credit New York Fed", Every: 24 * time.Hour,

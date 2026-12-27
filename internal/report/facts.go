@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"gios/internal/correlate"
-	"gios/internal/geo"
 	"gios/internal/hub"
 	"gios/internal/model"
 	"gios/internal/sources"
@@ -693,7 +692,7 @@ func (p *pack) gaps() {
 		seen[e.ISO3] = true
 	}
 	var dark []string
-	for _, iso := range geo.Theatres {
+	for _, iso := range p.env.Geo.Watched() {
 		if !seen[iso] {
 			dark = append(dark, p.env.Geo.ByISO3(iso).Name)
 		}

@@ -2,16 +2,16 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Advice, Airports, Buoys, City, Entry, Ev, Faa, Feed, Guide as Local, Ice, Kev, Kind, Launch, Metar, Nino, Series, Sigmet, Station, Uprooted, Warming, Wiki } from '../lib/types'
 import { ADVICE, adviceLevel, briefly, factOf, numbersOf } from '../lib/facts'
 import { airportName, CATEGORIES, CATEGORY, hazard, inCountry, nearestReport } from '../lib/flying'
-import { ago, airInk, aqi, clock, compass, describeAge, isoDay, measure, num, plural, short, signed, sky, span, stormScale, utc, utcDay, xrayClass } from '../lib/fmt'
+import { ago, airInk, aqi, clock, compass, describeAge, isoDay, localDay, measure, num, plural, short, signed, sky, span, stormScale, utc, utcDay, xrayClass } from '../lib/fmt'
 import { moon, moonPath, nextMoon, nextPass, timed } from '../lib/heavens'
-import { homeCity, nearHome } from '../lib/home'
+import { homeCity, homeLand, nearHome } from '../lib/home'
 import { population, worldPopulation } from '../lib/people'
 import { AMBER, INK, LEVEL_INK, RED } from '../lib/theme'
 import { isOn, toggle } from '../lib/tuner'
 import {
-  activeAll, alerts, analysis, asleep, beat, blind, boot, chooseCity, chooseEvent, chooseTheatre, cityNow, countryName, data, events, fed, feeds, follow, get, inScope, inTrouble, journal, live, liveFeeds, newsrooms, none, now, place, rev, safety, setPage, settings, stats, theatre, time,
+  activeAll, alerts, analysis, asleep, beat, blind, boot, chooseCity, chooseEvent, chooseTheatre, cityNow, countryName, data, events, fed, feeds, follow, get, inScope, inTrouble, journal, live, liveFeeds, newsrooms, none, now, place, rev, safety, setPage, settings, stats, theatre, time, warners, watchLand,
 } from '../state'
-import { useWidth, Glyph, Icon, Live } from '../ui/bits'
+import { useWidth, Glyph, Icon, Key, Live } from '../ui/bits'
 import { Kv, Tile } from '../ui/tile'
 import { ailing, services } from '../lib/services'
 import { EconomyTile, FlightTile, hasGrid, MarketTile, MoneyTile, PowerTile, ShipTile } from './tiles'
@@ -95,7 +95,9 @@ function Home() {
   const real = createMemo(() => h() && nearestReport(metar(), h()!.lat, h()!.lon, 45))
   return (
     <Tile name={h() ? `Near ${h()!.name}` : 'Near you'} page="overview" go={() => h() && chooseCity(h()!)} side={h() && clock(now(), h()!.tz)}>
-      <Show when={h()} fallback={<p class="dim">No monitored city shares your clock. Choose one under System, Settings.</p>}>{(c) => (
+      <Show when={h()} fallback={<Show when={homeLand()} fallback={<p class="dim">No watched city shares your clock. Choose one under System, Settings.</p>}>{(iso) => (
+        <><p class="dim" style={{ 'white-space': 'normal' }}>Your clock says {countryName(iso())}. Put it on the list to see its weather and air here.</p><Key onPress={() => void watchLand(iso(), true)}>Watch {countryName(iso())}</Key></>
+      )}</Show>}>{(c) => (
         <>
           <div class="big calc">{num(n()?.temp)}°<small>{sky(n()?.code)}</small></div>
           <Show when={real()}>{(r) => <Kv k={`Measured, ${num(r().km)} km away`} v={`${num(metar()!.temp[r().i])}°`} title={metar()!.raw[r().i]} />}</Show>
@@ -162,7 +164,7 @@ function Weather(p: { storm: Ev[]; flood: Ev[]; warn: Ev[]; drought: Ev[] }) {
   return (
     <Tile name="Storms and floods" page="weather">
       <Show when={top()} fallback={<Kv k="Tropical cyclones" v={count(p.storm, 'storm')} />}>{(e) => <><button class={`big l${Math.max(1, e().level)} cut`} style={{ display: 'block', width: '100%', 'font-size': '14px' }} onClick={() => chooseEvent(e().id)}>{e().title.replace(/^(Tropical (Cyclone|Storm|Depression)|Typhoon|Hurricane) /, '')}</button><Kv k={`${plural(p.storm.length, 'cyclone')}, strongest`} v={measure(e())} /></>}</Show>
-      <Kv k="Official warnings" v={count(p.warn, 'weather')} ink={ink(p.warn)} go={() => setPage('weather')} />
+      <Kv k="Official warnings" v={theatre() && !warners().has(theatre()!) ? 'none received' : count(p.warn, 'weather')} title={theatre() && !warners().has(theatre()!) ? 'Nor ever before from this country, which may not share them' : undefined} ink={ink(p.warn)} go={() => setPage('weather')} />
       <Kv k="Floods" v={count(p.flood, 'flood')} ink={ink(p.flood)} go={() => setPage('weather')} />
       <Kv k="Droughts" v={count(p.drought, 'drought')} ink={ink(p.drought)} go={() => setPage('weather')} />
     </Tile>
@@ -245,7 +247,7 @@ function Air() {
   const bands = createMemo(() => list().reduce((n, { v }) => (n[v <= 50 ? 0 : v <= 100 ? 1 : v <= 150 ? 2 : v <= 200 ? 3 : v <= 300 ? 4 : 5]++, n), [0, 0, 0, 0, 0, 0]))
   return (
     <Tile name="Air quality" page="fire" side={list().length ? plural(list().length, 'city', 'cities') : ''}>
-      <Show when={list().length} fallback={<p class="dim">{theatre() && !boot()?.theatres.some((t) => t.iso3 === theatre()) ? 'GIOS follows city air only in the twelve monitored countries. The globe’s dust and haze pictures cover the rest.' : 'City air has not arrived yet.'}</p>}>
+      <Show when={list().length} fallback={<p class="dim">{theatre() && !boot()?.theatres.some((t) => t.iso3 === theatre()) ? 'GIOS follows city air only in the countries on the list. Press Watch beside the name of this one to add it.' : 'City air has not arrived yet.'}</p>}>
         <div style={{ margin: '2px 0 4px' }}><Bands n={bands()} bare /></div>
         <For each={list().slice(0, 3)}>{({ c, v }) => <Kv k={c.name} v={aqi(v)} ink={airInk(v)} go={() => chooseCity(c)} />}</For>
         <Show when={list().length > 4}><Kv k={<>{list().at(-1)!.c.name} <span class="dim">cleanest</span></>} v={aqi(list().at(-1)!.v)} ink={airInk(list().at(-1)!.v)} go={() => chooseCity(list().at(-1)!.c)} /></Show>
@@ -323,7 +325,7 @@ function Sky() {
         <div class="fill"><div class="cut">{m().name}</div><div class="dim" style={{ 'font-size': '10px' }}>{num(m().lit * 100)}% lit, {full()[0].toLowerCase()} {utcDay(full()[1])}</div></div>
       </div>
       <Show when={next()} fallback={<Kv k="Next launch" v={launches() ? 'none listed' : '–'} />}>{(l) => <Kv k={`${l().rocket}, ${l().load ?? l().who ?? ''}`} v={timed(l()) ? `T${l().t > now() ? '−' : '+'}${span(l().t - now())}` : utcDay(l().t)} go={() => setPage('space')} title={`Next launch: ${l().rocket}, ${l().load ?? ''}, from ${l().place ?? ''}`} />}</Show>
-      <Show when={pass()}>{(x) => <Kv k="Space station" v={x().p ? `${utcDay(x().p!.from) === utcDay(now()) ? '' : utcDay(x().p!.from) + ' '}${clock(x().p!.from, x().h.tz)}` : 'not in 3 days'} ink="calc" title={x().p ? `Visible from ${x().h.name} for ${span(x().p!.to - x().p!.from)}, up to ${num(x().p!.high)}° high, from the ${compass(x().p!.rise)} to the ${compass(x().p!.set)}, if the sky is clear` : `It does not cross ${x().h.name} in the dark while lit by the sun`} go={() => setPage('space')} />}</Show>
+      <Show when={pass()}>{(x) => <Kv k="Space station" v={x().p ? `${localDay(x().p!.from, x().h.tz) === localDay(now(), x().h.tz) ? '' : localDay(x().p!.from, x().h.tz) + ' '}${clock(x().p!.from, x().h.tz)}` : 'not in 3 days'} ink="calc" title={x().p ? `Visible from ${x().h.name} for ${span(x().p!.to - x().p!.from)}, up to ${num(x().p!.high)}° high, from the ${compass(x().p!.rise)} to the ${compass(x().p!.set)}, if the sky is clear` : `It does not cross ${x().h.name} in the dark while lit by the sun`} go={() => setPage('space')} />}</Show>
     </Tile>
   )
 }

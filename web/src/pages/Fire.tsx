@@ -103,7 +103,7 @@ export function Fire() {
         </section>
         <section>
           <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}><h3 style={{ flex: 1 }}>{cities().length ? `Air in ${plural(cities().length, 'city', 'cities')}` : 'Air in the cities'}</h3><Choice<Pollutant> label="Pollutant" value={by()} onPick={setBy} options={(Object.keys(NAMES) as Pollutant[]).map((k) => [k, NAMES[k][0]] as const)} /></div>
-          <Show when={cities().length} fallback={<p class="note" style={{ 'margin-top': '4px' }}>{theatre() && !boot()?.theatres.some((t) => t.iso3 === theatre()) ? 'GIOS follows city air only in the twelve monitored countries.' : 'City air has not arrived yet.'}</p>}>
+          <Show when={cities().length} fallback={<p class="note" style={{ 'margin-top': '4px' }}>{theatre() && !boot()?.theatres.some((t) => t.iso3 === theatre()) ? 'GIOS follows city air only in the countries on the list. Press Watch beside the name of this one to add it.' : 'City air has not arrived yet.'}</p>}>
           <Bands n={bands()} />
           <table class="rows" style={{ 'margin-top': '6px' }}>
             <thead><tr><th>City</th><th class="n fit">{NAMES[by()][0]}</th><th>Band</th><th class="n fit">PM2.5</th><th class="n fit" title="Average of the past month">Month</th></tr></thead>

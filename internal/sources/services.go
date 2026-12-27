@@ -381,7 +381,7 @@ func (n *dsnNames) fetch(ctx context.Context, env *Env) (*Result, error) {
 
 func serviceFeeds() []Source {
 	return []Source{
-		{ID: "services", Name: "Clouds and internet services", Org: "Their own status pages", Class: "official", Home: "https://www.cloudflarestatus.com/", Terms: "Public status pages", Every: 5 * time.Minute, Demand: true, Fetch: fetchServices},
+		{ID: "services", Name: "Clouds and internet services", Org: "The services themselves", Class: "official", Home: "https://www.cloudflarestatus.com/", Terms: "Public status pages", Every: 5 * time.Minute, Demand: true, Fetch: fetchServices},
 		{ID: "dsn", Name: "Radio contact with spacecraft", Org: "NASA Deep Space Network", Class: "official", Home: "https://eyes.nasa.gov/apps/dsn-now/dsn.html", Terms: "Public domain", Every: time.Minute, Demand: true, Fetch: (&dsnNames{}).fetch},
 	}
 }

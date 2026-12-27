@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"net"
@@ -57,6 +58,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/map/{z}/{x}/{y}", s.streets)
 	m.HandleFunc("GET /api/sources", s.sources)
 	m.HandleFunc("POST /api/key/{name}", s.key)
+	m.HandleFunc("POST /api/watch", s.watch)
 	m.HandleFunc("GET /api/reports", s.reports)
 	m.HandleFunc("GET /api/report", s.report)
 	m.HandleFunc("POST /api/report", s.write)
@@ -117,12 +119,13 @@ type theatre struct {
 	*geo.Country
 	Polys  any        `json:"polys,omitempty"` // shapes are served on their own
 	Cities []geo.City `json:"cities"`
+	Added  bool       `json:"added,omitempty"` // by the reader
 }
 
 func (s *Server) boot(w http.ResponseWriter, _ *http.Request) {
 	var ts []theatre
-	for _, iso := range geo.Theatres {
-		ts = append(ts, theatre{Country: s.Env.Geo.ByISO3(iso), Cities: s.Env.Geo.CitiesOf(iso)})
+	for i, iso := range s.Env.Geo.Watched() {
+		ts = append(ts, theatre{Country: s.Env.Geo.ByISO3(iso), Cities: s.Env.Geo.CitiesOf(iso), Added: i >= len(geo.Theatres)})
 	}
 	names, ids, twos := map[string]string{}, map[int]string{}, map[string]string{}
 	spots := [][4]any{} // where the globe letters a country's name, and how soon
@@ -140,7 +143,7 @@ func (s *Server) boot(w http.ResponseWriter, _ *http.Request) {
 	for k, l := range sources.Layers {
 		layers[k] = map[string]any{"max": l.Max, "step": l.Step, "lag": l.Lag}
 	}
-	s.json(w, map[string]any{"app": "gios", "version": Version, "now": s.Env.Now().Unix(), "theatres": ts, "countries": names, "spots": spots, "ids": ids, "iso2": twos, "kinds": model.Kinds, "outlets": sources.Outlets(), "layers": layers})
+	s.json(w, map[string]any{"app": "gios", "version": Version, "now": s.Env.Now().Unix(), "theatres": ts, "countries": names, "zones": s.Env.Geo.Zones(), "spots": spots, "ids": ids, "iso2": twos, "kinds": model.Kinds, "outlets": sources.Outlets(), "layers": layers})
 }
 
 func (s *Server) snapshot(w http.ResponseWriter, _ *http.Request) {
@@ -296,7 +299,34 @@ func (s *Server) country(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "max-age=86400")
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(c)
+	towns, first := s.Env.Geo.CitiesOf(c.ISO3), []geo.City{}
+	if len(towns) > 0 {
+		first = towns[:1]
+	}
+	_ = json.NewEncoder(w).Encode(struct {
+		*geo.Country
+		Towns int        `json:"towns"`
+		First []geo.City `json:"first"` // the capital, whose clock stands for the country
+	}{c, len(towns), first})
+}
+
+// watch changes which countries are followed besides the first twelve, and has
+// the weather, the air and the sea trade of new ones looked up at once.
+func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
+	var more []string
+	err := json.NewDecoder(io.LimitReader(r.Body, 1000)).Decode(&more)
+	if err == nil {
+		err = s.Env.SetWatch(more)
+	}
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	for _, id := range []string{"openmeteo", "openmeteo-air", "trade"} {
+		s.Hub.Wake(id)
+	}
+	s.Hub.Push("boot", len(more))
+	s.json(w, map[string]int{"added": len(more)})
 }
 
 type remembered struct {

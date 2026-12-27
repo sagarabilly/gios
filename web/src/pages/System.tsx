@@ -5,7 +5,7 @@ import { homeCity } from '../lib/home'
 import { PAGE } from '../lib/icons'
 import { allowed, setNotify } from '../lib/notify'
 import { setVolume } from '../lib/tuner'
-import { awake, beat, boot, events, feeds, get, inTrouble, link, liveFeeds, now, PAGES, rev, setPage, setSetting, settings, type Page } from '../state'
+import { awake, beat, boot, events, feeds, get, inTrouble, link, liveFeeds, now, PAGES, rev, setPage, setSetting, settings, watchLand, type Page } from '../state'
 import { Choice, Key, Out } from '../ui/bits'
 import { ThemeGrid } from '../ui/Themes'
 import { chime, setSound, sound } from '../lib/chime'
@@ -124,12 +124,31 @@ function ShipKey() {
   )
 }
 
-/** Kept in this browser window only. */
+/** The countries that the reader adds to the first twelve. */
+function Lands() {
+  const [say, setSay] = createSignal('')
+  const added = createMemo(() => (boot()?.theatres ?? []).filter((t) => t.added))
+  const others = createMemo(() => Object.entries(boot()?.countries ?? {}).filter(([iso]) => !boot()!.theatres.some((t) => t.iso3 === iso)).sort((a, b) => a[1].localeCompare(b[1])))
+  const change = (iso: string, yes: boolean) => void watchLand(iso, yes).then(setSay)
+  return (
+    <Item name="Watched countries" about={<>The twelve with the most people are always on the list. Up to eight others can join them, with the weather and the air of up to twelve cities each. <Show when={say()}><span class="l2">{say()}</span></Show></>}>
+      <div class="keys" style={{ 'max-width': '300px', 'justify-content': 'flex-end' }}>
+        <For each={added()}>{(t) => <Key title={`Take ${t.name} off the list`} onPress={() => change(t.iso3, false)}>{t.short} ×</Key>}</For>
+        <select class="field" aria-label="Add a country" disabled={added().length >= 8} onChange={(e) => { const iso = e.currentTarget.value; e.currentTarget.value = ''; if (iso) change(iso, true) }}>
+          <option value="">Add a country</option><For each={others()}>{([iso, name]) => <option value={iso}>{name}</option>}</For>
+        </select>
+      </div>
+    </Item>
+  )
+}
+
+/** Kept in this browser window only, but for the countries, which belong to the program. */
 function Settings() {
   const auto = createMemo(() => { const named = settings.home; return named ? undefined : homeCity()?.name })
   return (
     <section class="items">
       <div class="item" style={{ 'grid-template-columns': 'minmax(0, 1fr)' }}><div style={{ 'margin-bottom': '6px' }}><b>Theme</b><p class="note">Also behind the last key of the rail, or T. What the colours mean stays the same in all of them.</p></div><ThemeGrid /></div>
+      <Lands />
       <Item name="Home city" about={<>The Overview, notes about nearby events and the sky passes use it. {auto() ? `Guessed from your clock: ${auto()}.` : ''}</>}>
         <select class="field" aria-label="Home city" onChange={(e) => setSetting('home', +e.currentTarget.value)}>
           <option value="0" selected={!settings.home}>Guess from my clock</option>
@@ -145,7 +164,7 @@ function Settings() {
       <Item name="Sound" about="Two short notes when a new warning, the red level, comes in.">
         <div class="keys"><Key onPress={() => chime()}>Try</Key><Choice<'on' | 'off'> label="Sound" value={sound() ? 'on' : 'off'} onPick={(v) => setSound(v === 'on')} options={onOff} /></div>
       </Item>
-      <Item name="Globe follows the page" about="Seismic brings up plate boundaries, Flying the airports, Planet a satellite measurement, and so on. Off, the globe keeps the layers you chose.">
+      <Item name="Globe follows the page" about="Seismic brings up plate boundaries, Flights the aircraft, Planet a satellite measurement, and so on. Off, the globe keeps the layers you chose.">
         <Choice<'on' | 'off'> label="Globe follows the page" value={settings.follow ? 'on' : 'off'} onPick={(v) => setSetting('follow', v === 'on')} options={onOff} />
       </Item>
       <Item name="First page" about="What the right side shows when GIOS opens.">
@@ -153,7 +172,7 @@ function Settings() {
       </Item>
       <ShipKey />
       <Item name="Radio volume" about="Also under the player."><input type="range" min="0" max="1" step="0.02" aria-label="Radio volume" value={settings.volume} onInput={(e) => setVolume(+e.currentTarget.value)} /></Item>
-      <p class="note">Settings stay in this window’s own storage on this computer, a key in the database of GIOS. What GIOS is, how to read it and what leaves the computer is on the <button class="pick" onClick={() => setPage('about')}>About page</button>.</p>
+      <p class="note">Settings stay in this window’s own storage on this computer, the added countries and a key in the database of GIOS. What GIOS is, how to read it and what leaves the computer is on the <button class="pick" onClick={() => setPage('about')}>About page</button>.</p>
     </section>
   )
 }

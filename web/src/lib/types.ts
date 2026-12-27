@@ -47,14 +47,16 @@ export interface Audit {
 export interface Analysis { at: number; relations: Relation[]; verdicts: Verdict[]; matrix: Cell[]; situations: Situation[]; audit: Audit }
 
 export interface City { id: number; name: string; iso3: string; admin: string; lat: number; lon: number; pop: number; elev: number; tz: string; capital?: boolean }
-export interface Theatre { id: number; iso3: string; iso2: string; name: string; short: string; region: string; lat: number; lon: number; rank: number; pop: number; cities: City[] }
+export interface Theatre { id: number; iso3: string; iso2: string; name: string; short: string; region: string; lat: number; lon: number; rank: number; pop: number; cities: City[]; /** by the reader */ added?: boolean }
 export interface KindInfo { kind: Kind; code: string; name: string; about: string }
 /** One set of satellite pictures: how fine it gets, how often it comes and how late. */
 export interface Picture { max: number; step: '' | 'day' | 'half'; lag: number }
-/** Any country on Earth. The twelve monitored ones also have their cities, as a Theatre. */
-export interface Land extends Omit<Theatre, 'cities'> { polys: [number, number][][][] }
+/** Any country on Earth. The watched ones also have their cities, as a Theatre. */
+export interface Land extends Omit<Theatre, 'cities'> { polys: [number, number][][][]; /** how many cities could be watched */ towns?: number; /** the capital, if any city is known */ first?: City[] }
 export interface Boot {
   now: number; theatres: Theatre[]; countries: Record<string, string>; ids: Record<number, string>; iso2: Record<string, string>
+  /** Which country lives by each time zone. */
+  zones: Record<string, string>
   spots: [iso3: string, lat: number, lon: number, rank: number][]
   kinds: KindInfo[]; outlets: string[]; layers: Record<string, Picture>
 }

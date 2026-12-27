@@ -248,6 +248,40 @@ func TestBorrowing(t *testing.T) {
 	}
 }
 
+// TestMonthsAreMadeReadable: the World Bank gives reserves in millions,
+// industry as an amount, and a zero for a month that it does not have.
+func TestMonthsAreMadeReadable(t *testing.T) {
+	month := func(k int) float64 { return float64(time.Date(2025, time.Month(1+k), 1, 0, 0, 0, 0, time.UTC).Unix()) }
+	line := func(n int) (l [][2]float64) {
+		for k := range n {
+			l = append(l, [2]float64{month(k), 100 + float64(k)})
+		}
+		return l
+	}
+	of := map[string][][2]float64{"IDN": line(14), "CHL": line(9)}
+	fitMonths("industry", of)
+	if x := of["IDN"]; len(of) != 1 || len(x) != 2 || x[0] != [2]float64{month(12), 12} || x[1] != [2]float64{month(13), 11.9} {
+		t.Errorf("industry: %v", of)
+	}
+	holed := line(14)
+	holed = append(holed[:1], holed[2:]...) // no February a year ago, so nothing to hold February against
+	if x := onYear(holed); len(x) != 1 || x[0][0] != month(12) {
+		t.Errorf("with a hole: %v", x)
+	}
+	of = map[string][][2]float64{"IDN": {{month(0), 145344}}}
+	if fitMonths("reserves", of); of["IDN"][0][1] != 145344e6 {
+		t.Errorf("reserves: %v", of)
+	}
+	of = map[string][][2]float64{"CHL": {{month(0), 299.5}, {month(1), 0}, {month(2), 0}}, "SYR": {{month(0), 0}}}
+	if fitMonths("stocks", of); len(of) != 1 || len(of["CHL"]) != 1 {
+		t.Errorf("share prices: %v", of)
+	}
+	of = map[string][][2]float64{"FJI": {{month(0), -2.4}, {month(1), 0}}}
+	if fitMonths("prices", of); len(of["FJI"]) != 2 {
+		t.Error("prices may fall or stand still")
+	}
+}
+
 func TestForecastsAndMonths(t *testing.T) {
 	of, issued, n, err := parseOutlook(fixture(t, "weo.xml"), sunday())
 	if err != nil {
@@ -263,12 +297,29 @@ func TestForecastsAndMonths(t *testing.T) {
 	if x := m["IDN"]; len(x) != 15 || x[14][1] != 243.99 && math.Abs(x[14][1]-243.99) > 0.01 || x[0][0] >= x[14][0] || m["BGD"] != nil {
 		t.Errorf("Jakarta's index: %v", x)
 	}
+	x, err := parseTrade(fixture(t, "imts.xml"), sunday())
+	if err != nil {
+		t.Fatal(err)
+	}
+	august := float64(unix("2026-08-01"))
+	if e, i := x["exports"]["HRV"], x["imports"]["IDN"]; len(e) != 6 || e[5] != [2]float64{august, 2146100000} || len(i) != 6 || i[5] != [2]float64{august, 23017400000} {
+		t.Errorf("Croatia sold %v, Indonesia bought %v", e, i)
+	}
+	if len(x["exports"]) != 4 || x["exports"]["XKX"] == nil || x["imports"]["PSE"] == nil {
+		t.Errorf("trade of %d countries", len(x["exports"]))
+	}
+	if _, err := parseTrade([]byte("<html><body>busy"), sunday()); err == nil {
+		t.Error("a web page passed for trade figures")
+	}
 	s, err := parseShares(fixture(t, "shares.csv"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if x := s["JPN"]; len(x) == 0 || x[len(x)-1][1] != 247.461 {
 		t.Errorf("Tokyo's index: %v", x)
+	}
+	if s, err := parseShares([]byte("REF_AREA,TIME_PERIOD,OBS_VALUE\nCHL,2026-08,299.5\nCHL,2026-09,0\nCHL,2026-10,\n")); err != nil || len(s["CHL"]) != 1 {
+		t.Errorf("Santiago's index: %v, %v", s, err)
 	}
 	r, err := parseFood(fixture(t, "food.csv"), sunday())
 	if err != nil {

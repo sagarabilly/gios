@@ -150,7 +150,7 @@ input[type='range'] { height: 14px; margin: 0; cursor: pointer; min-width: 0; }
 .rail b.l2 { color: var(--amber); }
 
 /* -------------------------------------------------------- country list */
-.theatres { flex: none; }
+.theatres { flex: none; max-height: 44%; overflow-y: auto; scrollbar-width: none; }
 .theatres li > * { display: grid; grid-template-columns: 24px minmax(0, 1fr) 31px 21px 23px 37px 35px; align-items: center; gap: 4px; height: 18.5px; width: 100%; padding: 0 10px 0 9px; }
 .theatres li button:hover { background: var(--raise); }
 .theatres li button[aria-current='true'] { background: linear-gradient(90deg, var(--cur-a), var(--cur-b)); box-shadow: inset 2px 0 var(--glow); }
@@ -430,7 +430,7 @@ button.gridrow:hover { background: var(--raise); }
 .gridrow.all { font-weight: 700; border-bottom-color: var(--line); }
 .gridrow.cap { height: 14px; font-size: 9.5px; color: var(--dim); } .gridrow.cap:hover { background: none; }
 .gridrow > .n { text-align: right; white-space: nowrap; }
-.gridrow small { color: var(--dim); font-size: 9.5px; }
+.gridrow small { font-size: 9.5px; } .gridrow small:not(.l2) { color: var(--dim); }
 .grids .open > .gridrow { background: var(--sel); }
 .mixbar { height: 11px; }
 .mixbar i { min-width: 1px; }

@@ -122,7 +122,7 @@ func fetchOpenSky(ctx context.Context, env *Env) (*Result, error) {
 			over[c.ISO3]++
 		}
 	}
-	for _, iso := range geo.Theatres {
+	for _, iso := range env.Geo.Watched() {
 		res.Samples = append(res.Samples, model.Sample{Series: "flights." + iso, T: f.T, V: float64(over[iso])})
 	}
 	return res, nil

@@ -1,13 +1,13 @@
-import { createMemo, createResource, For, Show } from 'solid-js'
+import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Advice, Airports, City, Ev, Kind, Metar, Series, Theatre } from '../lib/types'
-import { airInk, aqi, aqiBand, clock, compass, measure, num, plural, short, signed, sky } from '../lib/fmt'
+import { airInk, apart, aqi, aqiBand, clock, compass, measure, num, plural, short, signed, sky } from '../lib/fmt'
 import { ADVICE, adviceLevel, ECONOMY, PEOPLE, SERVICES, type Fact } from '../lib/facts'
 import { airportName, CATEGORY, inCountry, weatherWords } from '../lib/flying'
 import { daily, population, rank, worldPopulation } from '../lib/people'
 import { MAGENTA } from '../lib/theme'
 import { KIND_ORDER } from '../lib/glyph'
 import {
-  none, blind, activeAll, beat, boot, byCountry, chooseCity, chooseEvent, chooseTheatre, city, cityNow, countryName, data, events, fed, feeds, get, inScope, land, live, now, rev, serious, setKinds, setPage, stats, tallies, theatre, theatreInfo, time,
+  none, blind, activeAll, beat, boot, byCountry, chooseCity, chooseEvent, chooseTheatre, city, cityNow, countryName, data, events, fed, feeds, get, inScope, land, live, now, rev, serious, setKinds, setPage, stats, tallies, theatre, theatreInfo, time, warners, watchLand,
 } from '../state'
 import { CityDeck } from '../city/CityDeck'
 import { NumberLine, Steps } from './safe'
@@ -51,7 +51,7 @@ function Theatres() {
           const c = () => t.cities.find((x) => x.capital) ?? t.cities[0]
           const n = () => cityNow(c().id)
           return (
-            <li><button aria-current={theatre() === t.iso3} title={`${c().name}: ${sky(n()?.code)}, ${aqiBand(n()?.aqi).name}`} onClick={() => chooseTheatre(theatre() === t.iso3 && !city() ? null : t.iso3)}>
+            <li><button aria-current={theatre() === t.iso3} title={`${c().name}: ${sky(n()?.code)}, ${aqiBand(n()?.aqi).name}. Its clock is ${apart(beat(), c().tz)}`} onClick={() => chooseTheatre(theatre() === t.iso3 && !city() ? null : t.iso3)}>
               <span class="code">{t.iso3}</span><span class="cut">{t.short}</span><span class="n dim">{clock(beat(), c().tz)}</span><span class="n calc">{num(n()?.temp)}</span><span class={`n ${airInk(n()?.aqi)}`}>{aqi(n()?.aqi)}</span>
               <Pips two={two(t.iso3)} />
               <span class="n calc">{short(population(t.iso3, beat()) ?? t.pop)}</span>
@@ -136,7 +136,7 @@ function World() {
         )}</For>
         <Show when={strongest().every(([, e]) => !e)}><tr><td class="dim" style={{ 'white-space': 'normal', height: 'auto' }}>{none('No earthquake, storm or fire stands out.', 'quake', 'storm', 'fire')}</td></tr></Show>
       </tbody></table>
-      <div class="sub"><h3>Extremes among 144 cities{live() ? '' : ', now'}</h3><span>model</span></div>
+      <div class="sub"><h3>Extremes among {cities().length} cities{live() ? '' : ', now'}</h3><span>model</span></div>
       <table class="rows"><tbody>
         <For each={records()}>{([name, r, f]) => (
           <Show when={r}>{(x) => <tr class="go" onClick={() => chooseCity(x().c)}><td class="dim fit">{name}</td><td class="cut">{x().c.name} <span class="dim">{x().c.iso3}</span></td><td class="n fit calc">{f(x().v)}</td></tr>}</Show>
@@ -158,19 +158,21 @@ function Country(p: { iso: string }) {
   const nthMost = () => rank(p.iso, beat())
   const people = () => population(p.iso, now())
   /** Where a source has nothing for a country, that is said, not shown as calm. */
-  const silent = createMemo<Partial<Record<Kind, string>>>(() => {
-    rev()
-    const wmo = [...events.values()].some((e) => e.kind === 'weather' && e.iso3 === p.iso)
-    return wmo || p.iso === 'USA' || p.iso === 'IDN' ? {} : { weather: 'no feed received' }
-  })
+  const silent = (): Partial<Record<Kind, string>> => (warners().has(p.iso) ? {} : { weather: 'none ever received' })
   const [tone] = createResource(() => t() && ([p.iso, fed('gdelt', 'gdelt-week')] as const), ([iso]) => get<Series>(`/api/series?names=tone.${iso}&from=${now() - 7 * 86400}&max=300`))
   const news = createMemo(() => activeAll().filter((e) => e.kind === 'news' && inScope(e)).sort((a, b) => b.t0 - a.t0).slice(0, 5))
   const worst = createMemo(() => activeAll().filter((e) => inScope(e) && e.level >= 2).sort(serious).slice(0, 4))
+  const [no, setNo] = createSignal('')
+  const capital = () => t()?.cities.find((x) => x.capital) ?? t()?.cities[0] ?? land()?.first?.[0]
   return (
     <div class="scroll" style={{ 'border-top': '1px solid var(--edge)' }}>
       <div class="pad" style={{ 'padding-bottom': '6px' }}>
-        <div class="row" style={{ 'align-items': 'baseline' }}><h3 class="fill cut" style={{ 'font-size': '14.5px' }}>{countryName(p.iso)}</h3><Key onPress={() => chooseTheatre(null)}>Close</Key></div>
+        <div class="row" style={{ 'align-items': 'baseline' }}><h3 class="fill cut" style={{ 'font-size': '14.5px' }}>{countryName(p.iso)}</h3>
+          <Show when={t() ? t()!.added : land()?.towns !== 0}><Key on={!!t()} title={t() ? 'On the list above. Press to take it off' : 'Puts it on the list above, with the weather and the air of its cities'} onPress={() => void watchLand(p.iso, !t()).then(setNo)}>{t() ? 'Watched' : 'Watch'}</Key></Show>
+          <Key onPress={() => chooseTheatre(null)}>Close</Key></div>
+        <Show when={no()}><p class="l2">{no()}</p></Show>
         <div class="dim">{t()?.region ?? land()?.region}{nthMost() ? `, ${nth(nthMost()) ? `${nth(nthMost())} ` : ''}most populous country` : ''}</div>
+        <Show when={capital()}>{(c) => <div class="dim">{clock(now(), c().tz)} in {c().name}, {apart(now(), c().tz)}</div>}</Show>
         <Show when={people()} fallback={<div class="dim" style={{ 'margin-top': '5px' }}>The World Bank publishes no population for this place.</div>}>
           <div class="row" style={{ 'margin-top': '5px', 'align-items': 'baseline' }}><span class="hero calc">{num(people())}</span><span class="dim cut">people, {signed(daily(p.iso, beat()), 0).replace(/\B(?=(\d{3})+$)/g, ',')} a day</span></div>
         </Show>

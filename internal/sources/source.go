@@ -114,6 +114,34 @@ func (env *Env) SetKey(name, value string) error {
 	return env.Store.SetKV("key:"+name, env.Now().Unix(), []byte(value))
 }
 
+const watchKey = "watch"
+
+// SetWatch changes which countries are watched besides the first twelve, and
+// remembers it.
+func (env *Env) SetWatch(more []string) error {
+	if err := env.Geo.Watch(more); err != nil {
+		return err
+	}
+	b, err := json.Marshal(env.Geo.Added())
+	if err != nil {
+		return err
+	}
+	return env.Store.SetKV(watchKey, env.Now().Unix(), b)
+}
+
+// Recall puts back the countries that were added before the last stop.
+func (env *Env) Recall() error {
+	b, _, err := env.Store.GetKV(watchKey)
+	if err != nil || b == nil {
+		return err
+	}
+	var more []string
+	if err := json.Unmarshal(b, &more); err != nil {
+		return err
+	}
+	return env.Geo.Watch(more)
+}
+
 func (env *Env) get(ctx context.Context, url string) (*egress.Resp, error) {
 	return env.HTTP.Get(ctx, egress.Req{URL: url})
 }

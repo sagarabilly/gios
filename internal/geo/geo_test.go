@@ -2,6 +2,7 @@ package geo
 
 import (
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -63,9 +64,70 @@ func TestCountryLookup(t *testing.T) {
 	}
 }
 
+func TestAnyCountryCanBeWatched(t *testing.T) {
+	db, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Watch([]string{"MYS", "IDN", "MYS", "SGP"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(db.Added(), " "); got != "MYS SGP" { // Indonesia is there anyway
+		t.Errorf("added %q", got)
+	}
+	if n := len(db.Cities()); n != 144+12+1 || len(db.Watched()) != 14 {
+		t.Errorf("%d cities in %d countries", n, len(db.Watched()))
+	}
+	if c, km := db.NearestCity(3.1, 101.7); c == nil || c.Name != "Kuala Lumpur" || km > 20 {
+		t.Errorf("nearest to Kuala Lumpur: %v, %.0f km", c, km)
+	}
+	for _, wrong := range [][]string{{"XXX"}, {"ATA"}, {"MYS", "SGP", "THA", "VNM", "PHL", "KOR", "AUS", "NZL", "GBR"}} {
+		if err := db.Watch(wrong); err == nil {
+			t.Errorf("%v was accepted", wrong)
+		}
+	}
+	if len(db.Added()) != 2 {
+		t.Errorf("a refused list changed the old one to %v", db.Added())
+	}
+	if db.Watch(nil); len(db.Cities()) != 144 || db.City(1735161) == nil {
+		t.Errorf("%d cities after taking them back, and Kuala Lumpur is %v", len(db.Cities()), db.City(1735161))
+	}
+}
+
+func TestZonesNameACountry(t *testing.T) {
+	for zone, iso := range map[string]string{"Asia/Jakarta": "IDN", "Europe/Berlin": "DEU", "Asia/Calcutta": "IND", "Asia/Kolkata": "IND", "Asia/Saigon": "VNM", "Europe/Kiev": "UKR", "Europe/Kyiv": "UKR", "Asia/Singapore": "SGP", "America/Buenos_Aires": "ARG", "Africa/Nairobi": "KEN", "America/Toronto": "CAN"} {
+		if got := db.Zones()[zone]; got != iso {
+			t.Errorf("%s is the clock of %q, want %s", zone, got, iso)
+		}
+	}
+}
+
+func TestTownsLieInTheirCountry(t *testing.T) {
+	n, off := 0, 0
+	for iso, l := range db.towns {
+		if len(l) > 12 || db.ByISO3(iso) == nil {
+			t.Errorf("%s has %d cities", iso, len(l))
+		}
+		seen := map[string]bool{}
+		for i, c := range l {
+			n++
+			if c.Capital && i > 0 || c.TZ == "" || c.Name == "" || seen[c.Name] {
+				t.Errorf("%s: something is wrong with %+v", iso, c)
+			}
+			seen[c.Name] = true
+			if x, _ := db.Near(c.Lat, c.Lon, 40); x == nil || x.ISO3 != iso {
+				off++ // borders are drawn coarsely, and some islands not at all
+			}
+		}
+	}
+	if len(db.towns) < 230 || n < 1800 || off > n/40 {
+		t.Errorf("%d cities in %d countries, %d of them elsewhere by the map", n, len(db.towns), off)
+	}
+}
+
 func TestTwelveTheatresOfTwelveCities(t *testing.T) {
-	if len(db.Cities) != 144 {
-		t.Fatalf("%d cities", len(db.Cities))
+	if len(db.Cities()) != 144 {
+		t.Fatalf("%d cities", len(db.Cities()))
 	}
 	for _, iso := range Theatres {
 		cs := db.CitiesOf(iso)

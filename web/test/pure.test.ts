@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Ev } from '../src/lib/types'
-import { aqi, aqiBand, compass, coords, describeAge, figure, measure, num, short, signed, span, stormScale, xrayClass } from '../src/lib/fmt'
+import { apart, aqi, aqiBand, clock, compass, coords, describeAge, figure, localDay, measure, num, short, signed, span, stormScale, xrayClass } from '../src/lib/fmt'
 import { bearing, distance, greatCircle, latlon, subsolar, sunAltitude, travel, vec, wrap } from '../src/lib/sphere'
 import { lasts, levelAt } from '../src/lib/spell'
 import { latOf, lonOf, pxPerKm, worldX, worldY } from '../src/city/streets'
@@ -9,6 +9,23 @@ const at = (iso: string) => Date.parse(iso) / 1000
 const ev = (o: Partial<Ev>): Ev => ({ id: 'x', src: 'usgs', kind: 'quake', title: '', t0: 0, t1: 0, level: 0, lat: 0, lon: 0, geo: true, ...o }) as Ev
 
 describe('words for time', () => {
+  it('gives a local clock its own date', () => {
+    const late = Date.UTC(2026, 11, 31, 17, 30) / 1000 // half past midnight in Jakarta
+    expect(clock(late, 'Asia/Jakarta')).toBe('00:30')
+    expect(localDay(late, 'Asia/Jakarta')).toBe('1 Jan')
+    expect(localDay(late, 'Asia/Jakarta', true)).toBe('1 Jan 2027')
+    expect(localDay(late, 'America/New_York')).toBe('31 Dec')
+    expect(localDay(Date.UTC(2026, 8, 5) / 1000, 'UTC')).toBe('5 Sep')
+  })
+  it('tells how far a clock is from the reader’s', () => {
+    const t = Date.UTC(2026, 11, 27, 6, 15) / 1000
+    const here = Intl.DateTimeFormat().resolvedOptions().timeZone
+    expect(apart(t, here)).toBe('the same as yours')
+    const hours = (tz: string) => { const m = /^([\d.]+) h (ahead of|behind) you$/.exec(apart(t, tz)); return m ? +m[1] * (m[2] === 'behind' ? -1 : 1) : 0 }
+    expect(hours('Asia/Kolkata') - hours('UTC')).toBe(5.5)
+    expect(hours('Asia/Kathmandu') - hours('UTC')).toBe(5.75)
+    expect(hours('Pacific/Kiritimati') - hours('Pacific/Pago_Pago')).toBe(25) // the date line
+  })
   it('uses the largest sensible unit', () => {
     expect([40, 720, 5400, 12600, 7200, 86400, 6 * 86400, 200 * 86400].map(span)).toEqual(['40 s', '12 min', '1.5 h', '3.5 h', '2 h', '24 h', '6 d', '7 mo'])
   })

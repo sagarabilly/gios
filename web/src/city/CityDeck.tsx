@@ -1,7 +1,7 @@
 import { createMemo, createResource, For, Show } from 'solid-js'
 import type { Airports, City, CityNow, Gauge, Metar, Series } from '../lib/types'
 import { airportName, nearestReport, weatherWords } from '../lib/flying'
-import { ago, airInk, aqi, aqiBand, clock, compass, num, signed, sky } from '../lib/fmt'
+import { ago, airInk, apart, aqi, aqiBand, clock, compass, localDay, num, signed, sky } from '../lib/fmt'
 import { distance, sunAltitude } from '../lib/sphere'
 import { AMBER, MAGENTA } from '../lib/theme'
 import { activeAll, beat, chooseCity, chooseEvent, cityNow, countryName, data, get, near, now, serious, setPage } from '../state'
@@ -55,7 +55,7 @@ export function CityDeck(p: { c: City }) {
       }}</Show>
       <div class="pad" style={{ 'padding-block': '0 7px' }}><NumberLine iso={p.c.iso3} whole /></div>
       <dl class="facts">
-        <div><dt>Local time</dt><dd>{clock(now(), p.c.tz)}</dd></div>
+        <div title={`Its clock is ${apart(now(), p.c.tz)}`}><dt>{localDay(now(), p.c.tz)}, {apart(now(), p.c.tz).replace(' you', '').replace(' of', '')}</dt><dd>{clock(now(), p.c.tz)}</dd></div>
         <div><dt>Sun</dt><dd>{alt() > 0 ? 'Up' : alt() > -6 ? 'Twilight' : 'Down'} <small>{signed(alt())}°</small></dd></div>
         <div><dt>Pressure</dt><dd class="calc">{num(n()?.press)} <small>hPa</small></dd></div>
         <div><dt>Sunrise</dt><dd>{today() >= 0 ? clock(f.latest!.daily.sunrise[today()], p.c.tz) : '–'}</dd></div>

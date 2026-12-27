@@ -9,6 +9,7 @@
 // Outputs:
 //   internal/geo/data/countries.json.gz  polygons + names, for point-in-country lookup
 //   internal/geo/data/cities.json        the 144 theatre cities (12 countries x 12)
+//   internal/geo/data/towns.json.gz      up to 12 cities of every other country, for those that the reader adds
 //   internal/geo/data/gazetteer.json.gz  place names used to locate headlines
 //   web/public/geo/lines.bin             coast / border / province segments
 //   web/public/geo/country-id.bin        which country each spot belongs to, 4096 x 2048, gzip
@@ -235,6 +236,34 @@ for (const [cc, names] of Object.entries(THEATRES)) {
 }
 if (missing.length) throw new Error(`cities not found: ${missing.join(', ')}`)
 out('internal/geo/data/cities.json', Buffer.from(JSON.stringify(theatreCities)))
+
+// Every other country can be added to the watched ones: its capital, then the
+// largest cities that are not suburbs of one already chosen.
+const area = new Map()
+for (let y = 0; y < H; y++) {
+  const cell = ((40075 / W) * (20004 / H)) * Math.cos(((90 - ((y + 0.5) / H) * 180) * Math.PI) / 180)
+  for (let x = 0; x < W; x++) if (grid[y * W + x]) area.set(grid[y * W + x], (area.get(grid[y * W + x]) ?? 0) + cell)
+}
+const apart = (a, b) => {
+  const r = Math.PI / 180, s = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lon - a.lon) * r) / 2) ** 2
+  return 12742 * Math.asin(Math.sqrt(s))
+}
+// Where GeoNames writes a name in the language of the country but English has its own.
+const ENGLISH = {
+  'Köln': 'Cologne', 'München': 'Munich', 'Nürnberg': 'Nuremberg', 'Zürich': 'Zurich', 'Genève': 'Geneva', 'Göteborg': 'Gothenburg', Sevilla: 'Seville', 'Kraków': 'Krakow', 'Al Başrah al Qadīmah': 'Basra', Dnipro: 'Dnipro',
+}
+const towns = []
+for (const c of countries) {
+  if (!c.iso2 || THEATRES[c.iso2] || byIso2.get(c.iso2) !== c) continue
+  const least = Math.min(60, Math.max(20, 0.045 * Math.sqrt(area.get(c.id) ?? 0)))
+  const pool = cities.filter((x) => x.cc === c.iso2 && !['PPLX', 'PPLH', 'PPLW', 'PPLQ'].includes(x.code)).sort((a, b) => (b.code === 'PPLC') - (a.code === 'PPLC') || b.pop - a.pop)
+  const chosen = []
+  for (const x of pool) if (chosen.length < 12 && chosen.every((y) => y.name !== x.name && apart(x, y) >= least)) chosen.push(x)
+  for (const x of chosen)
+    towns.push({ id: x.id, name: ENGLISH[x.name] ?? x.name, iso3: c.iso3, admin: adm.get(`${c.iso2}.${x.a1}`) ?? '', lat: +x.lat.toFixed(4), lon: +x.lon.toFixed(4), pop: x.pop, elev: x.dem, tz: x.tz, capital: x.code === 'PPLC' })
+}
+out('internal/geo/data/towns.json.gz', zlib.gzipSync(JSON.stringify(towns), { level: 9 }))
+console.log(`  ${towns.length} towns in ${new Set(towns.map((t) => t.iso3)).size} other countries`)
 
 // ---------------------------------------------------------------- gazetteer
 // Names that are also everyday English words would geolocate half the news.

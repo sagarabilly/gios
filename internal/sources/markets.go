@@ -18,7 +18,6 @@ import (
 	"github.com/coder/websocket"
 
 	"gios/internal/egress"
-	"gios/internal/geo"
 	"gios/internal/markets"
 	"gios/internal/model"
 )
@@ -834,7 +833,7 @@ func parseRates(body []byte, env *Env) (*Result, error) {
 		}
 	}
 	res := &Result{Count: len(out.Rates)}
-	for _, iso := range geo.Theatres {
+	for _, iso := range env.Geo.Watched() {
 		if v := out.Rates[Currency[iso]]; v > 0 && iso != "USA" {
 			res.Samples = append(res.Samples, model.Sample{Series: "fx." + Currency[iso], T: out.T, V: v})
 		}

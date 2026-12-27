@@ -172,6 +172,23 @@ export const blind = createRoot(() =>
     return out
   }),
 )
+/**
+ * Countries whose weather service has sent a warning at least once. Many never
+ * pass theirs on to the World Meteorological Organization, and for those "none
+ * received" must not read as "none in force".
+ */
+export const warners = createRoot(() =>
+  createMemo<ReadonlySet<string>>(
+    () => {
+      rev()
+      const out = new Set(['USA', 'IDN']) // these two are asked directly
+      for (const e of events.values()) if (e.kind === 'weather' && e.iso3) out.add(e.iso3)
+      return out
+    },
+    new Set(),
+    { equals: (a, b) => a.size === b.size },
+  ),
+)
 /** Set while no feed at all has delivered lately, as without internet. */
 export const hushed = createRoot(() =>
   createMemo<Hush | null>(() => {
@@ -295,6 +312,20 @@ export const land = createRoot(() => {
 export const place = () => city()?.name ?? theatreInfo()?.name ?? countryName(theatre())
 export const kindInfo = (k: Kind) => boot()?.kinds.find((x) => x.kind === k)
 export const kindCode = (k: Kind) => kindInfo(k)?.code ?? 'NEW'
+
+/** Puts a country on the list of watched ones or takes it off, in every window. The answer is empty, or says why it did not work. */
+export async function watchLand(iso: string, yes: boolean): Promise<string> {
+  const had = (boot()?.theatres ?? []).filter((t) => t.added).map((t) => t.iso3)
+  try {
+    const r = await fetch('/api/watch', { method: 'POST', headers: { 'X-GIOS': '1' }, body: JSON.stringify(yes ? [...had, iso] : had.filter((x) => x !== iso)) })
+    if (!r.ok) return (await r.json().catch(() => null))?.error ?? `The server answered ${r.status}.`
+    if (!yes && city()?.iso3 === iso) chooseCity(null)
+    setBoot(await get<Boot>('/api/boot'))
+    return ''
+  } catch {
+    return 'GIOS did not answer.'
+  }
+}
 
 export function chooseTheatre(iso: string | null) {
   batch(() => {
@@ -563,6 +594,7 @@ export async function connect() {
     const { name } = JSON.parse(m.data)
     if (slots.has(name)) void pull(name)
   })
+  es.addEventListener('boot', () => void get<Boot>('/api/boot').then(setBoot, () => {})) // the list of countries has changed
   es.addEventListener('analysis', () => void get<Analysis | null>('/api/analysis').then(setAnalysis, () => {}))
   es.addEventListener('report', () => void refreshReports())
   es.addEventListener('log', (m) => write(JSON.parse(m.data)))

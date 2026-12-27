@@ -3,7 +3,7 @@ import { batch, createEffect, createMemo, createRoot, createSignal, on } from 's
 import { createStore, reconcile } from 'solid-js/store'
 import { data, now, onTick, theatre } from '../state'
 import { num, span } from './fmt'
-import { homeCity } from './home'
+import { homeIso } from './home'
 import { pen } from './theme'
 import type { Exchange, Money, Quote } from './types'
 
@@ -96,7 +96,7 @@ export function pairOf(iso?: string | null): string | undefined {
   return c ? [`USD${c}`, `${c}USD`].find((id) => quotes[id]) : undefined
 }
 /** The money that matters to the reader: that of the open country, or else of home. */
-export const ownPair = createRoot(() => createMemo(() => pairOf(theatre()) ?? pairOf(homeCity()?.iso3) ?? 'EURUSD'))
+export const ownPair = createRoot(() => createMemo(() => pairOf(theatre()) ?? pairOf(homeIso()) ?? 'EURUSD'))
 /** The prices that are always in view. */
 export const leading = createRoot(() => createMemo(() => ['SPY', 'QQQ', 'NVDA', 'GOLD', 'BRENT', 'BTC', 'EURUSD', ownPair() === 'EURUSD' ? 'USDJPY' : ownPair()].filter((id) => quoteIds().includes(id)), [] as string[], { equals: (a, b) => a.join() === b.join() }))
 

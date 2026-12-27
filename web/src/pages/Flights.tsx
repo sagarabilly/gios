@@ -4,7 +4,7 @@ import { airView, boardAt, flightNo, plane, setAirView, setBoardAt, setFlightNo,
 import { ago, clock, compass, num, plural, span, utc } from '../lib/fmt'
 import { countryAt } from '../lib/countries'
 import { CATEGORY, weatherWords } from '../lib/flying'
-import { homeCity } from '../lib/home'
+import { homeIso } from '../lib/home'
 import { ALARM, code, course, craft, dimmed, feetOf, hubRow, hubs, isFresh, knots, lost, reckon, rowOf, setTailing, sky, tailing, ticket, trail, untilLanding, type Craft } from '../lib/sky'
 import { distance } from '../lib/sphere'
 import { asleep, beat, boot, city, countryName, data, fed, get, live, now, place, setPage, theatre } from '../state'
@@ -238,7 +238,7 @@ function Departures() {
     if (!h) return -1
     const own = boardAt() ? hubRow(boardAt()!) : undefined
     if (own !== undefined) return own
-    const iso = theatre() ?? homeCity()?.iso3
+    const iso = theatre() ?? homeIso()
     const n = h.iso3.findIndex((x, i) => x === iso && h.iata[i])
     return n < 0 ? 0 : n
   })
@@ -274,7 +274,7 @@ function Departures() {
     })
   })
   const lines = createMemo(() => { const w = q().toLowerCase().trim(), l = official() ? told() : worked(); return w ? l.filter((x) => `${x.no} ${x.line} ${x.city} ${x.place}`.toLowerCase().includes(w)) : l })
-  const near = createMemo(() => { const h = hubs(), iso = theatre() ?? homeCity()?.iso3; return h ? h.icao.map((_, i) => i).filter((i) => h.iso3[i] === iso && h.iata[i]).slice(0, 7) : [] })
+  const near = createMemo(() => { const h = hubs(), iso = theatre() ?? homeIso(); return h ? h.icao.map((_, i) => i).filter((i) => h.iso3[i] === iso && h.iata[i]).slice(0, 7) : [] })
   const zone = () => { const h = hubs(); return h ? boot()?.theatres.flatMap((t) => t.cities).find((c) => distance(c.lat, c.lon, h.lat[row()], h.lon[row()]) < 90)?.tz : undefined }
   const pick = (i: number) => { setBoardAt(hubs()!.icao[i]); lookAt(hubs()!.lat[i], hubs()!.lon[i], 0.3) }
   return (

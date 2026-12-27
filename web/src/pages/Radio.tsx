@@ -1,6 +1,6 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Station } from '../lib/types'
-import { homeCity } from '../lib/home'
+import { homeIso } from '../lib/home'
 import { isOn, nowOn, setVolume, station, stop, toggle, trouble, tuned, where } from '../lib/tuner'
 import { boot, chooseTheatre, countryName, get, settings, theatre } from '../state'
 import { Icon, Key, Out } from '../ui/bits'
@@ -19,7 +19,7 @@ export function Radio() {
   const groups = createMemo(() => {
     const m = new Map<string, Station[]>()
     for (const s of checked()) m.set(s.iso3 ?? '', [...(m.get(s.iso3 ?? '') ?? []), s])
-    const home = homeCity()?.iso3
+    const home = homeIso()
     const rank = (iso: string) => (iso === home ? 0 : iso === '' ? 1 : 2)
     return [...m].sort((a, b) => rank(a[0]) - rank(b[0]) || countryName(a[0]).localeCompare(countryName(b[0])))
   })

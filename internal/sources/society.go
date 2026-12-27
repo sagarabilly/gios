@@ -194,7 +194,7 @@ func newGDELT(history time.Duration) func(context.Context, *Env) (*Result, error
 				break
 			}
 			res.Count += len(rows)
-			res.Samples = append(res.Samples, newsVolume(rows, t)...)
+			res.Samples = append(res.Samples, newsVolume(env.Geo.Watched(), rows, t)...)
 			for _, row := range rows {
 				if isConflict(row) {
 					window = append(window, row)
@@ -285,7 +285,7 @@ func gdeltHistory(span time.Duration) func(context.Context, *Env) (*Result, erro
 						lost++
 					}
 					res.Count += len(got)
-					res.Samples = append(res.Samples, newsVolume(got, t)...)
+					res.Samples = append(res.Samples, newsVolume(env.Geo.Watched(), got, t)...)
 					for _, g := range got {
 						if isConflict(g) {
 							rows = append(rows, g)
@@ -321,13 +321,13 @@ func gdeltHistory(span time.Duration) func(context.Context, *Env) (*Result, erro
 }
 
 // newsVolume measures how much each theatre is in the news and in what tone.
-func newsVolume(rows []CodedEvent, t int64) []model.Sample {
+func newsVolume(lands []string, rows []CodedEvent, t int64) []model.Sample {
 	type agg struct {
 		n, conflict int
 		tone        float64
 	}
 	by := map[string]*agg{}
-	for _, iso := range geo.Theatres {
+	for _, iso := range lands {
 		by[iso] = &agg{}
 	}
 	for _, r := range rows {
@@ -848,7 +848,7 @@ type Fact struct {
 }
 
 // CountryStats is a country's statistical profile. The population history is
-// kept for the monitored twelve.
+// kept for the watched ones.
 type CountryStats struct {
 	Facts   map[string]Fact `json:"facts"`
 	History [][2]float64    `json:"history,omitempty"` // year, population
@@ -906,18 +906,18 @@ func fetchWorldBank(ctx context.Context, env *Env) (*Result, error) {
 			}
 		}})
 	}
-	for _, iso := range geo.Theatres {
-		tables = append(tables, table{fmt.Sprintf("%s/indicator/SP.POP.TOTL?format=json&date=1960:%d&per_page=100", iso, env.Now().Year()), 3, func(rows []wbRow) {
-			var h [][2]float64
-			for _, w := range rows {
-				if w.Value != nil {
-					h = append(h, [2]float64{num(w.Date), *w.Value})
-				}
+	tables = append(tables, table{fmt.Sprintf("all/indicator/SP.POP.TOTL?format=json&date=1960:%d&per_page=25000", env.Now().Year()), 4, func(rows []wbRow) {
+		past := map[string][][2]float64{}
+		for _, w := range rows {
+			if stats[w.ISO3] != nil && w.Value != nil {
+				past[w.ISO3] = append(past[w.ISO3], [2]float64{num(w.Date), *w.Value})
 			}
+		}
+		for iso, h := range past {
 			sort.Slice(h, func(i, j int) bool { return h[i][0] < h[j][0] })
 			stats[iso].History = h
-		}})
-	}
+		}
+	}})
 	res := &Result{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -931,7 +931,7 @@ func fetchWorldBank(ctx context.Context, env *Env) (*Result, error) {
 			var r *egress.Resp
 			var err error
 			for range t.tries {
-				if r, err = env.HTTP.Get(ctx, egress.Req{Fresh: true, Timeout: 9 * time.Second, URL: "https://api.worldbank.org/v2/country/" + t.path}); err == nil || ctx.Err() != nil || egress.Unreached(err) {
+				if r, err = env.HTTP.Get(ctx, egress.Req{Fresh: true, Timeout: 12 * time.Second, URL: "https://api.worldbank.org/v2/country/" + t.path}); err == nil || ctx.Err() != nil || egress.Unreached(err) {
 					break // asking again helps against a slow answer, not against a missing connection
 				}
 			}

@@ -18,7 +18,7 @@ const pace = (s) => {
 const orgs = new Map()
 for (const f of feeds) {
   const o = orgs.get(f.org) ?? orgs.set(f.org, { ...f, what: [] }).get(f.org)
-  o.what.push(f.id === 'emsc-live' ? `${f.name} (kept open)` : f.every ? `${f.name} (${pace(f.every)})` : `${f.name} (once, on the first start)`)
+  o.what.push(f.live ? `${f.name} (kept open${f.key ? ', with a free key of your own' : ''})` : f.every ? `${f.name} (${pace(f.every)})` : `${f.name} (once, on the first start)`)
 }
 const cell = (s) => s.replaceAll('|', '\\|')
 const row = (org, url, what, terms) => `| ${url ? `[${cell(org)}](${url})` : cell(org)} | ${cell(what)} | ${cell(terms)} |`
@@ -29,7 +29,7 @@ GIOS only gathers. The work is done by the agencies, universities, volunteers an
 
 This list is written by \`tools/sources.mjs\` from the running program. The same list, with live status, is in the program under System and About.
 
-**The terms matter.** GIOS is built for personal, non-commercial use, and several sources allow only that: Open-Meteo, OpenSky, IODA, RainViewer and the World Health Organization. If you build something else on this code, read their terms first.
+**The terms matter.** GIOS is built for personal, non-commercial use, and several sources allow only that: Open-Meteo, OpenSky, adsb.fi, CoinGecko, IODA, RainViewer and the World Health Organization. If you build something else on this code, read their terms first.
 
 ## Read on a schedule
 

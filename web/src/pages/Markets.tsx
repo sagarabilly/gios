@@ -3,7 +3,7 @@ import type { Course, Exchange, Food, Forecast, Money, Months, Outlook, Policy, 
 import { ago, clock, num, short, signed, span, stamp, utcDay } from '../lib/fmt'
 import { amount, bell, change, exchangeOf, exchanges, gained, GROUPS, heat, price, quoteIds, quotes, trading } from '../lib/market'
 import { exchange, marketView, money, quote, setExchange, setMarketView, setMoney, type MarketView } from '../lib/chosen'
-import { homeCity } from '../lib/home'
+import { homeIso } from '../lib/home'
 import { pen } from '../lib/theme'
 import { timeTicks } from '../lib/ticks'
 import { asleep, beat, boot, chooseTheatre, countryName, data, get, now, place, theatre } from '../state'
@@ -170,7 +170,7 @@ function Currencies() {
     }
     return [...m.values()]
   })
-  const chosen = () => money() ?? day()?.[theatre() ?? '']?.code ?? day()?.[homeCity()?.iso3 ?? '']?.code ?? 'EUR'
+  const chosen = () => money() ?? day()?.[theatre() ?? '']?.code ?? day()?.[homeIso() ?? '']?.code ?? 'EUR'
   const key = (c: Coin): string | number | null => ({ name: c.name, size: c.size, rate: rate(c.code) ?? null, day: gained(c.m, c.m.day), week: gained(c.m, c.m.week), month: gained(c.m, c.m.month), year: gained(c.m, c.m.year) })[order()[0]]
   const rows = createMemo(() => {
     const w = q().trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -313,14 +313,14 @@ function Economy(p: { iso: string }) {
       <Show when={!nothing()} fallback={<p class="note">No monthly figures are published for this country in the sources GIOS reads.</p>}>
         <div class="two" style={{ 'margin-top': '6px' }}>
           <Show when={rate()?.line.length}><TimeChart title="Central bank rate" unit="%" height={78} gap={1e12} from={from(rate()!.line)} to={now()} tracks={[{ name: 'Rate', pts: [...rate()!.line, [now(), rate()!.rate]], step: true }]} fmt={(v) => num(v, 2)} /></Show>
-          <For each={SERIES}>{([k, name, unit]) => <Show when={(m()[k]?.length ?? 0) > 2}><TimeChart title={name} unit={unit} height={78} gap={125 * 86400} from={from(m()[k]!)} to={now()} tracks={[{ name, pts: m()[k]! }]} fmt={(v) => (k === 'reserves' ? short(v) : num(v, 1))} refs={k === 'industry' ? [{ v: 0, label: '' }] : undefined} /></Show>}</For>
-          <Show when={trade()}>{(t) => <TimeChart title="Trade in goods, a month" unit="US$" height={78} gap={125 * 86400} from={from(t()[0].pts)} to={now()} tracks={t()} fmt={short} />}</Show>
+          <For each={SERIES}>{([k, name, unit]) => <Show when={(m()[k]?.length ?? 0) > 2}><TimeChart title={name} unit={unit} height={78} gap={125 * 86400} from={from(m()[k]!)} to={now()} tracks={[{ name, pts: m()[k]! }]} fmt={(v) => (k === 'reserves' ? short(v) : num(v, 1))} yfmt={k === 'reserves' ? short : undefined} refs={k === 'industry' ? [{ v: 0, label: '' }] : undefined} /></Show>}</For>
+          <Show when={trade()}>{(t) => <TimeChart title="Trade a month" unit="US$" height={78} gap={125 * 86400} from={from(t()[0].pts)} to={now()} tracks={t()} fmt={short} yfmt={short} />}</Show>
           <Show when={(outlook()?.of[p.iso]?.growth?.length ?? 0) > 1}>
             <TimeChart title="Growth and prices, IMF forecast" unit="%" height={78} gap={1e9} from={yearOf(outlook()!.of[p.iso].growth![0][0]) - 60 * 86400} to={yearOf(outlook()!.of[p.iso].growth!.at(-1)![0]) + 60 * 86400}
               tracks={[{ name: 'Growth', pts: outlook()!.of[p.iso].growth!.map(([y, v]) => [yearOf(y), v]), ink: 'var(--magenta)' }, { name: 'Prices', pts: (outlook()!.of[p.iso].prices ?? []).map(([y, v]) => [yearOf(y), v]), ink: 'var(--calc-dim)', dash: true }]} fmt={(v) => num(v, 1)} />
           </Show>
         </div>
-        <p class="note" style={{ 'margin-top': '4px' }}>Monthly figures from national offices, gathered by the <Out url="https://data.imf.org/">IMF</Out>{months()?.oecd[p.iso] ? <> and the <Out url="https://data-explorer.oecd.org/">OECD</Out></> : ''}. They appear weeks or months after the month they describe.</p>
+        <p class="note" style={{ 'margin-top': '4px' }}>Monthly figures from national offices, gathered by the <Out url="https://datacatalog.worldbank.org/search/dataset/0037798">World Bank</Out>{months()?.oecd[p.iso] ? <> and the <Out url="https://data-explorer.oecd.org/">OECD</Out></> : ''}. They appear weeks or months after the month they describe. Trade is in goods with the whole world, from the <Out url="https://data.imf.org/en/datasets/IMF.STA:IMTS">IMF</Out>, which fills gaps with estimates from what the partner countries report.</p>
       </Show>
     </section>
   )

@@ -375,7 +375,7 @@ func TestUnclosedAlarmsAreCheckedAgainstTheSignal(t *testing.T) {
 }
 
 func TestAirEpisodes(t *testing.T) {
-	c := world.Cities[0]
+	c := world.Cities()[0]
 	pts := make([]store.Point, 240)
 	for i := range pts {
 		pts[i] = store.Point{T: int64(i) * 3600, V: 80}
@@ -641,18 +641,19 @@ func TestCityFeedsDoNotOverwriteEachOther(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	env := &Env{Store: st, Now: func() time.Time { return captured }}
+	env := &Env{Store: st, Geo: world, Now: func() time.Time { return captured }}
 	temp, aqi := 28.5, 98.0
 	var wg sync.WaitGroup
-	for id := 1; id <= 20; id++ { // both feeds landing at once, again and again
-		wg.Go(func() { mergeCities(env, map[int]func(*CityNow){id: func(n *CityNow) { n.Temp = &temp }}) })
-		wg.Go(func() { mergeCities(env, map[int]func(*CityNow){id: func(n *CityNow) { n.AQI = &aqi }}) })
+	cities := world.Cities()[:20]
+	for _, c := range cities { // both feeds landing at once, again and again
+		wg.Go(func() { mergeCities(env, map[int]func(*CityNow){c.ID: func(n *CityNow) { n.Temp = &temp }}) })
+		wg.Go(func() { mergeCities(env, map[int]func(*CityNow){c.ID: func(n *CityNow) { n.AQI = &aqi }}) })
 	}
 	wg.Wait()
 	all := latestCities(env)
-	for id := 1; id <= 20; id++ {
-		if n := all[id]; n == nil || n.Temp == nil || n.AQI == nil {
-			t.Fatalf("city %d lost a reading: %+v", id, n)
+	for _, c := range cities {
+		if n := all[c.ID]; n == nil || n.Temp == nil || n.AQI == nil {
+			t.Fatalf("%s lost a reading: %+v", c.Name, n)
 		}
 	}
 }
@@ -766,6 +767,80 @@ func TestLargeFilesOnlyFillGaps(t *testing.T) {
 	run("nothing new for hours", "week")
 	clock = clock.Add(5 * time.Minute)
 	run("still nothing", "hour")
+}
+
+// TestAddedCountry: a country that the reader adds gets its weather, and the
+// month that this is held against, without asking for all the others again.
+func TestAddedCountry(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "gios.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	g, err := geo.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := captured.Truncate(time.Hour).Add(20 * time.Minute)
+	env := &Env{Store: st, Geo: g, HTTP: egress.New(), Now: func() time.Time { return clock }}
+	present, month := 0, 0
+	env.HTTP.HTTP.Transport = web(func(u string) (int, string) {
+		q, _ := url.Parse(u)
+		n := len(strings.Split(q.Query().Get("latitude"), ","))
+		row := fmt.Sprintf(`{"current":{"time":%d,"temperature_2m":31,"us_aqi":60}}`, clock.Unix())
+		if q.Query().Has("hourly") {
+			month += n
+			var at, v []string
+			for h := clock.Truncate(time.Hour).Add(-30 * 24 * time.Hour); h.Before(clock.Add(5 * time.Hour)); h = h.Add(time.Hour) {
+				at, v = append(at, fmt.Sprint(h.Unix())), append(v, "25")
+			}
+			row = fmt.Sprintf(`{"hourly":{"time":[%s],"%s":[%s]}}`, strings.Join(at, ","), q.Query().Get("hourly"), strings.Join(v, ","))
+		} else {
+			present += n
+		}
+		return 200, "[" + strings.TrimSuffix(strings.Repeat(row+",", n), ",") + "]"
+	})
+	visit := func(what string, fetch func(context.Context, *Env) (*Result, error), now, past int) map[int]*CityNow {
+		t.Helper()
+		present, month = 0, 0
+		r, err := fetch(context.Background(), env)
+		if err != nil {
+			t.Fatal(what, err)
+		}
+		st.PutSamples(r.Samples)
+		if present != now || month != past {
+			t.Errorf("%s: asked for %d cities and the month of %d, want %d and %d", what, present, month, now, past)
+		}
+		return latestCities(env)
+	}
+	visit("the first twelve", fetchCityWeather, 144, 0)
+	if err := env.SetWatch([]string{"MYS"}); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(5 * time.Minute)
+	const kl = 1735161
+	visit("a new country", fetchCityWeather, 12, 12)
+	all := visit("its air", fetchCityAir, 156, 12) // nothing has asked for the air of the others yet
+	if c := all[kl]; c == nil || *c.Temp != 31 || c.Norm == nil || *c.Norm != 25 || *c.AQI != 60 || c.AQNorm == nil || *c.AQNorm != 25 {
+		t.Errorf("Kuala Lumpur: %+v", c)
+	}
+	clock = clock.Add(time.Hour)
+	visit("an ordinary visit", fetchCityWeather, 156, 0)
+
+	// After a restart it is still there, and gone once it is taken back.
+	if env.Geo, err = geo.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Recall(); err != nil || len(env.Geo.Cities()) != 156 {
+		t.Errorf("after a restart %d cities, %v", len(env.Geo.Cities()), err)
+	}
+	if err := env.SetWatch(nil); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(time.Hour)
+	if all := visit("without it", fetchCityWeather, 144, 0); len(all) != 144 {
+		t.Errorf("%d cities are kept", len(all))
+	}
 }
 
 type trip func(*http.Request) (*http.Response, error)

@@ -51,6 +51,54 @@ func ask(h http.Handler, method, host, path string, headers ...string) *httptest
 	return w
 }
 
+func TestWatchAnotherCountry(t *testing.T) {
+	s, h := newServer(t)
+	post := func(body string, headers ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "http://127.0.0.1/api/watch", strings.NewReader(body))
+		for i := 0; i+1 < len(headers); i += 2 {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := post(`["MYS"]`); w.Code != 403 || len(s.Env.Geo.Added()) != 0 {
+		t.Errorf("another website could change the list: %d", w.Code)
+	}
+	for _, wrong := range []string{`["XXX"]`, `["ATA"]`, `"MYS"`, `{`, ``} {
+		if w := post(wrong, "X-GIOS", "1"); w.Code != 400 || !strings.Contains(w.Body.String(), "error") {
+			t.Errorf("%s: %d %s", wrong, w.Code, w.Body)
+		}
+	}
+	if w := post(`["MYS","SGP"]`, "X-GIOS", "1"); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var b struct {
+		Theatres []struct {
+			ISO3   string
+			Added  bool
+			Cities []struct{ Name string }
+		}
+	}
+	if err := json.Unmarshal(ask(h, "GET", "127.0.0.1", "/api/boot").Body.Bytes(), &b); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(b.Theatres); n != 14 || b.Theatres[11].Added || !b.Theatres[12].Added || b.Theatres[12].Cities[0].Name != "Kuala Lumpur" {
+		t.Errorf("%d countries: %+v", n, b.Theatres[max(0, n-3):])
+	}
+	var c struct {
+		ISO3  string
+		Towns int
+		First []struct{ Name, TZ string }
+	}
+	if err := json.Unmarshal(ask(h, "GET", "127.0.0.1", "/api/country/THA").Body.Bytes(), &c); err != nil || c.ISO3 != "THA" || c.Towns != 12 || len(c.First) != 1 || c.First[0].TZ != "Asia/Bangkok" {
+		t.Errorf("Thailand: %+v %v", c, err)
+	}
+	if w := ask(h, "GET", "127.0.0.1", "/api/country/ATA"); w.Code != 200 || !strings.Contains(w.Body.String(), `"towns":0,"first":[]`) {
+		t.Errorf("Antarctica, where nobody lives: %d", w.Code)
+	}
+}
+
 // TestAnEmptyRecordIsAList: on a first launch the window may ask before any
 // feed has answered. A null instead of a list would leave it at the start page.
 func TestAnEmptyRecordIsAList(t *testing.T) {
