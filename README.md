@@ -37,9 +37,9 @@ Follow any aircraft that is heard: where it came from, where it is going, when i
 | ![Japan with its cities, their weather and air](docs/country.webp) | ![New York with rain radar, airports and live aircraft](docs/city.webp) |
 | Alerts, emergency numbers, travel advice, measured weather, money, trade, headlines, and yearly figures with the country's rank. | Streets, rain radar for the past two hours, live aircraft, weather, air, and the nearest tide gauge. |
 
-GIOS watches the 12 countries with the most people closely, with 12 cities each. **Up to eight others can join them:** open a country and press Watch. Here it is the United Kingdom.
+GIOS watches the 12 countries with the most people closely, with 12 cities each. **Up to eight others can join them:** open a country and press Watch. Here it is Norway, with a gale off its coast.
 
-![The United Kingdom with its cities, aircraft, currency, power grid and yearly figures](docs/watch.webp)
+![Norway with its cities, aircraft, currency, power grid and yearly figures](docs/watch.webp)
 
 | Whom to call, anywhere | Radio from around the world |
 |---|---|
