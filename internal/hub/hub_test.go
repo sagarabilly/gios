@@ -359,13 +359,34 @@ func TestLostConnection(t *testing.T) {
 		}
 	}
 	round()
+	told, stop := r.Subscribe()
+	defer stop()
+	line := func() (cut int64) { // what the window was told last about the line
+		cut = -1
+		for {
+			select {
+			case m := <-told:
+				if x := (map[string]int64{}); m.Kind == "line" && json.Unmarshal(m.Data, &x) == nil {
+					cut = x["cut"]
+				}
+			default:
+				return cut
+			}
+		}
+	}
 	if round(); !r.offline() {
 		t.Error("nothing was reached twice over, which is a lost connection")
+	}
+	if c := line(); c != r.clock || r.Cut() != c {
+		t.Errorf("the window heard %d, the hub says %d, want %d", c, r.Cut(), r.clock)
 	}
 	fail["b"] = errors.New("b answered HTTP 500") // even a bad answer proves the line works
 	r.fetch(context.Background(), &list[1])
 	if r.offline() {
 		t.Error("a host answered, so the connection is back")
+	}
+	if c := line(); c != 0 || r.Cut() != 0 {
+		t.Errorf("the line is mended, but the window heard %d and the hub says %d", c, r.Cut())
 	}
 }
 

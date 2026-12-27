@@ -296,6 +296,13 @@ func (h *Hub) offline() bool {
 
 const lost = 6
 
+// Cut tells since when the connection is known to be lost, or 0.
+func (h *Hub) Cut() int64 {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.cut
+}
+
 // reached keeps count for offline, and logs the change rather than every try.
 func (h *Hub) reached(ok bool) (quiet bool) {
 	h.mu.Lock()
@@ -304,7 +311,16 @@ func (h *Hub) reached(ok bool) (quiet bool) {
 		h.deaf = 0
 	}
 	is := h.deaf
+	if is < lost {
+		h.cut = 0
+	} else if was < lost {
+		h.cut = h.now()
+	}
+	cut := h.cut
 	h.mu.Unlock()
+	if (was >= lost) != (is >= lost) {
+		h.push("line", map[string]int64{"cut": cut})
+	}
 	if was < lost && is >= lost {
 		h.trouble("nothing can be reached; every feed tries again each minute")
 	} else if was >= lost && is == 0 {

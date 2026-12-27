@@ -61,6 +61,7 @@ type Hub struct {
 	order   []string
 	wake    map[string]chan struct{}
 	deaf    int              // attempts in a row, over all feeds, that reached nobody
+	cut     int64            // since when the connection is known to be lost, or 0
 	runs    map[string]int64 // last success per source
 	since   map[string]int64 // when each feed's record became complete
 	viewers int

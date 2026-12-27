@@ -362,7 +362,7 @@ func (s *Server) city(life time.Duration, fetch func(context.Context, *sources.E
 }
 
 func (s *Server) sources(w http.ResponseWriter, _ *http.Request) {
-	out := map[string]any{"feeds": s.Hub.Health(), "hosts": s.Env.HTTP.Usage(), "since": s.Hub.Since()}
+	out := map[string]any{"feeds": s.Hub.Health(), "hosts": s.Env.HTTP.Usage(), "since": s.Hub.Since(), "cut": s.Hub.Cut()}
 	// A damaged database that was set aside at the start took its history along.
 	aside := []string{}
 	old, _ := filepath.Glob(filepath.Join(filepath.Dir(s.Cache), "gios.db.damaged-*"))

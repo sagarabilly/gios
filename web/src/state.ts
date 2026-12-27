@@ -153,7 +153,9 @@ export const awake = (f: Feed) => f.state !== 'idle' && f.state !== 'off'
 const fresh = (f: Feed, t: number) => f.last > 0 && t - f.last <= Math.max(4 * f.every, 3600)
 /** It has answered, and nothing went wrong since, or what it brought is still fresh. */
 export const works = (f: Feed) => f.last > 0 && !inTrouble(f) && (!f.fails || fresh(f, now()))
-/** How many feeds do not answer, if that is most of them. Then the line is dead, not the feeds. */
+/** Since when the program behind this window reaches nobody, or 0. It finds out within a minute or two. */
+export const [cut, setCut] = createSignal(0)
+/** How many feeds do not answer, if that is most of them. Then something is wrong with the line, not with the feeds. */
 export const cutOff = createRoot(() => createMemo(() => { const l = feeds.filter((f) => awake(f) && !f.own), n = l.filter((f) => f.fails > 0).length; return n * 2 > l.length ? n : 0 }))
 /** Live feeds that have not delivered lately. */
 export const silent = createRoot(() => createMemo(() => feeds.filter((f) => f.every > 0 && awake(f) && !fresh(f, beat()))))
@@ -558,13 +560,14 @@ export async function connect() {
   })
   const load = async () => {
     const [s, a, r, l] = await Promise.all([
-      get<{ feeds: Feed[] }>('/api/sources'),
+      get<{ feeds: Feed[]; cut: number }>('/api/sources'),
       get<Analysis | null>('/api/analysis'),
       get<{ days: string[] | null; desk: Desk }>('/api/reports'),
       get<Entry[] | null>('/api/log'),
     ])
     batch(() => {
       setFeeds(reconcile(s.feeds, { key: 'id' }))
+      setCut(s.cut)
       setAnalysis(a)
       setDesk(r.desk)
       setReportDays(r.days ?? [])
@@ -594,6 +597,7 @@ export async function connect() {
     const i = feeds.findIndex((x) => x.id === f.id)
     if (i >= 0) setFeeds(i, reconcile(f))
   })
+  es.addEventListener('line', (m) => setCut(JSON.parse(m.data).cut))
   es.addEventListener('blob', (m) => {
     const { name } = JSON.parse(m.data)
     if (slots.has(name)) void pull(name)
