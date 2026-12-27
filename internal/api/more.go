@@ -63,8 +63,8 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request, fetch func(conte
 		_, _ = w.Write(b)
 	}
 	key := r.URL.Path
-	if v, ok := s.memo.Load(key); ok && time.Now().Before(v.(remembered).until) {
-		send(v.(remembered).body)
+	if v, ok := s.memo.Load(key); ok && time.Now().Before(v.(*remembered).until) {
+		send(v.(*remembered).body)
 		return
 	}
 	b, err := s.flight.do(key, func() ([]byte, error) {
@@ -74,7 +74,7 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request, fetch func(conte
 		}
 		b, err := json.Marshal(v)
 		if err == nil && life > 0 {
-			s.memo.Store(key, remembered{time.Now().Add(life), b})
+			s.remember(key, b, life)
 		}
 		return b, err
 	})

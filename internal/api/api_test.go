@@ -305,3 +305,20 @@ func TestStandingAnswers(t *testing.T) {
 		t.Error("stream addresses left the program")
 	}
 }
+
+func TestAnswersAreForgottenInTime(t *testing.T) {
+	s := &Server{}
+	s.remember("planes over there", []byte("old"), -time.Second)
+	s.remember("planes here", []byte("new"), time.Minute)
+	s.remember("a board", []byte("new"), time.Minute)
+	n := 0
+	s.memo.Range(func(k, _ any) bool {
+		if n++; k == "planes over there" {
+			t.Error("an answer whose time is over still takes up memory")
+		}
+		return true
+	})
+	if n != 2 {
+		t.Errorf("%d answers are kept, want 2", n)
+	}
+}

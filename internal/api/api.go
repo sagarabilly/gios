@@ -334,6 +334,19 @@ type remembered struct {
 	body  []byte
 }
 
+// remember keeps an answer for a while and drops those whose time is over.
+// With live aircraft there is another one for every place that is looked at.
+func (s *Server) remember(key string, body []byte, life time.Duration) {
+	now := time.Now()
+	s.memo.Range(func(k, v any) bool {
+		if now.After(v.(*remembered).until) {
+			s.memo.CompareAndDelete(k, v)
+		}
+		return true
+	})
+	s.memo.Store(key, &remembered{now.Add(life), body})
+}
+
 func (s *Server) city(life time.Duration, fetch func(context.Context, *sources.Env, geo.City) ([]byte, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := s.Env.Geo.City(int(atoi(r.PathValue("id"), 0)))
