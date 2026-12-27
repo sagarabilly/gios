@@ -93,7 +93,7 @@ func ParseOpenSky(b []byte) (*Fleet, error) {
 		}
 		f.Hex, f.Call, f.From = append(f.Hex, str(s[0])), append(f.Call, call), append(f.From, str(s[2]))
 		f.Lat, f.Lon = append(f.Lat, round(val(s[6]), 3)), append(f.Lon, round(val(s[5]), 3))
-		f.Alt, f.Speed = append(f.Alt, math.Round(alt)), append(f.Speed, math.Round(val(s[9])))
+		f.Alt, f.Speed = append(f.Alt, math.Round(max(0, alt))), append(f.Speed, math.Round(val(s[9])))
 		f.Track, f.Climb = append(f.Track, math.Round(val(s[10]))), append(f.Climb, round(val(s[11]), 1))
 		f.Age, f.Code = append(f.Age, age), append(f.Code, code)
 		f.Org, f.Dst = append(f.Org, from), append(f.Dst, to)
@@ -192,10 +192,12 @@ type heard struct {
 	Flags    int      `json:"dbFlags"`
 }
 
-// height is in feet; planes on the ground say "ground" instead.
+// height is in feet; planes on the ground say "ground" instead. All heights are
+// worked out from the air pressure of an average day. When the pressure is
+// high, a plane that is about to land says that it is below the sea.
 func (a heard) height() (ft float64, airborne bool) {
 	ft, airborne = a.Alt.(float64)
-	return ft, airborne
+	return max(0, ft), airborne
 }
 
 func (a heard) climb() *float64 { return cmp.Or(a.VS, a.VSGeo) }
@@ -391,7 +393,7 @@ func parsePath(body []byte) (*Path, error) {
 			ground = 1
 		}
 		if ok1 && ok2 && ok3 {
-			out.Line = append(out.Line, [5]float64{t, lat, lon, alt, ground})
+			out.Line = append(out.Line, [5]float64{t, lat, lon, max(0, alt), ground})
 		}
 	}
 	out.Line = steady(out.Line)

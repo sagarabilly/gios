@@ -82,6 +82,8 @@ describe('aircraft', () => {
     expect(air.untilLanding(40, 80)).toBeCloseTo(11.3, 1)
     expect(air.untilLanding(1000, 120, 2000)).toBeLessThan(air.untilLanding(1000, 120)!) // still climbing, so it will get faster
     expect(air.untilLanding(100, 5)).toBeNull() // hovering, or on the ground
+    expect(air.untilLanding(17, 75, 900)).toBeCloseTo(4.4, 1) // on the glide path
+    expect([[2.5, 62, 60], [2.5, 62, 0], [60, 125, 3000], [600, 230, 11000]].map(([km, v, h]) => air.soon(air.untilLanding(km, v, h)!))).toEqual(['1 min', '1 min', '11 min', '54 min'])
   })
   it('drops a plane that must have landed, and no other', () => {
     const f = fleet(
@@ -89,9 +91,20 @@ describe('aircraft', () => {
       { lat: 35.4, lon: 139.8, alt: 600, spd: 75, vs: 8, dst: 'RJTT' }, // climbing
       { lat: 30, lon: 139.8, alt: 11000, spd: 230, dst: 'RJTT' },
       { lat: 35.4, lon: 139.8, alt: 600, spd: 75, vs: -3 }, // nobody knows where it goes
+      { lat: 35.53, lon: 139.8, alt: 60, spd: 62, vs: -3, dst: 'RJTT' }, // over the fence
     )
+    expect([20, 60].map((s) => air.landed(f, 4, T + s))).toEqual([false, true])
     expect([0, 1, 2, 3].map((i) => air.landed(f, i, T + 60))).toEqual([false, false, false, false])
     expect([0, 1, 2, 3].map((i) => air.landed(f, i, T + 900))).toEqual([true, false, false, false])
+  })
+  it('lays exact heights over the rounded ones of the way flown', () => {
+    const at = (t: number, m: number): [number, number, number, number, number] => [T + t, 45, 9, m, 0]
+    const base = [at(-600, 1219), at(-300, 609), at(-40, 304), at(-4, 0)]
+    expect(air.laid(base, [])).toEqual(base)
+    expect(air.laid([], [at(0, 107)])).toEqual([at(0, 107)])
+    expect(air.laid(base, [at(-9, 180), at(-3, 107)]).map((p) => p[3])).toEqual([1219, 609, 304, 180, 107])
+    // While the window was hidden nothing was heard here. OpenSky fills the hole.
+    expect(air.laid([...base, at(400, 914), at(900, 1828)], [at(-3, 107), at(890, 1790)]).map((p) => p[3])).toEqual([1219, 609, 304, 107, 914, 1790])
   })
   it('lets a plane fly on for half an hour at most', () => {
     const f = fleet({ lat: 0, lon: 0, trk: 90, spd: 250 })

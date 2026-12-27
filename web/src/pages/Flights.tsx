@@ -5,7 +5,7 @@ import { ago, clock, compass, num, plural, span, utc } from '../lib/fmt'
 import { countryAt } from '../lib/countries'
 import { CATEGORY, weatherWords } from '../lib/flying'
 import { homeIso } from '../lib/home'
-import { ALARM, code, course, craft, dimmed, feetOf, HOLE, hubRow, hubs, isFresh, knots, lost, reckon, rowOf, setTailing, sky, tailing, ticket, trail, untilLanding, type Craft } from '../lib/sky'
+import { ALARM, code, course, craft, dimmed, feetOf, HOLE, hubRow, hubs, isFresh, knots, lost, reckon, rowOf, setTailing, sky, soon, tailing, ticket, trail, untilLanding, type Craft } from '../lib/sky'
 import { distance } from '../lib/sphere'
 import { stretches } from '../lib/ticks'
 import { asleep, beat, boot, city, countryName, data, fed, get, live, now, place, setPage, theatre } from '../state'
@@ -165,7 +165,7 @@ function Card(p: { hex: string }) {
           </div>
           <End a={way().to} name={lands() ? '' : 'to'} right />
         </div>
-        <Show when={lands()}><p class="calc" style={{ 'text-align': 'center' }}>Lands in about {span(mins()! * 60)}, near {clock(lands()!)} on your clock, {utc(lands()!)} UTC</p></Show>
+        <Show when={lands()}><p class="calc" style={{ 'text-align': 'center' }}>Lands in about {soon(mins()!)}, near {clock(lands()!)} on your clock, {utc(lands()!)} UTC</p></Show>
       </Show>
       <div class="quad loose" style={{ 'margin-top': '6px' }}>
         <div><span>Height</span><b><Live v={c()?.ground ? 'ground' : feet() === null ? '–' : num(feet())} /><small>{c()?.ground ? '' : 'ft'}</small></b></div>
@@ -206,7 +206,7 @@ function List(p: { rows: number[] }) {
     <section>
       <div class="row"><h3>Aircraft{place() ? ` of ${place()}` : ''}</h3><span class="dim">{q() ? plural(rows().length, 'match', 'matches') : ''}</span><span class="fill" /><input class="field" style={{ width: '200px' }} type="text" placeholder="Filter: Garuda, Tokyo, A388" aria-label="Filter the list" spellcheck={false} value={q()} onInput={(e) => { setQ(e.currentTarget.value); setMost(40) }} /></div>
       <table class="rows" style={{ 'margin-top': '4px' }}>
-        <thead><tr>{head('call', 'Flight', 1)}{head('line', 'Airline', 1)}{head('org', 'From', 1)}{head('dst', 'To', 1)}{head('alt', 'Feet', -1, true)}{head('spd', 'Knots', -1, true)}{head('left', 'Lands in', 1, true, 'Worked out by GIOS from distance and speed')}</tr></thead>
+        <thead><tr>{head('call', 'Flight', 1)}{head('line', 'Airline', 1)}{head('org', 'From', 1)}{head('dst', 'To', 1)}{head('alt', 'Feet', -1, true, 'Worked out by the aircraft from the air pressure of an average day, so near the ground it can be some hundred feet off')}{head('spd', 'Knots', -1, true)}{head('left', 'Lands in', 1, true, 'Worked out by GIOS from distance and speed')}</tr></thead>
         <tbody><For each={rows().slice(0, most())} fallback={<tr><td colspan="7" class="dim all">{f() ? (q() ? 'Nothing in the air matches.' : 'Nobody hears an aircraft here right now.') : unseen()}</td></tr>}>{(i) => {
           const s = f()!
           const m = () => left(s, i)
@@ -214,7 +214,7 @@ function List(p: { rows: number[] }) {
             <tr class="go" aria-selected={plane() === s.hex[i]} onClick={() => (plane() === s.hex[i] ? setPlane(null) : choosePlane(s.hex[i], reckon(s, i)))}>
               <td class="cut"><button class={`mono ${s.sq[i] ? 'l2' : 'pick'}`} title={ALARM[s.sq[i]]}>{s.call[i] || s.reg[i] || 'no name'}</button></td><td class="cut dim">{line(i) || s.type[i] || s.from[i]}</td>
               <td class="cut" title={s.ports[s.org[i]]?.name}>{name(s.org[i]) || <span class="dim">–</span>}</td><td class="cut" title={s.ports[s.dst[i]]?.name}>{name(s.dst[i]) || <span class="dim">–</span>}</td>
-              <td class="n fit">{feetOf(s.alt[i])}{s.vs[i] > 1.5 ? '↑' : s.vs[i] < -1.5 ? '↓' : <span style={{ visibility: 'hidden' }}>↑</span>}</td><td class="n fit">{knots(s.spd[i])}</td><td class="n fit calc">{m() === null ? <span class="dim">–</span> : span(m()! * 60)}</td>
+              <td class="n fit">{feetOf(s.alt[i])}{s.vs[i] > 1.5 ? '↑' : s.vs[i] < -1.5 ? '↓' : <span style={{ visibility: 'hidden' }}>↑</span>}</td><td class="n fit">{knots(s.spd[i])}</td><td class="n fit calc">{m() === null ? <span class="dim">–</span> : soon(m()!)}</td>
             </tr>
           )
         }}</For></tbody>

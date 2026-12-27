@@ -6,7 +6,7 @@ import { batch, createEffect, createMemo, createRoot, createSignal, on, onCleanu
 import type { Airport, Fleet, Hubs, Path, Plane, Sky } from './types'
 import { boot, data, get, live, now, wall } from '../state'
 import { plane } from './chosen'
-import { num } from './fmt'
+import { num, span } from './fmt'
 import { distance, travel } from './sphere'
 
 const KT = 0.514444, FT = 0.3048
@@ -143,13 +143,27 @@ export function hubRow(icao: string): number | undefined {
 
 // ------------------------------------------------------------ one aircraft
 
+/**
+ * The way flown, with what was heard here laid over what OpenSky has. Its
+ * heights are cut to whole 1,000 feet, so one that has 400 left to go would be
+ * on the ground already.
+ */
+export function laid(base: Path['line'], since: Path['line']): Path['line'] {
+  let k = 0
+  const only = base.filter(([t]) => {
+    while (k < since.length && since[k][0] < t - 30) k++
+    return !(since[k]?.[0] <= t + 30)
+  })
+  return [...only, ...since].sort((a, b) => a[0] - b[0])
+}
+
 createRoot(() => createEffect(on([plane, live], ([hex, isLive]) => {
   batch(() => (setCraft(null), setTrail([]), setLost('')))
   if (!hex) return void setTailing(false)
   if (!isLive) return
   let base: Path['line'] = []
   const since: Path['line'] = []
-  const join = () => { const end = base.at(-1)?.[0] ?? 0; setTrail([...base, ...since.filter((p) => p[0] > end)]) }
+  const join = () => setTrail(laid(base, since))
   const over = every(6000, async () => {
     try {
       const p = await get<Plane>(`/api/plane/${hex}`)
@@ -189,15 +203,17 @@ export function course(): { at: [number, number] | null; from: Airport | null; t
 
 /**
  * Minutes until a plane at this distance lands. The last part is flown slower,
- * an approach is never straight, and one that has just left will still get
- * faster: a jet cruises at about 230 metres a second.
+ * an approach is never straight before the plane is low and near, and one that
+ * has just left will still get faster: a jet cruises at about 230 metres a second.
  */
 export function untilLanding(km: number, metresPerSecond: number, metres = 11000): number | null {
   if (metresPerSecond < 40) return null
-  const slow = Math.min(km, 120)
+  const slow = Math.min(km, 120), detour = km < 40 ? 3 * Math.min(1, metres / 2000) ** 2 : 3
   const cruise = km > 250 && metres < 8000 && metresPerSecond > 95 ? Math.max(metresPerSecond, 225) : metresPerSecond
-  return ((km - slow) * 1000) / cruise / 60 + (slow * 1000) / Math.min(metresPerSecond, 125) / 60 + 3
+  return ((km - slow) * 1000) / cruise / 60 + (slow * 1000) / Math.min(metresPerSecond, 125) / 60 + detour
 }
+/** Those minutes in words. Nobody knows them to the second. */
+export const soon = (minutes: number) => (minutes < 1.5 ? '1 min' : span(minutes * 60))
 /** Whether a plane of the list must have landed since it was heard, so that it does not fly on past its goal. */
 export function landed(f: Fleet, i: number, t: number): boolean {
   const p = f.ports[f.dst[i]]

@@ -237,6 +237,9 @@ func Unpack(b []byte) (*Table, error) {
 	for i := range t.Airports {
 		t.Airports[i].City = city(&t.Airports[i])
 	}
+	for i := range t.Airlines {
+		t.Airlines[i].today()
+	}
 	t.index()
 	return &t, nil
 }

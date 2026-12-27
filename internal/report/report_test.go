@@ -187,8 +187,8 @@ func TestDistortionsAreCaught(t *testing.T) {
 		"18 earthquakes of magnitude 4.5 or more occurred in the past 24 hours, below the daily average of 21 [S1].":     false,
 		"Forty-two of the 144 monitored cities exceed the unhealthy air threshold (US AQI 150) [F4].":                    true,
 		"Forty-two of the 144 monitored cities are below the unhealthy air threshold (US AQI 150) [F4].":                 false,
-		"The largest temperature departure is in Irkutsk, Russia, 16°C below its 30-day average for this hour [F6].":             true,
-		"The largest temperature departure is in Irkutsk, Russia, 16°C above its 30-day average for this hour [F6].":             false,
+		"The largest temperature departure is in Irkutsk, Russia, 16°C below its 30-day average for this hour [F6].":     true,
+		"The largest temperature departure is in Irkutsk, Russia, 16°C above its 30-day average for this hour [F6].":     false,
 	} {
 		if _, err := verify(text, ways); (err == nil) != fine {
 			t.Errorf("%q: %v", text, err)

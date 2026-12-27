@@ -1,6 +1,7 @@
 package aero
 
 import (
+	"cmp"
 	"regexp"
 	"strings"
 )
@@ -28,6 +29,37 @@ ZCO Temuco|ZNZ Zanzibar|ZTH Zakynthos`, "\n") {
 	}
 	return out
 }()
+
+// The public table is slow to learn that an airline has a new name or code: in
+// it LATAM Brasil is still TAM, and Fuji Dream Airlines has the name of a
+// company that is long gone. These are the names and codes that they fly under
+// today. Each was found in two other places in December 2026, such as Wikidata,
+// Wikipedia's list of airline codes and flight trackers, and fits the airports
+// that its call signs serve. A dash keeps the code of the table.
+var renamed = func() map[string]Airline {
+	out := map[string]Airline{}
+	for l := range strings.SplitSeq(`
+AAH KH|ABQ PA|ABR AG|ACI - Aircalin|AIE 3H|AMV YJ|ANS OY|ARE LA LATAM Colombia|BBD - Bluebird Nordic|BGH 8H|BRQ - Buraq Air|BTN - Bhutan Airlines|CRQ YN|CVA 3C|DVR 3R|EFY - Clic Air|FAH - ASL Airlines Hungary|FCA - Fly-Coop Air Service
+FDA JH Fuji Dream Airlines|GAO 5L|GLR 9M|GMT UJ Magnicharters|HFA E2|HKE - HK Express|IRB - Iran Airtour|IZG ZO|JJP - Jetstar Japan|JTD JO|KBZ - Mingalar Aviation Services|KHV - Air Cambodia|KZU - ULS Airlines Cargo|LAA - Libyan Airlines
+LAE - LATAM Cargo Colombia|LAM - LAM Mozambique Airlines|LAP LA|LBT - Nouvelair|LCO - LATAM Cargo Chile|LCT YQ TAR Aerolíneas|LHA - Air Central|LLM YC|LNE LA LATAM Ecuador|LNI - Lion Air|LPE LA LATAM Perú|LRS RZ|LWA YL
+LXP LA LATAM Express|LYM KG|MDF - Swiftair Hellas|MNE 4O|MTN C2|MXA XN|NGT - Air Dilijans|NRL N5|NYT YT|NYX OJ|OGN OG Originair|PAS IP Pelita Air|PIC - Pacific Airlines|PNX IS|PSC P6|RER - Aeroregional|RFD ZV|RON - Nauru Airlines
+SAY U3 Sky Gates Airlines|SDG S5|SEH GQ|SFR - FlySafair|SHA N9|SHS 5G Shirak Avia|SHU HZ Aurora|SID 0S|SIF - AirSial|SNG - LJ Air|SQP PQ|SRN P8|SRU 2I Star Perú|SUT - Summit Air|SYL - Yakutia Airlines|SYR - Syrian Airlines|TAM LA LATAM Brasil|TAP - TAP Air Portugal|TCV - Cabo Verde Airlines|TGN IL
+TJK 7J|TMG GM Asia Cargo Airlines|TNO 6R Avianca Cargo México|TOK BV Toki Air|TPA - Avianca Cargo|VRH VR|VTS 5V|WIA WM Winair|WST WU`, "\n") {
+		for e := range strings.SplitSeq(l, "|") {
+			if icao, rest, ok := strings.Cut(e, " "); ok {
+				code, name, _ := strings.Cut(rest, " ")
+				out[icao] = Airline{ICAO: icao, IATA: strings.Trim(code, "-"), Name: name}
+			}
+		}
+	}
+	return out
+}()
+
+// today gives an airline its present name and code.
+func (a *Airline) today() {
+	n := renamed[a.ICAO]
+	a.IATA, a.Name = cmp.Or(n.IATA, a.IATA), cmp.Or(n.Name, a.Name)
+}
 
 var island = regexp.MustCompile(`-\S+ Island$`)
 

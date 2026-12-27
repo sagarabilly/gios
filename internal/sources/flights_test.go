@@ -102,3 +102,26 @@ func TestAirportBoards(t *testing.T) {
 		}
 	}
 }
+
+// On a day of high air pressure a plane that is about to land reports that it
+// is below the sea.
+func TestNoPlaneFliesBelowTheSea(t *testing.T) {
+	f, err := ParseOpenSky([]byte(`{"time":1000,"states":[["06a1b2","QTR5U   ","Qatar",998,998,51.55,25.3,-68.58,false,70,160,-3.3,null,null,null,false,0]]}`))
+	if err != nil || len(f.Alt) != 1 || f.Alt[0] != 0 {
+		t.Errorf("the picture of the world has it at %+v, %v", f, err)
+	}
+	l, err := parseHeard([]byte(`{"ac":[{"hex":"06a1b2","flight":"QTR5U","alt_baro":-225,"lat":25.3,"lon":51.55,"gs":136,"track":160,"seen_pos":1}]}`))
+	if err != nil || len(l) != 1 {
+		t.Fatal(l, err)
+	}
+	if p := planeOf(l[0], 1000); p.Feet != 0 || p.Ground {
+		t.Errorf("the followed plane is at %v feet, on the ground: %v", p.Feet, p.Ground)
+	}
+	if s := skyOf(l, 1000); len(s.AC) != 1 || s.AC[0].FL != 0 {
+		t.Errorf("the picture from near has %+v", s.AC)
+	}
+	p, err := parsePath([]byte(`{"icao24":"06a1b2","callsign":"QTR5U","path":[[900,25.4,51.5,304,160,false],[990,25.31,51.55,-304,160,false]]}`))
+	if err != nil || len(p.Line) != 2 || p.Line[1][3] != 0 {
+		t.Errorf("its way is %+v, %v", p, err)
+	}
+}

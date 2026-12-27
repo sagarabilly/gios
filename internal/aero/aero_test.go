@@ -46,6 +46,24 @@ func TestTheTableInsideTheProgram(t *testing.T) {
 	}
 }
 
+func TestAirlinesHaveTheirPresentNames(t *testing.T) {
+	a := Get()
+	for icao, n := range renamed {
+		l := a.Airline(icao + "1")
+		if l == nil {
+			t.Errorf("%s is not in the table", icao)
+		} else if n.IATA+n.Name == "" || n.IATA != "" && (len(n.IATA) != 2 || l.IATA != n.IATA) || n.Name != "" && l.Name != n.Name {
+			t.Errorf("%s should be %+v and is %+v", icao, n, *l)
+		}
+	}
+	// What is on the ticket leads to the call sign of the company that flies it.
+	for ticket, call := range map[string]string{"LA3445": "TAM3445", "LA 2012": "LPE2012", "JH117": "FDA117", "PA200": "ABQ200", "FR1": "RYR1"} {
+		if l := a.CallsFor(ticket); l[0] != call {
+			t.Errorf("%s leads to %v", ticket, l)
+		}
+	}
+}
+
 func sample(t *testing.T) *Table {
 	t.Helper()
 	a := &Table{Built: 1}
