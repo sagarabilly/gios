@@ -199,7 +199,8 @@ th.sort:hover, th.sort[aria-sort] { color: var(--cyan); }
 .profile { display: grid; grid-template-columns: repeat(auto-fill, minmax(166px, 1fr)); gap: 0 18px; }
 .profile small { font-size: 9px; }
 .tile > header { display: flex; align-items: center; gap: 6px; height: 20px; flex: none; color: var(--dim); font-size: 9.5px; white-space: nowrap; }
-.tile > header button { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; height: 100%; color: var(--title); font-size: 10.5px; }
+.tile > header button { display: flex; align-items: center; gap: 5px; flex: 1 1 auto; min-width: 0; height: 100%; color: var(--title); font-size: 10.5px; }
+.tile > header > span { flex: 0 999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tile > header button:hover { color: var(--cyan); }
 .tile > header svg { flex: none; color: var(--faint); }
 .tile::before, .tile::after { content: ''; position: absolute; width: 5px; height: 5px; border: solid transparent; border-width: 1px; pointer-events: none; transition: border-color .15s; }
