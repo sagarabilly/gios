@@ -181,7 +181,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1          # makes GIOS
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Test    # runs all tests first
 ```
 
-It also builds on macOS and Linux: `npm ci && npx vite build` in `web`, then `go build ./cmd/gios`. That compiles but has not been tried out.
+It also builds on Linux and macOS: `npm ci && npx vite build` in `web`, then `go build ./cmd/gios`. On Ubuntu 24.04 all feeds and pages worked, in a browser at the address that it prints. On macOS it compiles but has not been tried out.
 
 | Folder | Contents |
 |---|---|
