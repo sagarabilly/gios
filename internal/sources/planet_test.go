@@ -99,6 +99,10 @@ func TestBrokenSensorIsNotARecord(t *testing.T) {
 			temp, wind, elev, altim = 9, 49, 1900, "30.50" // a summit
 		case 19:
 			wind = 60 // in the plain
+		case 21:
+			temp, elev = 22, 900 // no colder than the valleys around it
+		case 23:
+			temp, elev = 34, 900
 		}
 		fmt.Fprintf(&b, "METAR AA%02d,AA%02d,2026-12-25T07:00:00Z,%.2f,%.2f,%d,10,90,%d,,10+,%s,BKN,3000,VFR,,%d\n", i, i, 40+float64(i)*0.1, 10.0, temp, wind, altim, elev)
 	}
@@ -108,10 +112,10 @@ func TestBrokenSensorIsNotARecord(t *testing.T) {
 	}
 	var a Airports
 	_ = json.Unmarshal(r.Blobs["metar"].Data, &a)
-	if a.ID[a.Hot[0]] != "AA13" || slices.Contains(a.Hot, 7) || slices.Contains(a.Cold, 11) {
+	if a.ID[a.Hot[0]] != "AA13" || slices.Contains(a.Hot, 7) || slices.Contains(a.Hot, 23) || slices.Contains(a.Cold, 11) {
 		t.Errorf("among neighbours at 20 degrees the hottest are %v and the coldest %v", a.Hot, a.Cold)
 	}
-	if !slices.Equal(a.Odd["temp"], []int{7, 11}) || !slices.Equal(a.Odd["spd"], []int{19}) || !slices.Equal(a.Odd["qnh"], []int{17}) {
+	if !slices.Equal(a.Odd["temp"], []int{7, 11, 23}) || !slices.Equal(a.Odd["spd"], []int{19}) || !slices.Equal(a.Odd["qnh"], []int{17}) {
 		t.Errorf("odd readings: %v", a.Odd)
 	}
 	if a.Windy[0] != 17 || slices.Contains(a.High, 17) {

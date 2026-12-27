@@ -213,28 +213,24 @@ func (a *Airports) around() [][]int {
 }
 
 // doubt finds the readings that are outside the limits, or far above or below
-// what most airports around them tell. The function says what the reading of a
-// neighbour would be at a place that is so many kilometres higher.
-func doubt(col []*float64, near [][]int, elev []float64, lim [2]float64, above, below float64, at func(v, up float64) float64) []int {
+// what most airports around them tell. The functions say how high and how low
+// the reading of a neighbour could well be at a place so many kilometres higher.
+func doubt(col []*float64, near [][]int, elev []float64, lim [2]float64, above, below float64, most, least func(v, up float64) float64) []int {
 	within := func(v *float64) bool { return v != nil && *v >= lim[0] && *v <= lim[1] }
-	out, others := []int{}, []float64{}
+	middle := func(l []float64) float64 { sort.Float64s(l); return l[len(l)/2] }
+	out, highs, lows := []int{}, []float64{}, []float64{}
 	for i, v := range col {
 		if v == nil {
 			continue
 		}
-		others = others[:0]
+		highs, lows = highs[:0], lows[:0]
 		for _, j := range near[i] {
-			if within(col[j]) {
-				others = append(others, at(*col[j], (elev[i]-elev[j])/1000))
+			if up := (elev[i] - elev[j]) / 1000; within(col[j]) {
+				highs, lows = append(highs, most(*col[j], up)), append(lows, least(*col[j], up))
 			}
 		}
-		if !within(v) {
+		if !within(v) || len(highs) > 0 && (*v > middle(highs)+above || *v < middle(lows)-below) {
 			out = append(out, i)
-		} else if len(others) > 0 {
-			sort.Float64s(others)
-			if off := *v - others[len(others)/2]; off > above || off < -below {
-				out = append(out, i)
-			}
 		}
 	}
 	return out
@@ -245,15 +241,17 @@ func doubt(col []*float64, near [][]int, elev []float64, lim [2]float64, above, 
 func (a *Airports) rank() {
 	near := a.around()
 	a.Odd = map[string][]int{}
-	a.Odd["temp"] = doubt(a.Temp, near, a.Elev, sane["temp"], 9, 14, func(v, up float64) float64 { return v - 6.5*up })
-	a.Odd["spd"] = doubt(a.Speed, near, a.Elev, sane["spd"], 32, 200, func(v, up float64) float64 { return v + 25*math.Max(0, up) })
+	same := func(v, _ float64) float64 { return v }
+	// It is mostly colder higher up, but on a clear winter morning the cold lies in the valleys.
+	a.Odd["temp"] = doubt(a.Temp, near, a.Elev, sane["temp"], 9, 14, func(v, up float64) float64 { return v - 6.5*min(0, up) }, func(v, up float64) float64 { return v - 6.5*max(0, up) })
+	a.Odd["spd"] = doubt(a.Speed, near, a.Elev, sane["spd"], 32, 200, func(v, up float64) float64 { return v + 25*max(0, up) }, same)
 	low, high := slices.Clone(a.QNH), []int{}
 	for i, m := range a.Elev {
 		if m > 1000 && low[i] != nil {
 			low[i], high = nil, append(high, i)
 		}
 	}
-	a.Odd["qnh"] = append(high, doubt(low, near, a.Elev, sane["qnh"], 14, 18, func(v, _ float64) float64 { return v })...)
+	a.Odd["qnh"] = append(high, doubt(low, near, a.Elev, sane["qnh"], 14, 18, same, same)...)
 	pick := func(col []*float64, odd []int, up bool) []int {
 		rows := []int{}
 		for i, v := range col {
