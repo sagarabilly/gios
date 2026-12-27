@@ -91,13 +91,15 @@ export function TimeChart(p: {
     <figure class="chart" ref={ref}>
       <figcaption class="cap">
         <h3>{p.title}</h3>
-        <span class="read">
-          <Show when={p.tracks.length > 1} fallback={readout()}>
-            <Show when={at() !== null}><span class="dim">{moment(at()!)}</span></Show>
-            <span class="legend"><For each={p.tracks}>{(t) => <span><i style={{ color: t.ink ?? INK }} />{t.name} {point(t) ? fmt(point(t)![1]) : '–'}</span>}</For><span>{p.unit}</span></span>
-          </Show>
+        <span class="end">
+          <span class="read">
+            <Show when={p.tracks.length > 1} fallback={readout()}>
+              <Show when={at() !== null}><span class="dim">{moment(at()!)}</span></Show>
+              <span class="legend"><For each={p.tracks}>{(t) => <span><i style={{ color: t.ink ?? INK }} />{t.name} {point(t) ? fmt(point(t)![1]) : '–'}</span>}</For><span>{p.unit}</span></span>
+            </Show>
+          </span>
+          <button class="swap" onClick={() => setTable(!table())} aria-label={table() ? 'Show the chart' : 'Show the numbers'}>{table() ? 'Chart' : 'Table'}</button>
         </span>
-        <button class="swap" onClick={() => setTable(!table())} aria-label={table() ? 'Show the chart' : 'Show the numbers'}>{table() ? 'Chart' : 'Table'}</button>
       </figcaption>
       <Show when={!table()} fallback={<Numbers tracks={p.tracks} fmt={fmt} unit={p.unit} when={moment} />}>
         <svg height={H()} onPointerMove={move} onPointerLeave={() => setAt(null)} role="img" aria-label={`${p.title}: ${readout()}`}>
@@ -186,8 +188,10 @@ export function BarChart(p: {
     <figure class="chart" ref={ref}>
       <figcaption class="cap">
         <h3>{p.title}</h3>{p.children}
-        <span class="read">{read()}</span>
-        <button class="swap" onClick={() => setTable(!table())} aria-label={table() ? 'Show the chart' : 'Show the numbers'}>{table() ? 'Chart' : 'Table'}</button>
+        <span class="end">
+          <span class="read">{read()}</span>
+          <button class="swap" onClick={() => setTable(!table())} aria-label={table() ? 'Show the chart' : 'Show the numbers'}>{table() ? 'Chart' : 'Table'}</button>
+        </span>
       </figcaption>
       <Show when={!table()} fallback={
         <div class="tab"><table class="rows"><tbody><For each={bars()}>{(b) => <tr><td>{b.name}</td><td class="n fit">{fmt(b.v)}{p.unit ? ' ' + p.unit : ''}</td></tr>}</For></tbody></table></div>

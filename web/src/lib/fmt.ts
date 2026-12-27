@@ -39,11 +39,12 @@ const reading = (t: number, tz?: string) => {
   const [d, m, y] = date(t, tz), [h, min] = clock(t, tz).split(':').map(Number)
   return Date.UTC(y, m - 1, d, h, min) / 60000
 }
-/** How far a place's clock is from the reader's: 5.5 h behind you. */
+/** Hours that a place's clock is ahead of the reader's. */
+export const lead = (t: number, tz: string) => +((reading(t, tz) - reading(t)) / 60).toFixed(2)
+/** The same in words: 5.5 h behind you. */
 export function apart(t: number, tz: string): string {
-  const m = Math.round(reading(t, tz) - reading(t))
-  if (!m) return 'the same as yours'
-  return `${+(Math.abs(m) / 60).toFixed(2)} h ${m > 0 ? 'ahead of' : 'behind'} you`
+  const h = lead(t, tz)
+  return h ? `${Math.abs(h)} h ${h > 0 ? 'ahead of' : 'behind'} you` : 'the same as yours'
 }
 
 /** A length of time in its largest sensible unit: 40 s, 12 min, 3.5 h, 6 d. */

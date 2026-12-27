@@ -179,7 +179,7 @@ function Country(p: { iso: string }) {
       </div>
       <button style={{ display: 'grid', gap: '3px', width: '100%', padding: '5px 10px 6px', 'border-top': '1px solid var(--line)', background: 'var(--bar-a)' }} title="Emergency numbers, travel advice and holidays" onClick={() => setPage('guide')}>
         <NumberLine iso={p.iso} whole />
-        <Show when={advice()?.[p.iso]}>{(a) => <span class="row" style={{ gap: '6px' }}><span class="dim">US advice</span><Steps level={a().level} /><span class={`cut l${adviceLevel(a().level)}`}>{ADVICE[a().level]}</span></span>}</Show>
+        <Show when={advice()?.[p.iso]?.level ? advice()![p.iso] : undefined}>{(a) => <span class="row" style={{ gap: '6px' }}><span class="dim">US advice</span><Steps level={a().level} /><span class={`cut l${adviceLevel(a().level)}`}>{ADVICE[a().level]}</span></span>}</Show>
       </button>
       <Show when={worst().length}>
         <ul style={{ 'border-top': '1px solid var(--line)', padding: '3px 10px' }}>

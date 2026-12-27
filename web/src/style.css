@@ -335,9 +335,10 @@ button.gauge:hover { background: var(--raise); }
 
 /* -------------------------------------------------------------- charts */
 .chart { position: relative; margin: 0; }
-.chart .cap { display: flex; align-items: baseline; gap: 9px; height: 18px; font-size: 10.5px; color: var(--dim); }
+.chart .cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 9px; min-height: 18px; line-height: 18px; font-size: 10.5px; color: var(--dim); }
+.chart .cap .end { display: inline-flex; align-items: baseline; gap: 9px; margin-left: auto; min-width: 0; } /* goes to a line of its own where both do not fit */
 .chart .cap h3 { color: var(--ink); font-size: 11px; white-space: nowrap; }
-.chart .cap .read { margin-left: auto; font: 10.5px var(--num); color: var(--ink); white-space: nowrap; }
+.chart .cap .read { margin-left: auto; font: 10.5px/18px var(--num); color: var(--ink); white-space: nowrap; }
 .chart .cap .read.calc { color: var(--magenta); }
 .chart .cap .read .dim { margin-right: 10px; }
 .legend { display: inline-flex; gap: 10px; }
