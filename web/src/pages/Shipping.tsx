@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from 'solid-js'
 import type { Crossing, Disruption, PortCall, Straits, Trade, Waterway, WxShips } from '../lib/types'
 import { harbour, seaView, setHarbour, setSeaView, setShip, setStrait, ship, strait, type SeaView } from '../lib/chosen'
-import { ago, compass, coords, num, plural, short, span, stamp, utcDay } from '../lib/fmt'
+import { ago, compass, coords, num, plural, short, span, stamp, the, utcDay } from '../lib/fmt'
 import { change, heat } from '../lib/market'
 import { CARRIES, classOf, empty, goalOf, hush, KINDS, kindOf, lately, lies, NAV, ports, ships } from '../lib/sea'
 import { distance } from '../lib/sphere'
@@ -116,7 +116,7 @@ function Hull(p: { i: number }) {
   ]
   return (
     <section class="rel strong">
-      <div class="row" style={{ 'align-items': 'baseline' }}><i class="spot" style={{ background: KINDS[classOf(s().kind[i()])].ink }} /><b style={{ 'font-size': '14px' }}>{s().name[i()] || s().id[i()]}</b><span class="cut fill">{kindOf(s().kind[i()])}{s().flag[i()] ? `, flag of ${countryName(s().flag[i()])}` : ''}</span><Key onPress={() => lookAt(s().lat[i()], s().lon[i()], 0.05)}>Look closer</Key><Key class="icon" label="Close" onPress={() => setShip(null)}>×</Key></div>
+      <div class="row" style={{ 'align-items': 'baseline' }}><i class="spot" style={{ background: KINDS[classOf(s().kind[i()])].ink }} /><b style={{ 'font-size': '14px' }}>{s().name[i()] || s().id[i()]}</b><span class="cut fill">{kindOf(s().kind[i()])}{s().flag[i()] ? `, flag of ${the(countryName(s().flag[i()]))}` : ''}</span><Key onPress={() => lookAt(s().lat[i()], s().lon[i()], 0.05)}>Look closer</Key><Key class="icon" label="Close" onPress={() => setShip(null)}>×</Key></div>
       <dl class="pairs" style={{ 'margin-top': '4px' }}><For each={rows().filter((r) => r[1])}>{([n, v]) => <><dt>{n}</dt><dd>{v}</dd></>}</For></dl>
     </section>
   )
@@ -150,7 +150,7 @@ function Harbours() {
         <Show when={theatre() && trade()?.of[theatre()!]}><AtSea iso={theatre()!} t={trade()!} /></Show>
         <Show when={chosen() !== null}>{(_) => <Quay i={chosen()!} />}</Show>
         <section>
-          <div class="row"><h3>Ports{theatre() && !q() ? ` of ${countryName(theatre())}` : ' of the world'}</h3><span class="fill" /><input class="field" style={{ width: '180px' }} type="text" placeholder="Find: Tanjung Priok, Brazil" aria-label="Find a port" spellcheck={false} value={q()} onInput={(e) => { setQ(e.currentTarget.value); setMost(40) }} /></div>
+          <div class="row"><h3>Ports{theatre() && !q() ? ` of ${the(countryName(theatre()))}` : ' of the world'}</h3><span class="fill" /><input class="field" style={{ width: '180px' }} type="text" placeholder="Find: Tanjung Priok, Brazil" aria-label="Find a port" spellcheck={false} value={q()} onInput={(e) => { setQ(e.currentTarget.value); setMost(40) }} /></div>
           <table class="rows" style={{ 'margin-top': '4px' }}>
             <thead><tr>{head('name', 'Port', 1)}{head('iso', 'Country', 1)}{head('week', 'Ships, 7 days', -1, true)}{head('change', 'Against usual', -1, true, 'Against the average week of the eight weeks before')}{head('tin', 'Tonnes in', -1, true)}{head('tout', 'Tonnes out', -1, true)}<th style={{ width: '64px' }}>Carries</th></tr></thead>
             <tbody><For each={rows().slice(0, most())} fallback={<tr><td colspan="7" class="dim all">No port matches.</td></tr>}>{(i) => (

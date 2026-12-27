@@ -171,10 +171,13 @@ func join(l []string) string {
 
 // the adds an article to the country names that take one.
 func the(name string) string {
-	for _, p := range []string{"United ", "Netherlands", "Philippines", "Bahamas", "Maldives", "Central African", "Dominican Rep", "Dem. Rep", "Democratic Rep", "Czech Rep", "Solomon", "Marshall", "Comoros", "Seychelles", "Gambia"} {
+	for _, p := range []string{"United ", "British ", "French Southern", "Netherlands", "Philippines", "Bahamas", "Maldives", "Central African", "Dominican Rep", "Dem. Rep", "Democratic Rep", "Republic of", "Comoros", "Seychelles", "Gambia", "Isle of", "Vatican"} {
 		if strings.HasPrefix(name, p) {
 			return "the " + name
 		}
+	}
+	if strings.Contains(name, " Islands") && !strings.HasPrefix(name, "South Georgia") {
+		return "the " + name
 	}
 	return name
 }
@@ -395,6 +398,27 @@ func pick[T any](ok bool, a, b T) T {
 	return b
 }
 
+// theFire begins a sentence with a fire: "Fire cluster, 40 km N of Tamale,
+// Ghana", "Wildfire in Togo" or the name that a large fire was given.
+func theFire(title string) string {
+	for _, what := range []string{"Fire cluster", "Wildfire"} {
+		where, ok := strings.CutPrefix(title, what)
+		if !ok {
+			continue
+		}
+		if in, ok := strings.CutPrefix(where, " in "); ok {
+			return "A " + strings.ToLower(what) + " in " + the(in)
+		}
+		if at, ok := strings.CutPrefix(where, ", "); ok {
+			if !strings.Contains(at, ", ") { // a country alone
+				return "A " + strings.ToLower(what) + " in " + the(at)
+			}
+			return "A " + strings.ToLower(what) + " " + at + ","
+		}
+	}
+	return "The " + strings.TrimPrefix(title, "The ")
+}
+
 func (p *pack) fires(ctx context.Context) {
 	f := p.events(model.Fire, p.from, func(e *event) bool { return e.Level >= model.Advisory })
 	big := 0
@@ -414,20 +438,23 @@ func (p *pack) fires(ctx context.Context) {
 		}
 		return ""
 	}
-	place := func(e *event) string { // "Fire cluster, Ghana", "Wildfire in Togo" or a fire's own name
-		return the(strings.TrimPrefix(strings.TrimPrefix(e.Title, "Fire cluster, "), "Wildfire in "))
+	country := func(e *event) string {
+		if c := p.env.Geo.ByISO3(e.ISO3); c != nil {
+			return the(c.Name)
+		}
+		return "open water"
 	}
 	var rest []string
 	seen := map[string]bool{}
 	for _, e := range f {
 		switch {
 		case e.Level >= model.Caution && p.n["fire"] < 5:
-			seen[place(e)] = true
-			who := pick(strings.HasPrefix(e.Title, "Fire cluster, "), "A fire cluster in "+place(e), pick(strings.HasPrefix(e.Title, "Wildfire in "), "A wildfire in "+place(e), "The "+strings.TrimPrefix(e.Title, "The ")))
+			seen[country(e)] = true
+			who := theFire(e.Title)
 			p.add("fire", e.Level, true, e.ID, srcsOf(e), "%s%s, %s.", who, pick(size(e) == "", " is burning", pick(strings.HasSuffix(size(e), "MW"), " radiated ", " covers ")+size(e)), lower(e.Why))
-		case size(e) != "" && !seen[place(e)] && len(rest) < 4:
-			seen[place(e)] = true
-			rest = append(rest, fmt.Sprintf("%s (%s)", place(e), size(e)))
+		case size(e) != "" && !seen[country(e)] && len(rest) < 4:
+			seen[country(e)] = true
+			rest = append(rest, fmt.Sprintf("%s (%s)", country(e), size(e)))
 		}
 	}
 	if len(rest) > 0 {

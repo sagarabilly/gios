@@ -1,5 +1,5 @@
 /** Airport weather reports and warnings to pilots, put into plain words. */
-import type { Airports, Metar, Sigmet } from './types'
+import type { Airports, Judged, Metar, Sigmet } from './types'
 import { distance } from './sphere'
 import { pen } from './theme'
 
@@ -70,10 +70,24 @@ export function inCountry(m: Metar, ports: Airports, iso: string): number[] {
   return rows.sort((a, b) => b[1] - a[1] || (m.id[a[0]] < m.id[b[0]] ? -1 : 1)).map((r) => r[0])
 }
 /** The nearest airport that reports, and how far away it is. */
+const judged = new WeakMap<Metar, Map<Judged, Set<number>>>()
+/** Whether this reading holds no record. A broken thermometer would win every time. */
+export function odd(m: Metar, col: Judged, i: number): boolean {
+  let all = judged.get(m)
+  if (!all) judged.set(m, (all = new Map()))
+  let rows = all.get(col)
+  if (!rows) all.set(col, (rows = new Set(m.odd?.[col])))
+  return rows.has(i)
+}
+/** The row with the highest reading, or with the lowest one. */
+export function record(m: Metar, col: Judged, rows: readonly number[], way: 1 | -1): number | undefined {
+  const v = m[col]
+  return rows.reduce<number | undefined>((b, i) => (v[i] !== null && !odd(m, col, i) && (b === undefined || v[i]! * way > v[b]! * way) ? i : b), undefined)
+}
 export function nearestReport(m: Metar | undefined, lat: number, lon: number, most = 80): { i: number; km: number } | null {
   let best: { i: number; km: number } | null = null
   for (let i = 0; i < (m?.id.length ?? 0); i++) {
-    if (Math.abs(m!.lat[i] - lat) > 2 || m!.temp[i] === null) continue
+    if (Math.abs(m!.lat[i] - lat) > 2 || m!.temp[i] === null || odd(m!, 'temp', i)) continue
     const km = distance(lat, lon, m!.lat[i], m!.lon[i])
     if (km <= most && km < (best?.km ?? 1e9)) best = { i, km }
   }

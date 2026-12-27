@@ -98,6 +98,9 @@ var citiesJSON []byte
 //go:embed data/towns.json.gz
 var townsGz []byte
 
+//go:embed data/spots.json.gz
+var spotsGz []byte
+
 //go:embed data/gazetteer.json.gz
 var gazetteerGz []byte
 
@@ -113,6 +116,13 @@ type place struct {
 	Type     byte // 'c' city, 'a' province, 'n' nation
 }
 
+// Spot is a town that serves to say where something is.
+type Spot struct {
+	Name     string
+	Lat, Lon float64
+	ISO3     string
+}
+
 // DB is the loaded geography. Only the list of watched countries can change
 // after Load.
 type DB struct {
@@ -123,6 +133,8 @@ type DB struct {
 	name      map[string]*Country
 	city      map[int]*City
 	towns     map[string][]City // of every country, capital first
+	spots     []Spot            // sorted by country
+	spotsOf   map[string][]Spot
 	zones     map[string]string
 	watch     atomic.Pointer[watch]
 	coast     map[[2]int][]vertex // 2-degree cells
@@ -183,8 +195,16 @@ func Load() (*DB, error) {
 			c.boxes = append(c.boxes, box)
 		}
 	}
-	// Everyday names for two countries the atlas lists formally.
-	db.iso3["USA"].Short, db.iso3["RUS"].Name = "United States", "Russia"
+	for iso, name := range everyday {
+		c := db.iso3[iso]
+		c.Name, db.name[Fold(name)] = name, c
+	}
+	db.iso3["USA"].Short = "United States"
+	for _, c := range db.Countries {
+		if len([]rune(c.Name)) <= 14 {
+			c.Short = c.Name // "South Sudan" needs no "S. Sudan"
+		}
+	}
 	// Codes GDELT uses that Natural Earth leaves blank.
 	for code, iso := range map[string]string{"IS": "ISR", "NO": "NOR", "WE": "PSE", "GZ": "PSE", "OD": "SSD"} {
 		db.fips[code] = db.iso3[iso]
@@ -201,6 +221,9 @@ func Load() (*DB, error) {
 		db.towns[c.ISO3] = append(db.towns[c.ISO3], c)
 	}
 	db.zones = zonesOf(db.towns)
+	if err := db.loadSpots(); err != nil {
+		return nil, err
+	}
 	if err := db.Watch(nil); err != nil {
 		return nil, err
 	}
@@ -361,34 +384,62 @@ func (db *DB) NearestCity(lat, lon float64) (*City, float64) {
 	return best, d
 }
 
-// NearestPlace finds the closest city in the headline gazetteer, which covers
-// far more of the world than the monitored cities do.
-func (db *DB) NearestPlace(lat, lon float64) (name, iso3 string, at [2]float64, km float64) {
+func (db *DB) loadSpots() error {
+	var rows [][4]any
+	if err := gunzip(spotsGz, &rows); err != nil {
+		return err
+	}
+	for _, r := range rows {
+		db.spots = append(db.spots, Spot{r[0].(string), r[1].(float64), r[2].(float64), r[3].(string)})
+	}
+	db.spotsOf = map[string][]Spot{}
+	for from, i := 0, 1; i <= len(db.spots); i++ {
+		if i == len(db.spots) || db.spots[i].ISO3 != db.spots[from].ISO3 {
+			db.spotsOf[db.spots[from].ISO3] = db.spots[from:i]
+			from = i
+		}
+	}
+	return nil
+}
+
+// NearestSpot finds the closest of the towns that are the largest in their
+// square degree, among those of one country if it is named.
+func (db *DB) NearestSpot(lat, lon float64, iso3 string) (at Spot, km float64) {
+	l := db.spots
+	if iso3 != "" {
+		l = db.spotsOf[iso3]
+	}
 	km = math.Inf(1)
-	for _, p := range db.places {
-		if p.Type != 'c' {
-			continue
-		}
-		if d := Km(lat, lon, p.Lat, p.Lon); d < km || d == km && p.Name < name {
-			name, iso3, at, km = p.Name, p.ISO3, [2]float64{p.Lat, p.Lon}, d
+	for i := range l {
+		if math.Abs(l[i].Lat-lat)*111 < km {
+			if d := Km(lat, lon, l[i].Lat, l[i].Lon); d < km {
+				at, km = l[i], d
+			}
 		}
 	}
-	words := strings.Fields(name)
-	for i, w := range words {
-		words[i] = strings.ToUpper(w[:1]) + w[1:]
+	return at, km
+}
+
+// From writes how a point lies from a town: "120 km SSW of Tamale".
+func (s Spot) From(lat, lon, km float64) string {
+	d := fmt.Sprintf("%.0f", km)
+	if km >= 100 {
+		d = fmt.Sprintf("%.0f", math.Round(km/10)*10)
 	}
-	return strings.Join(words, " "), iso3, at, km
+	if len(d) > 3 {
+		d = d[:len(d)-3] + "," + d[len(d)-3:]
+	}
+	if km < 5 {
+		return "near " + s.Name
+	}
+	return fmt.Sprintf("%s km %s of %s", d, Compass(Bearing(s.Lat, s.Lon, lat, lon)), s.Name)
 }
 
 // Whereabouts describes a point by the closest town, or by its coordinates far out.
 func (db *DB) Whereabouts(lat, lon float64) string {
-	if name, iso, at, km := db.NearestPlace(lat, lon); km <= 1500 {
-		if c := db.ByISO3(iso); c != nil {
-			d := fmt.Sprintf("%.0f", math.Round(km/10)*10)
-			if len(d) > 3 {
-				d = d[:len(d)-3] + "," + d[len(d)-3:]
-			}
-			return fmt.Sprintf("%s km %s of %s, %s", d, Compass(Bearing(at[0], at[1], lat, lon)), name, c.Name)
+	if at, km := db.NearestSpot(lat, lon, ""); km <= 1500 {
+		if c := db.ByISO3(at.ISO3); c != nil {
+			return at.From(lat, lon, km) + ", " + c.Name
 		}
 	}
 	ns, ew := "N", "E"
@@ -421,6 +472,12 @@ func Fold(s string) string {
 	return b.String()
 }
 
+// Names that people use, where the atlas has a formal or an outdated one.
+var everyday = map[string]string{
+	"RUS": "Russia", "KOR": "South Korea", "PRK": "North Korea", "LAO": "Laos", "BRN": "Brunei", "SWZ": "Eswatini", "CPV": "Cabo Verde", "FSM": "Micronesia", "GMB": "Gambia",
+	"CZE": "Czechia", "FRO": "Faroe Islands", "STP": "São Tomé and Príncipe", "HMD": "Heard and McDonald Islands", "SGS": "South Georgia and the South Sandwich Islands",
+}
+
 // Adjectives and alternate names that appear in headlines far more often than
 // the formal country name does.
 var aliases = map[string]string{
@@ -441,6 +498,7 @@ var aliases = map[string]string{
 	"libya": "LBY", "algeria": "DZA", "morocco": "MAR", "tunisia": "TUN", "mali": "MLI", "niger": "NER", "burkina faso": "BFA", "cameroon": "CMR", "ghana": "GHA", "uganda": "UGA",
 	"rwanda": "RWA", "tanzania": "TZA", "mozambique": "MOZ", "madagascar": "MDG", "zimbabwe": "ZWE", "eritrea": "ERI", "iceland": "ISL", "norway": "NOR", "sweden": "SWE",
 	"finland": "FIN", "denmark": "DNK", "portugal": "PRT", "belgium": "BEL", "austria": "AUT", "switzerland": "CHE", "hungary": "HUN", "romania": "ROU", "bulgaria": "BGR",
+	"republic of korea": "KOR", "czech republic": "CZE", "swaziland": "SWZ", "ivory coast": "CIV", "cape verde": "CPV", "burma": "MMR",
 	"serbia": "SRB", "papua new guinea": "PNG", "fiji": "FJI", "vanuatu": "VUT", "tonga": "TON",
 }
 

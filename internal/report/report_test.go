@@ -332,6 +332,20 @@ func TestEachPlaceIsNamedOnce(t *testing.T) {
 
 // TestTheDayIsClosed takes the desk past midnight UTC with a set clock. There
 // is nothing in the record, as on a first launch without internet.
+func TestAFireBeginsASentence(t *testing.T) {
+	for title, want := range map[string]string{
+		"Fire cluster, 25 km N of Tamale, Ghana": "A fire cluster 25 km N of Tamale, Ghana,",
+		"Wildfire, near Bor, South Sudan":        "A wildfire near Bor, South Sudan,",
+		"Wildfire in Central African Republic":   "A wildfire in the Central African Republic",
+		"Fire cluster, Ghana":                    "A fire cluster in Ghana",
+		"Hutchinson Wildfire, Hutchinson, Texas": "The Hutchinson Wildfire, Hutchinson, Texas",
+	} {
+		if got := theFire(title); got != want {
+			t.Errorf("%q: %q, want %q", title, got, want)
+		}
+	}
+}
+
 func TestTheDayIsClosed(t *testing.T) {
 	world, err := geo.Load()
 	if err != nil {

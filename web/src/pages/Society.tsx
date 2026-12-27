@@ -1,6 +1,7 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Advice, Ev, Series, Uprooted, Wiki } from '../lib/types'
-import { ago, num, plural, short, signed, utcDay } from '../lib/fmt'
+import { fromUS } from '../lib/facts'
+import { ago, dayOf, num, plural, short, signed, the, utcDay } from '../lib/fmt'
 import { MAGENTA } from '../lib/theme'
 import { beat, boot, chooseEvent, chooseTheatre, city, countryName, data, events, fed, get, inScope, newsrooms, none, now, place, rev, selected, setPage, theatre } from '../state'
 import { Spark, TimeChart, type Pt } from '../ui/chart'
@@ -23,7 +24,7 @@ export function Society() {
   const advice = data<Record<string, Advice>>('advice')
   const away = (m: Uprooted) => m.fled + m.fledAsk + m.idp + (m.oip ?? 0)
   const fled = createMemo(() => Object.entries(moved() ?? {}).filter(([k, m]) => (!theatre() || k === theatre()) && away(m) > 0).sort((a, b) => away(b[1]) - away(a[1])))
-  const worst = createMemo(() => Object.entries(advice() ?? {}).filter(([k, a]) => (theatre() ? k === theatre() : a.level >= 4)).sort((a, b) => b[1].t - a[1].t))
+  const worst = createMemo(() => Object.entries(advice() ?? {}).flatMap(([k, x]) => { const a = fromUS(x); return a && (theatre() ? k === theatre() : a.level >= 4) ? [[k, a] as const] : [] }).sort((a, b) => b[1].t - a[1].t))
   const go = (iso: string) => (chooseTheatre(iso), setPage('guide'))
   const isos = createMemo(() => (boot()?.theatres ?? []).map((t) => t.iso3))
   const [tone] = createResource(() => [isos().join(), days(), fed('gdelt', 'gdelt-week')] as const, ([l, d]) => get<Series>(`/api/series?names=${l.split(',').flatMap((i) => [`tone.${i}`, `news.${i}`, `conflict.${i}`]).join(',')}&from=${now() - d * 86400}&max=4000`))
@@ -74,7 +75,7 @@ export function Society() {
         </section>
         <section>
           <h3>Outbreak notices from WHO, 90 days</h3>
-          <ul style={{ 'margin-top': '3px' }}><For each={health().slice(0, 12)} fallback={<li class="note">{none(place() ? `None for ${place()}.` : 'None.', 'health')}</li>}>{(e) => (
+          <ul style={{ 'margin-top': '3px' }}><For each={health().slice(0, 12)} fallback={<li class="note">{none(place() ? `None for ${the(place())}.` : 'None.', 'health')}</li>}>{(e) => (
             <li><button style={{ display: 'flex', gap: '8px', width: '100%', height: '18.5px', 'align-items': 'center' }} onClick={() => chooseEvent(e.id)}><span class={`cut l${Math.max(1, e.level)}`} style={{ flex: 1 }}>{e.title}</span><Show when={e.level >= 3}><Badge level={e.level} /></Show><span class="dim mono">{utcDay(e.t0)}</span></button></li>
           )}</For></ul>
         </section>
@@ -90,7 +91,7 @@ export function Society() {
           <section>
             <h3>{theatre() ? 'Travel advice from the United States' : 'Where the US says do not travel'}</h3>
             <table class="rows" style={{ 'margin-top': '2px' }}><thead><tr><th>Country</th><th class="fit">Level</th><th class="n fit">Changed</th></tr></thead>
-              <tbody><For each={worst().slice(0, 12)} fallback={<tr><td colspan="3" class="dim all">{advice() ? 'It publishes none for this place.' : 'Not received yet.'}</td></tr>}>{([iso, a]) => <tr class="go" onClick={() => go(iso)}><td class="cut"><button class="pick">{countryName(iso)}</button></td><td class="fit"><Steps level={a.level} /></td><td class="n fit dim">{utcDay(a.t)}</td></tr>}</For></tbody></table>
+              <tbody><For each={worst().slice(0, 12)} fallback={<tr><td colspan="3" class="dim all">{advice() ? 'It publishes none for this place.' : 'Not received yet.'}</td></tr>}>{([iso, a]) => <tr class="go" onClick={() => go(iso)}><td class="cut"><button class="pick">{countryName(iso)}</button></td><td class="fit"><Steps level={a.level} /></td><td class="n fit dim">{dayOf(a.t)}</td></tr>}</For></tbody></table>
             <p class="note" style={{ 'margin-top': '3px' }}>{!theatre() && worst().length > 12 ? `${worst().length} in all, the latest changes first. ` : ''}The Safety page has the reasons, and what the UK says.</p>
           </section>
         </div>

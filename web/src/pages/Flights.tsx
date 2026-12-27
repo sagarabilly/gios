@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, For, Match, on, Show, Switch } from 'solid-js'
 import type { Airport, Board, FlightOf, Metar, Seen, Series, Sky, Slot } from '../lib/types'
 import { airView, boardAt, flightNo, plane, setAirView, setBoardAt, setFlightNo, setPlane, setPort, type AirView } from '../lib/chosen'
-import { ago, clock, compass, num, plural, span, utc } from '../lib/fmt'
+import { ago, clock, compass, num, plural, span, the, utc } from '../lib/fmt'
 import { countryAt } from '../lib/countries'
 import { CATEGORY, weatherWords } from '../lib/flying'
 import { homeIso } from '../lib/home'
@@ -37,7 +37,7 @@ export function Flights() {
           <Switch>
             <Match when={airView() === 'air'}>
               <div class="quad">
-                <div><span>{city() ? `Within 300 km of ${place()}` : place() ? `Over, to or from ${place()}` : 'In the air and heard'}</span><b><Live v={f() ? num(here().length) : '–'} /></b></div>
+                <div><span>{city() ? `Within 300 km of ${the(place())}` : place() ? `Over, to or from ${the(place())}` : 'In the air and heard'}</span><b><Live v={f() ? num(here().length) : '–'} /></b></div>
                 <div><span>With a known route</span><b>{here().length ? `${num((known() / here().length) * 100)}%` : '–'}</b></div>
                 <div><span>World picture</span><b>{f() ? ago(f()!.t, now()) : '–'}<small>{f() && now() - f()!.t > 45 ? 'old' : ''}</small></b></div>
                 <div><span>Where you zoom in</span><b class={isFresh() ? 'good' : ''}>{isFresh() ? 'live' : 'closer'}<small>{isFresh() ? `${isFresh()!.sky.ac.length} heard` : 'for every 10 s'}</small></b></div>
@@ -45,7 +45,7 @@ export function Flights() {
               <Show when={dimmed()}><p class="l2">{dimmed()}</p></Show>
               <List rows={here()} />
               <Show when={(series.latest?.[theatre() ? `flights.${theatre()}` : 'flights']?.length ?? 0) > 3}>
-                <TimeChart title={`Aircraft ${theatre() ? `over ${countryName(theatre())}` : 'located worldwide'}, two days`} height={72} from={now() - 2 * 86400} to={now()} min={0} tracks={[{ name: 'Aircraft', pts: series.latest![theatre() ? `flights.${theatre()}` : 'flights'] as Pt[], area: true }]} />
+                <TimeChart title={`Aircraft ${theatre() ? `over ${the(countryName(theatre()))}` : 'located worldwide'}, two days`} height={72} from={now() - 2 * 86400} to={now()} min={0} tracks={[{ name: 'Aircraft', pts: series.latest![theatre() ? `flights.${theatre()}` : 'flights'] as Pt[], area: true }]} />
               </Show>
             </Match>
             <Match when={airView() === 'board'}><Departures /></Match>
@@ -205,7 +205,7 @@ function List(p: { rows: number[] }) {
   const head = (k: Col, text: string, first: 1 | -1, n = false, title?: string) => <Th k={k} by={order()} onSort={setOrder} first={first} class={n ? 'n fit' : ''} title={title}>{text}</Th>
   return (
     <section>
-      <div class="row"><h3>Aircraft{place() ? ` of ${place()}` : ''}</h3><span class="dim">{q() ? plural(rows().length, 'match', 'matches') : ''}</span><span class="fill" /><input class="field" style={{ width: '200px' }} type="text" placeholder="Filter: Garuda, Tokyo, A388" aria-label="Filter the list" spellcheck={false} value={q()} onInput={(e) => { setQ(e.currentTarget.value); setMost(40) }} /></div>
+      <div class="row"><h3>Aircraft{place() ? ` of ${the(place())}` : ''}</h3><span class="dim">{q() ? plural(rows().length, 'match', 'matches') : ''}</span><span class="fill" /><input class="field" style={{ width: '200px' }} type="text" placeholder="Filter: Garuda, Tokyo, A388" aria-label="Filter the list" spellcheck={false} value={q()} onInput={(e) => { setQ(e.currentTarget.value); setMost(40) }} /></div>
       <table class="rows" style={{ 'margin-top': '4px' }}>
         <thead><tr>{head('call', 'Flight', 1)}{head('line', 'Airline', 1)}{head('org', 'From', 1)}{head('dst', 'To', 1)}{head('alt', 'Feet', -1, true, 'Worked out by the aircraft from the air pressure of an average day, so near the ground it can be some hundred feet off')}{head('spd', 'Knots', -1, true)}{head('left', 'Lands in', 1, true, 'Worked out by GIOS from distance and speed')}</tr></thead>
         <tbody><For each={rows().slice(0, most())} fallback={<tr><td colspan="7" class="dim all">{f() ? (q() ? 'Nothing in the air matches.' : 'Nobody hears an aircraft here right now.') : unseen()}</td></tr>}>{(i) => {
@@ -353,7 +353,7 @@ function Busy() {
           <Tops name="Most flown routes right now" of={t().pairs} show={(k) => k.split(' ').map((x) => sky()!.ports[x]?.city || x).join(' and ')} />
           <Tops name="Where the aircraft are registered" of={t().from} />
         </div>
-        <p class="note">Counted among {num(t().rows)} aircraft heard{place() ? ` for ${place()}` : ''}. Regions with few volunteers, such as Africa and much of Asia, are undercounted, so this is not a ranking of all air traffic.</p>
+        <p class="note">Counted among {num(t().rows)} aircraft heard{place() ? ` for ${the(place())}` : ''}. Regions with few volunteers, such as Africa and much of Asia, are undercounted, so this is not a ranking of all air traffic.</p>
       </>
     )}</Show>
   )

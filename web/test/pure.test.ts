@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { Ev } from '../src/lib/types'
-import { apart, aqi, aqiBand, clock, compass, coords, describeAge, figure, localDay, measure, num, short, signed, span, stormScale, xrayClass } from '../src/lib/fmt'
+import type { Ev, Metar } from '../src/lib/types'
+import { otherNames } from '../src/lib/countries'
+import { fireAt, fromUS } from '../src/lib/facts'
+import { nearestReport, odd, record } from '../src/lib/flying'
+import { apart, aqi, aqiBand, clock, compass, coords, dayOf, describeAge, figure, localDay, measure, num, short, signed, span, stormScale, the, xrayClass } from '../src/lib/fmt'
 import { bearing, distance, greatCircle, latlon, subsolar, sunAltitude, travel, vec, wrap } from '../src/lib/sphere'
 import { lasts, levelAt } from '../src/lib/spell'
 import { latOf, lonOf, pxPerKm, worldX, worldY } from '../src/city/streets'
@@ -25,6 +28,11 @@ describe('words for time', () => {
     expect(hours('Asia/Kolkata') - hours('UTC')).toBe(5.5)
     expect(hours('Asia/Kathmandu') - hours('UTC')).toBe(5.75)
     expect(hours('Pacific/Kiritimati') - hours('Pacific/Pago_Pago')).toBe(25) // the date line
+  })
+  it('gives a day its year, unless that is this one', () => {
+    const y = new Date().getUTCFullYear()
+    expect(dayOf(Date.UTC(y, 0, 3) / 1000)).toBe('3 Jan')
+    expect(dayOf(Date.UTC(y - 1, 11, 29) / 1000)).toBe(`29 Dec ${y - 1}`) // not two days ahead
   })
   it('uses the largest sensible unit', () => {
     expect([40, 720, 5400, 12600, 7200, 86400, 6 * 86400, 200 * 86400].map(span)).toEqual(['40 s', '12 min', '1.5 h', '3.5 h', '2 h', '24 h', '6 d', '7 mo'])
@@ -151,5 +159,39 @@ describe('the street map projection', () => {
       const px = (worldX(1.1) - worldX(1)) * 512 * 2 ** zoom
       expect(px / pxPerKm(zoom, lat)).toBeCloseTo(distance(lat, 1, lat, 1.1), 1)
     }
+  })
+})
+
+describe('what is told about a place', () => {
+  it('has American advice only where America gives any', () => {
+    expect(fromUS({ slug: 'usa', ukt: 1795204632, ukwhat: 'Updated entry rules' })).toBeUndefined()
+    expect(fromUS(undefined)).toBeUndefined()
+    expect(fromUS({ level: 3, name: 'Reconsider travel', t: 1767052800, url: 'https://travel.state.gov/' })).toMatchObject({ level: 3, t: 1767052800 })
+  })
+  it('says where a fire burns, without the country where that is known already', () => {
+    expect(fireAt('Fire cluster, 25 km N of Tamale, Ghana')).toBe('25 km N of Tamale, Ghana')
+    expect(fireAt('Wildfire, near Bor, South Sudan', 'South Sudan')).toBe('near Bor')
+    expect(fireAt('Wildfire in Togo', 'Togo')).toBe('Togo')
+    expect(fireAt('Fire cluster, open water')).toBe('open water')
+    expect(fireAt('Hutchinson Wildfire, Hutchinson, Texas', 'United States')).toBe('Hutchinson Wildfire, Hutchinson, Texas')
+  })
+  it('puts the article where a country has one', () => {
+    expect(['United States', 'Netherlands', 'Marshall Islands', 'Falkland Islands / Malvinas', 'Republic of the Congo'].map(the)).toEqual(['the United States', 'the Netherlands', 'the Marshall Islands', 'the Falkland Islands / Malvinas', 'the Republic of the Congo'])
+    expect(['Japan', 'South Korea', 'South Georgia and the South Sandwich Islands', 'Iceland', 'The Hague', 'Unite'].map(the)).toEqual(['Japan', 'South Korea', 'South Georgia and the South Sandwich Islands', 'Iceland', 'The Hague', 'Unite'])
+  })
+  it('knows a country by the names that people type', () => {
+    expect(otherNames('GBR', 'GB')).toMatch(/^GBR uk .*england/)
+    expect(otherNames('CIV', 'CI')).toContain('ivory coast')
+    expect(otherNames('DEU', 'DE')).toContain('Germany')
+    expect(otherNames('XKX', '')).toBe('XKX')
+    expect(otherNames('CYN', '-99')).toBe('CYN')
+  })
+  it('gives no record to a thermometer that its neighbours contradict', () => {
+    const m = { id: ['KLWV', 'KIND', 'KEVV'], lat: [38.7, 39.7, 38], lon: [-87.6, -86.3, -87.5], temp: [-39, 7, 9], spd: [null, 12, 4], qnh: [1013, 1012, 1015], odd: { temp: [0] } } as unknown as Metar
+    expect(record(m, 'temp', [0, 1, 2], -1)).toBe(1)
+    expect(record(m, 'temp', [0, 1, 2], 1)).toBe(2)
+    expect(record(m, 'spd', [0], 1)).toBeUndefined()
+    expect([odd(m, 'temp', 0), odd(m, 'temp', 1), odd(m, 'qnh', 0)]).toEqual([true, false, false])
+    expect(nearestReport(m, 38.71, -87.6, 200)?.i).toBe(2)
   })
 })

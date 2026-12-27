@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount, Show, untrack } from 'solid-js'
 import type { Ev, Kind, Level } from '../lib/types'
-import { measure, plural, span, stamp } from '../lib/fmt'
+import { measure, plural, span, stamp, the } from '../lib/fmt'
 import { KIND_ORDER } from '../lib/glyph'
 import { alpha, palette, pen } from '../lib/theme'
 import { activeAt, beat, chooseEvent, events, get, inScope, kindCode, kindOn, live, minLevel, now, playhead, rev, selected, setPlayhead, place, theatre, city } from '../state'
@@ -223,7 +223,7 @@ export function Timeline() {
         <h2>Timeline</h2>
         <span class="dim cut fill">
           <Show when={under()} fallback={
-            <Show when={hover() && hover()!.x > GUTTER} fallback={`${plural(inRange().length, 'event')}${city() ? ` near ${city()!.name}` : place() ? ` in ${place()}` : ' worldwide'}. Drag to go back in time.`}>
+            <Show when={hover() && hover()!.x > GUTTER} fallback={`${plural(inRange().length, 'event')}${city() ? ` near ${city()!.name}` : place() ? ` in ${the(place())}` : ' worldwide'}. Drag to go back in time.`}>
               <span class="mono">{stamp(T(hover()!.x), range() > 30 * 86400)}, {span(now() - T(hover()!.x))} ago</span>
             </Show>
           }>

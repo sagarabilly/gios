@@ -1,6 +1,7 @@
 import { batch, createMemo, createSignal, For, onMount } from 'solid-js'
 import type { Airports, Ev, Metar, Station, Straits } from '../lib/types'
 import { setAirView, setBoardAt, setExchange, setFlightNo, setGrid, setHarbour, setMarketView, setMoney, setPlane, setSeaView, setShip, setStrait } from '../lib/chosen'
+import { otherNames } from '../lib/countries'
 import { describeAge, num } from '../lib/fmt'
 import { airportName } from '../lib/flying'
 import { PAGE } from '../lib/icons'
@@ -40,19 +41,31 @@ export function Goto(p: { onClose: () => void }) {
     input.focus()
     if (!stations) get<Station[]>('/api/radio').then((l) => setRadio((stations = l)), () => {})
   })
-  const lands = createMemo(() => Object.entries(boot()?.countries ?? {}).filter(([iso]) => !boot()!.theatres.some((t) => t.iso3 === iso)))
+  const lands = createMemo(() => {
+    const two = new Map(Object.entries(boot()?.iso2 ?? {}).map(([a, b]) => [b, a]))
+    return Object.entries(boot()?.countries ?? {}).filter(([iso]) => !boot()!.theatres.some((t) => t.iso3 === iso)).map(([iso, name]) => [iso, name, otherNames(iso, two.get(iso))] as const)
+  })
+  /** Airports with a weather report, those with the most flights first: "paris" is seldom the one in Tennessee. */
+  const busiest = createMemo(() => {
+    const h = hubs(), n = new Map(h?.icao.map((c, k) => [c, h.n[k]]))
+    return (metar()?.id ?? []).map((id, k) => [k, n.get(id) ?? 0] as const).sort((a, b) => b[1] - a[1]).map(([k]) => k)
+  })
   const hits = createMemo<Hit[]>(() => {
     const words = plain(q()).split(/\s+/).filter(Boolean)
     const out: Hit[] = []
     const add: Add = (name, extra, about, bonus, go, ev) => {
       const n = plain(name), all = `${n} ${plain(extra)}`
       if (!words.every((w) => all.includes(w))) return false
-      out.push({ name, about, ev, go, score: bonus + (words[0] && n.startsWith(words[0]) ? 6 : 0) + (n === words.join(' ') ? 8 : 0) })
+      const whole = ` ${all.replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(` ${words.join(' ')} `) // "uk" is not the beginning of Ukraine
+      out.push({ name, about, ev, go, score: bonus + (words[0] && n.startsWith(words[0]) ? 6 : 0) + (n === words.join(' ') ? 8 : 0) + (words[0] && whole ? 7 : 0) })
       return true
     }
+    /** "uk" typed in full means the country, whatever the headlines say. */
+    const known = (also: string) => (words[0] && ` ${plain(also)} `.includes(` ${words.join(' ')} `) ? 8 : 0)
     for (const k of PAGES) add(PAGE[k].name, `${PAGE[k].about} ${ALSO[k] ?? ''}`, `Page, key ${PAGE[k].key.toUpperCase()}`, words.length ? 3 : 4, () => setPage(k))
     for (const t of boot()?.theatres ?? []) {
-      add(t.short, `${t.name} ${t.iso3}`, 'Country', 5, () => chooseTheatre(t.iso3))
+      const also = otherNames(t.iso3, t.iso2)
+      add(t.short, `${t.name} ${also}`, 'Country', 5 + known(also), () => chooseTheatre(t.iso3))
       if (words.length) for (const c of t.cities) add(c.name, `${c.admin} ${t.name}`, `City, ${t.short}`, 4, () => chooseCity(c))
     }
     if (!words.length) {
@@ -60,11 +73,12 @@ export function Goto(p: { onClose: () => void }) {
       return out.sort((a, b) => b.score - a.score)
     }
     for (const t of [...THEMES, { id: AUTO, name: 'As the computer', about: 'light or dark' }]) add(t.name, `theme colour color look ${t.about}`, 'Theme', 1, () => setTheme(t.id))
-    for (const [iso, name] of lands()) add(name, iso, 'Country', 4, () => chooseTheatre(iso))
+    for (const [iso, name, also] of lands()) add(name, also, 'Country', 4 + known(also), () => chooseTheatre(iso))
     if (words[0].length > 2) {
       let n = 0
       const m = metar(), a = ports()
-      if (m && a) for (let k = 0; k < m.id.length && n < 12; k++) {
+      if (m && a) for (const k of busiest()) {
+        if (n > 11) break
         const x = a[m.id[k]]
         if (x?.[1] || words[0].length === 4) if (add(airportName(a, m.id[k]), `${m.id[k]} ${x?.[1] ?? ''}`, `Airport ${x?.[1] || m.id[k]}`, 1, () => (setPage('flying'), lookAt(m.lat[k], m.lon[k], 0.2)))) n++
       }

@@ -36,6 +36,29 @@ func TestDistanceAndBearing(t *testing.T) {
 	}
 }
 
+func TestWhereabouts(t *testing.T) {
+	for want, at := range map[string][2]float64{
+		"near Tamale, Ghana":            {9.41, -0.84},
+		"10 km N of Yakutsk, Russia":    {62.12, 129.73},
+		"0.0°N 140.0°W":                 {0, -140},
+		"63 km WNW of Yegyi, Ghana":     {8.4, -1.2},
+		"25 km WSW of Sorocaba, Brazil": {-23.55, -47.7},
+	} {
+		if got := db.Whereabouts(at[0], at[1]); got != want {
+			t.Errorf("%v is %q, want %q", at, got, want)
+		}
+	}
+	if at, km := db.NearestSpot(-17.6, 133.4, "AUS"); at.ISO3 != "AUS" || km > 700 || km < 300 {
+		t.Errorf("in the Northern Territory: %.0f km from %v", km, at)
+	}
+	if _, km := db.NearestSpot(-75, 0, "ATA"); !math.IsInf(km, 1) {
+		t.Errorf("a town in Antarctica, %.0f km away", km)
+	}
+	if len(db.spots) < 6000 || len(db.spotsOf) < 200 {
+		t.Errorf("%d towns in %d countries", len(db.spots), len(db.spotsOf))
+	}
+}
+
 func TestCountryLookup(t *testing.T) {
 	for _, c := range []struct {
 		lat, lon float64
@@ -50,6 +73,28 @@ func TestCountryLookup(t *testing.T) {
 	}
 	if c := db.ByISO3("AUS"); c.Name != "Australia" {
 		t.Errorf("AUS resolved to %s", c.Name)
+	}
+	// People look for South Korea, while a source may write the formal name.
+	for iso, names := range map[string][]string{
+		"KOR": {"South Korea", "Republic of Korea"}, "PRK": {"North Korea", "Dem. Rep. Korea"}, "RUS": {"Russia", "Russian Federation"}, "LAO": {"Laos", "Lao PDR"},
+		"CZE": {"Czechia", "Czech Republic"}, "SWZ": {"Eswatini", "Kingdom of eSwatini"}, "COG": {"Republic of the Congo", "Congo"}, "SSD": {"South Sudan", "S. Sudan"},
+	} {
+		if c := db.ByISO3(iso); c.Name != names[0] {
+			t.Errorf("%s is called %s", iso, c.Name)
+		}
+		for _, n := range names {
+			if c := db.ByName(n); c == nil || c.ISO3 != iso {
+				t.Errorf("%q is %v", n, c)
+			}
+		}
+	}
+	for iso := range everyday {
+		if db.ByISO3(iso) == nil {
+			t.Errorf("no country has the code %s", iso)
+		}
+	}
+	if s := db.ByISO3("SSD").Short; s != "South Sudan" {
+		t.Errorf("a name that is short already became %q", s)
 	}
 	if c := db.ByFIPS("IS"); c == nil || c.ISO3 != "ISR" {
 		t.Error("GDELT's code for Israel is unmapped")

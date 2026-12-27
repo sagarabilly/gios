@@ -1,4 +1,5 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
+import { the } from '../lib/fmt'
 import type { Station } from '../lib/types'
 import { homeIso } from '../lib/home'
 import { isOn, nowOn, setVolume, station, stop, toggle, trouble, tuned, where } from '../lib/tuner'
@@ -41,7 +42,7 @@ export function Radio() {
         <Show when={theatre()}>
           <section>
             <h3>From the community directory{others().length ? `, ${others().length}` : ''}</h3>
-            <Show when={!list.loading} fallback={<p class="note">Looking for stations in {countryName(theatre())}.</p>}>
+            <Show when={!list.loading} fallback={<p class="note">Looking for stations in {the(countryName(theatre()))}.</p>}>
               <Show when={others().length} fallback={<p class="note">{list.latest?.note || (q() ? 'None matches.' : 'The directory has none for this country.')}</p>}><Table list={others()} /></Show>
             </Show>
             <p class="note" style={{ 'margin-top': '4px' }}>Listed by listeners at <Out url="https://www.radio-browser.info/">Radio Browser</Out>, not checked by GIOS. Some will not answer.</p>

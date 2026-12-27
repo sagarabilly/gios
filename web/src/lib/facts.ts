@@ -1,4 +1,4 @@
-import type { Numbers } from './types'
+import type { Advice, Numbers } from './types'
 import { num, short, signed } from './fmt'
 
 /** The World Bank figures GIOS keeps for every country: name, how to write one, and what it says in full. */
@@ -47,6 +47,13 @@ export const factOf = (key: string) => FACTS.find((x) => x.key === key)
 
 /** What a US travel advice level means, in the words of the State Department. */
 export const ADVICE = ['', 'Normal precautions', 'Increased caution', 'Reconsider travel', 'Do not travel'] as const
+/** What the United States tell about a place, where they tell anything. */
+export const fromUS = (a: Advice | undefined) => (a?.level && a.t ? { ...a, level: a.level, t: a.t } : undefined)
+/** Where a fire burns: "40 km N of Tamale, Ghana", without the country where a list says it already. */
+export function fireAt(title: string, known = ''): string {
+  const t = title.replace(/^(Fire cluster|Wildfire)(,| in)? /, '')
+  return known && t.endsWith(`, ${known}`) ? t.slice(0, -known.length - 2) : t
+}
 export const adviceLevel = (l?: number) => (l === 4 ? 3 : l === 3 ? 2 : l === 2 ? 1 : 0)
 
 /** GOV.UK's codes for its strongest warnings. */

@@ -94,7 +94,10 @@ export interface Metar {
   t: number; id: string[]; lat: number[]; lon: number[]; elev: N[]; at: number[]; temp: N[]; dew: N[]; dir: N[]; spd: N[]; gust: N[]
   vis: N[]; qnh: N[]; wx: string[]; ceil: N[]; cat: string[]; raw: string[]
   hot: number[]; cold: number[]; windy: number[]; murky: number[]; high: number[]; low: number[]
+  /** Rows that hold no record: the airports around contradict them, or the pressure at sea level was worked out high above the sea. */
+  odd?: Partial<Record<Judged, number[]>>
 }
+export type Judged = 'temp' | 'spd' | 'qnh'
 export type Airports = Record<string, [name: string, iata: string, iso3: string]>
 export interface Sigmet { id: string; fir: string; haz: string; note?: string; later?: boolean; base?: N; top?: N; from: number; to: number; raw: string; area: [number, number][] }
 export interface Faa { apt: string; kind: string; why?: string; extent?: string; until?: string }
@@ -112,7 +115,8 @@ export interface Wiki {
   news: { text: string; url: string }[]; day: number
   read: { title: string; about?: string; views: number; hist?: number[]; url: string }[]; past: { year: number; text: string; url: string }[]
 }
-export interface Advice { level: number; name: string; why?: string; t: number; url: string; slug?: string; ukt?: number; ukwhat?: string }
+/** What two governments tell about a country. Some places, such as the United States, have only the British part. */
+export interface Advice { level?: number; name?: string; why?: string; t?: number; url?: string; slug?: string; ukt?: number; ukwhat?: string }
 export interface Uprooted { year: number; ref: number; asy: number; idp: number; fled: number; fledAsk: number; oip?: number }
 
 export interface Phone { n: string; by: string[] }

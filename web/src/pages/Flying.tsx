@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Airports, Faa, Metar, Sigmet } from '../lib/types'
-import { airportName, CATEGORIES, CATEGORY, feet, flightLevel, grave, hazard, inCountry, warning, weatherWords } from '../lib/flying'
-import { compass, km, num, span, stamp } from '../lib/fmt'
+import { airportName, CATEGORIES, CATEGORY, feet, flightLevel, grave, hazard, inCountry, odd, warning, weatherWords } from '../lib/flying'
+import { compass, km, num, span, stamp, the } from '../lib/fmt'
 import { port, setPort } from '../lib/chosen'
 import { sky } from '../lib/sky'
 import { distance } from '../lib/sphere'
@@ -49,7 +49,7 @@ export function Flying() {
     const rank = (i: number) => CATEGORIES.indexOf(m.cat[i] as 'VFR')
     const served = (i: number) => (ports()?.[m.id[i]]?.[1] ? 1 : 0)
     const l = [...here()]
-    const key: Record<Sort, (i: number) => number> = { worst: (i) => rank(i) * 10 + served(i) * 5 - (m.vis[i] ?? 16) / 8, known: () => 0, windy: (i) => m.gust[i] ?? m.spd[i] ?? -1, hot: (i) => m.temp[i] ?? -99, cold: (i) => -(m.temp[i] ?? 99) }
+    const key: Record<Sort, (i: number) => number> = { worst: (i) => rank(i) * 10 + served(i) * 5 - (m.vis[i] ?? 16) / 8, known: () => 0, windy: (i) => (odd(m, 'spd', i) ? -1 : (m.gust[i] ?? m.spd[i] ?? -1)), hot: (i) => (odd(m, 'temp', i) ? -99 : (m.temp[i] ?? -99)), cold: (i) => (odd(m, 'temp', i) ? -99 : -(m.temp[i] ?? 99)) }
     const list = by() === 'known' ? l.slice(0, 60) : l.sort((a, b) => key[by()](b) - key[by()](a)).slice(0, lines())
     // One that was chosen on the globe stands first, wherever it would rank.
     const own = pointed() ? m.id.indexOf(pointed()!) : -1
@@ -80,13 +80,13 @@ export function Flying() {
           <div class="row"><h3>{stale('metar') ? `Airports ${stale('metar')} ago, measured` : 'Airports now, measured'}</h3><span class="fill" /><input class="field" style={{ width: '210px' }} type="text" placeholder="Find: CGK, Heathrow, Kenya" aria-label="Find an airport" spellcheck={false} value={q()} onInput={(e) => setQ(e.currentTarget.value)} /></div>
           <table class="rows" style={{ 'margin-top': '4px' }}>
             <thead><tr><th class="fit">Code</th><th>Airport</th><th class="fit">Flying</th><th class="n fit">°C</th><th class="n fit">Wind, kt</th><th class="n fit">Sight</th><th class="n fit">Cloud base</th><th style={{ width: '20%' }}>Weather</th></tr></thead>
-            <tbody><For each={rows()} fallback={<tr><td colspan="8" class="dim all">{found() ? 'No reporting airport matches.' : metar() ? `No airport ${place() ? `in ${place()} ` : ''}shares its report.` : asleep('metar') ? 'The airport reports have not arrived lately.' : 'Waiting for the airport reports.'}</td></tr>}>{(i) => {
+            <tbody><For each={rows()} fallback={<tr><td colspan="8" class="dim all">{found() ? 'No reporting airport matches.' : metar() ? `No airport ${place() ? `in ${the(place())} ` : ''}shares its report.` : asleep('metar') ? 'The airport reports have not arrived lately.' : 'Waiting for the airport reports.'}</td></tr>}>{(i) => {
               const m = metar()!, id = m.id[i], c = CATEGORY[m.cat[i]]
               return (
                 <>
                   <tr class="go" aria-expanded={port() === id} aria-selected={port() === id} onClick={() => { own = true; setPort(port() === id ? null : id); if (port()) lookAt(m.lat[i], m.lon[i], 0.25) }}>
                     <td class="fit code" style={{ color: 'var(--cyan)' }}>{ports()?.[id]?.[1] || id}</td><td class="cut">{airportName(ports(), id)} <span class="dim">{ports()?.[id]?.[2]}</span></td>
-                    <td class="fit" style={{ color: c?.ink ?? 'var(--dim)' }}>{c?.name ?? 'not told'}</td><td class="n fit">{num(m.temp[i])}</td>
+                    <td class="fit" style={{ color: c?.ink ?? 'var(--dim)' }}>{c?.name ?? 'not told'}</td><td class="n fit">{odd(m, 'temp', i) ? <span class="dim" title="The airports around say something very different">{num(m.temp[i])} ?</span> : num(m.temp[i])}</td>
                     <td class="n fit">{m.spd[i] === null ? '–' : `${num(m.spd[i])}${m.gust[i] ? `, ${num(m.gust[i])}` : ''}`} <span class="dim">{m.dir[i] === null || !m.spd[i] ? '' : compass(m.dir[i]!)}</span></td>
                     <td class="n fit">{m.vis[i] === null ? '–' : m.vis[i]! >= 10 ? '10 km+' : km(m.vis[i]!)}</td><td class="n fit">{m.ceil[i] === null ? <span class="dim">–</span> : feet(m.ceil[i]!)}</td><td class="cut dim">{weatherWords(m.wx[i])}</td>
                   </tr>

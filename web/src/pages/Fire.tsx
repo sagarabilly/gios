@@ -1,7 +1,8 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Ev, Series } from '../lib/types'
 import { countryAt } from '../lib/countries'
-import { airInk, aqi, aqiBand, num, plural, span } from '../lib/fmt'
+import { fireAt } from '../lib/facts'
+import { airInk, aqi, aqiBand, num, plural, span, the } from '../lib/fmt'
 import { distance } from '../lib/sphere'
 import { MAGENTA, pen } from '../lib/theme'
 import { beat, binary, boot, chooseCity, chooseEvent, city, cityNow, countryName, events, get, inScope, none, now, place, rev, selected, theatre } from '../state'
@@ -81,11 +82,11 @@ export function Fire() {
         <div class="two">
           <section>
             <h3>Most intense now</h3>
-            <table class="rows" style={{ 'margin-top': '3px' }}><thead><tr><th>Cluster in</th><th class="n fit" title="The strongest single satellite pass">Heat</th><th class="n fit">Began</th></tr></thead><tbody><For each={intense()} fallback={<tr><td class="dim" colspan="3" style={{ 'max-width': 'none' }}>{none(`No intense fire${place() ? ` in ${place()}` : ''}.`, 'fire')}</td></tr>}>{(e) => <FireRow e={e} unit="MW" />}</For></tbody></table>
+            <table class="rows" style={{ 'margin-top': '3px' }}><thead><tr><th>Where</th><th class="n fit" title="The strongest single satellite pass">Heat</th><th class="n fit">Began</th></tr></thead><tbody><For each={intense()} fallback={<tr><td class="dim" colspan="3" style={{ 'max-width': 'none' }}>{none(`No intense fire${place() ? ` in ${the(place())}` : ''}.`, 'fire')}</td></tr>}>{(e) => <FireRow e={e} unit="MW" />}</For></tbody></table>
           </section>
           <section>
             <h3>Largest burned areas</h3>
-            <table class="rows" style={{ 'margin-top': '3px' }}><thead><tr><th>Fire in</th><th class="n fit">Area</th><th class="n fit">Began</th></tr></thead><tbody><For each={largest()} fallback={<tr><td class="dim" colspan="3" style={{ 'max-width': 'none' }}>{none('None reported.', 'fire')}</td></tr>}>{(e) => <FireRow e={e} unit="ha" />}</For></tbody></table>
+            <table class="rows" style={{ 'margin-top': '3px' }}><thead><tr><th>Where</th><th class="n fit">Area</th><th class="n fit">Began</th></tr></thead><tbody><For each={largest()} fallback={<tr><td class="dim" colspan="3" style={{ 'max-width': 'none' }}>{none('None reported.', 'fire')}</td></tr>}>{(e) => <FireRow e={e} unit="ha" />}</For></tbody></table>
           </section>
         </div>
         <Show when={!theatre() && countries().length > 2}>
@@ -127,7 +128,7 @@ export function Fire() {
 function FireRow(p: { e: Ev; unit: string }) {
   return (
     <tr class="go" aria-selected={selected() === p.e.id} onClick={() => chooseEvent(p.e.id)}>
-      <td class="cut"><button style={{ color: 'var(--cyan)' }}>{p.e.title.replace(/^(Fire cluster, |Wildfire in )/, '')}</button></td><td class={`n fit l${Math.max(1, p.e.level)}`}>{num(p.e.mag)} {p.unit}</td><td class="n fit dim">{span(now() - p.e.t0)}</td>
+      <td class="cut"><button style={{ color: 'var(--cyan)' }}>{fireAt(p.e.title, countryName(p.e.iso3))}</button><Show when={!theatre()}> <span class="dim">{p.e.iso3}</span></Show></td><td class={`n fit l${Math.max(1, p.e.level)}`}>{num(p.e.mag)} {p.unit}</td><td class="n fit dim">{span(now() - p.e.t0)}</td>
     </tr>
   )
 }

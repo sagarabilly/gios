@@ -1,8 +1,8 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Advice, Airports, Buoys, City, Entry, Ev, Faa, Feed, Guide as Local, Ice, Kev, Kind, Launch, Metar, Nino, Series, Sigmet, Station, Uprooted, Warming, Wiki } from '../lib/types'
-import { ADVICE, adviceLevel, briefly, factOf, numbersOf } from '../lib/facts'
-import { airportName, CATEGORIES, CATEGORY, hazard, inCountry, nearestReport } from '../lib/flying'
-import { ago, airInk, aqi, clock, compass, describeAge, isoDay, localDay, measure, num, plural, short, signed, sky, span, stormScale, utc, utcDay, xrayClass } from '../lib/fmt'
+import { ADVICE, adviceLevel, briefly, factOf, fireAt, fromUS, numbersOf } from '../lib/facts'
+import { airportName, CATEGORIES, CATEGORY, hazard, inCountry, nearestReport, record } from '../lib/flying'
+import { ago, airInk, aqi, clock, compass, dayOf, describeAge, isoDay, localDay, measure, num, plural, short, signed, sky, span, stormScale, the, utc, utcDay, xrayClass } from '../lib/fmt'
 import { moon, moonPath, nextMoon, nextPass, timed } from '../lib/heavens'
 import { homeCity, homeLand, nearHome } from '../lib/home'
 import { population, worldPopulation } from '../lib/people'
@@ -79,7 +79,7 @@ function Urgent() {
           <div class="big" classList={{ l3: n(3) > 0, dim: !n(3) }}><Live v={n(3)} /></div><div class="dim" style={{ 'font-size': '9.5px' }}>{n(3) === 1 ? 'warning' : 'warnings'}</div>
           <div class="big" classList={{ l2: n(2) > 0, dim: !n(2) }} style={{ 'margin-top': '3px' }}><Live v={n(2)} /></div><div class="dim" style={{ 'font-size': '9.5px' }}>{n(2) === 1 ? 'caution' : 'cautions'}</div>
         </div>
-        <div class="fill"><For each={list()} fallback={<p class="dim">{dark() ? 'Some feeds have not answered, so there may be alerts GIOS cannot see.' : `Nothing serious ${place() ? `in ${place()} ` : ''}right now.`}</p>}>{(e) => (
+        <div class="fill"><For each={list()} fallback={<p class="dim">{dark() ? 'Some feeds have not answered, so there may be alerts GIOS cannot see.' : `Nothing serious ${place() ? `in ${the(place())} ` : ''}right now.`}</p>}>{(e) => (
           <button class="kv" onClick={() => chooseEvent(e.id)} title={e.why}><span class="row" style={{ gap: '5px' }}><span class={`l${e.level}`}><Glyph kind={e.kind} size={11} /></span><span class="cut">{e.title}</span></span><span class="dim">{describeAge(e, time()).replace(/^for /, '')}</span></button>
         )}</For></div>
       </div>
@@ -126,11 +126,11 @@ function Sos(p: { iso: string }) {
 function Trip(p: { iso: string }) {
   const advice = data<Record<string, Advice>>('advice')
   const [g] = createResource(() => p.iso, (iso) => get<Local>(`/api/guide/${iso}`).catch(() => null))
-  const a = () => advice()?.[p.iso]
+  const a = () => fromUS(advice()?.[p.iso])
   const day = () => g.latest?.holidays.find((h) => h.date >= isoDay(now()))
   return (
-    <Tile name="Travel advice" page="guide" side={a() && utcDay(a()!.t)}>
-      <Show when={a()} fallback={<p class="dim">{advice() ? 'The US publishes none for this place.' : 'Not received yet'}</p>}>{(x) => <><div class="row" style={{ gap: '6px' }}><Steps level={x().level} /><span class={`cut l${adviceLevel(x().level)}`}>{ADVICE[x().level]}</span></div><p class="dim" style={{ 'font-size': '10px', display: '-webkit-box', '-webkit-line-clamp': 2, '-webkit-box-orient': 'vertical', overflow: 'hidden', margin: '2px 0' }}>{x().why}</p></>}</Show>
+    <Tile name="Travel advice" page="guide" side={a() && dayOf(a()!.t)}>
+      <Show when={a()} fallback={<><p class="dim">{advice() ? 'The US publishes none for this place.' : 'Not received yet'}</p><Show when={advice()?.[p.iso]?.ukt}>{(t) => <Kv k="British advice, changed" v={dayOf(t())} go={() => setPage('guide')} title={advice()?.[p.iso]?.ukwhat} />}</Show></>}>{(x) => <><div class="row" style={{ gap: '6px' }}><Steps level={x().level} /><span class={`cut l${adviceLevel(x().level)}`}>{ADVICE[x().level]}</span></div><p class="dim" style={{ 'font-size': '10px', display: '-webkit-box', '-webkit-line-clamp': 2, '-webkit-box-orient': 'vertical', overflow: 'hidden', margin: '2px 0' }}>{x().why}</p></>}</Show>
       <Show when={day()}>{(h) => <Kv k={`Next holiday${h().parts ? ', in parts' : ''}: ${h().name}`} v={h().date === isoDay(now()) ? 'today' : utcDay(Date.parse(h().date + 'T00:00Z') / 1000)} />}</Show>
     </Tile>
   )
@@ -181,8 +181,7 @@ function Stations() {
     if (!m || !a) return null
     if (!iso) return { n: m.id.length, hot: m.hot[0], cold: m.cold[0], windy: m.windy[0], low: m.low[0] }
     const l = inCountry(m, a, iso)
-    const best = (v: (number | null)[], s: 1 | -1) => l.reduce<number | undefined>((b, i) => (v[i] !== null && (b === undefined || v[i]! * s > v[b]! * s) ? i : b), undefined)
-    return { n: l.length, hot: best(m.temp, 1), cold: best(m.temp, -1), windy: best(m.spd, 1), low: best(m.qnh, -1) }
+    return { n: l.length, hot: record(m, 'temp', l, 1), cold: record(m, 'temp', l, -1), windy: record(m, 'spd', l, 1), low: record(m, 'qnh', l, -1) }
   })
   const row = (name: string, i: number | undefined, v: (m: Metar, i: number) => string) => <Show when={i !== undefined}><Kv k={<>{name} <span class="dim">{airportName(ports(), metar()!.id[i!]).split(',')[0]}{theatre() ? '' : ` ${ports()?.[metar()!.id[i!]]?.[2] ?? ''}`}</span></>} v={v(metar()!, i!)} title={metar()!.raw[i!]} go={() => setPage('flying')} /></Show>
   return (
@@ -223,7 +222,7 @@ function Volcano(p: { list: Ev[] }) {
   const clouds = createMemo(() => (ash() ?? []).filter((s) => s.haz === 'VA' && s.to > beat() && !s.later))
   return (
     <Tile name="Volcanoes" page="seismic" side={list().length ? `${list().length} restless` : ''}>
-      <For each={list().slice(0, theatre() ? 4 : 3)} fallback={<p class="dim">{none('None restless.', 'volcano')}</p>}>{(e) => <Kv k={e.title.replace(/ volcano\b.*$/, '')} v={/colour (\w+)/i.exec(e.why ?? '')?.[1] ?? (e.open ? 'active' : describeAge(e, now()))} ink={`l${e.level}`} go={() => chooseEvent(e.id)} title={e.why} />}</For>
+      <For each={list().slice(0, theatre() ? 4 : 3)} fallback={<p class="dim">{none('None in the week’s report.', 'volcano')}</p>}>{(e) => <Kv k={e.title.replace(/ volcano\b.*$/, '')} v={/colour (\w+)/i.exec(e.why ?? '')?.[1] ?? (e.open ? 'active' : describeAge(e, now()))} ink={`l${e.level}`} go={() => chooseEvent(e.id)} title={e.why} />}</For>
       <Show when={!theatre()}><Kv k="Ash warnings to pilots" v={clouds().length || (asleep('sigmet') ? 'not known' : ash() ? 'none' : '–')} ink={clouds().length ? 'l2' : ''} go={() => setPage('flying')} /></Show>
     </Tile>
   )
@@ -236,8 +235,8 @@ function Fires(p: { list: Ev[] }) {
   return (
     <Tile name="Fires" page="fire" side={theatre() ? '' : '24 h, satellite'}>
       <div class="big">{blind().has('fire') ? '–' : theatre() ? num(top().length) : short(seen())}<small>{theatre() ? 'groups of detections' : 'detections'}</small></div>
-      <For each={top().slice(0, 2)}>{(e) => <Kv k={e.title.replace(/^Fire cluster, /, '')} v={measure(e)} ink={`l${Math.max(1, e.level)}`} go={() => chooseEvent(e.id)} />}</For>
-      <Show when={area()}>{(e) => <Kv k={e().title.replace(/^Wildfire (in )?/, '')} v={measure(e())} ink={`l${Math.max(1, e().level)}`} go={() => chooseEvent(e().id)} />}</Show>
+      <For each={top().slice(0, 2)}>{(e) => <Kv k={fireAt(e.title, theatre() ? countryName(e.iso3) : '')} v={measure(e)} ink={`l${Math.max(1, e.level)}`} go={() => chooseEvent(e.id)} />}</For>
+      <Show when={area()}>{(e) => <Kv k={fireAt(e().title, theatre() ? countryName(e().iso3) : '')} v={measure(e())} ink={`l${Math.max(1, e().level)}`} go={() => chooseEvent(e().id)} />}</Show>
       <Show when={!top().length && !area()}><p class="dim">{none('No fire stands out.', 'fire')}</p></Show>
     </Tile>
   )

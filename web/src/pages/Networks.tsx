@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import type { Ev, Kev } from '../lib/types'
-import { ago, measure, plural, span, utcDay } from '../lib/fmt'
+import { ago, measure, plural, span, the, utcDay } from '../lib/fmt'
 import { asleep, beat, blind, chooseEvent, countryName, data, events, feeds, inScope, none, now, place, rev, selected, stale } from '../state'
 import { BarChart } from '../ui/chart'
 import { Out } from '../ui/bits'
@@ -33,7 +33,7 @@ export function Networks() {
           <h3>Internet disruptions, 7 days</h3>
           <table class="rows" style={{ 'margin-top': '2px' }}>
             <thead><tr><th>Country</th><th class="n fit">Drop</th><th>Measured by IODA</th><th class="n fit">Lasted</th><th class="n fit">Began</th></tr></thead>
-            <tbody><For each={outages().slice(0, 24)} fallback={<tr><td colspan="5" class="dim all">{none(`None ${place() ? `in ${place()}` : 'on record'}.`, 'outage')}</td></tr>}>{(e: Ev) => (
+            <tbody><For each={outages().slice(0, 24)} fallback={<tr><td colspan="5" class="dim all">{none(`None ${place() ? `in ${the(place())}` : 'on record'}.`, 'outage')}</td></tr>}>{(e: Ev) => (
               <tr class="go" aria-selected={selected() === e.id} onClick={() => chooseEvent(e.id)}>
                 <td class="cut"><button class={`l${Math.max(1, e.level)}`}>{countryName(e.iso3)}</button></td><td class="n fit">{measure(e)}</td><td class="cut dim">{e.why?.replace(/^.*, s/, 'S')}</td><td class="n fit">{e.open ? 'ongoing' : span(e.t1 - e.t0)}</td><td class="n fit dim">{ago(e.t0, now())}</td>
               </tr>

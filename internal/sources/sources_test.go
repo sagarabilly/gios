@@ -422,6 +422,45 @@ func TestStormsKeepPeakAndPresent(t *testing.T) {
 	}
 }
 
+// The source names a fire by a country, and sometimes by the wrong one: South
+// Sudan has been a country since 2011.
+func TestAFireIsNamedByWhereItBurns(t *testing.T) {
+	fire := func(title string, lat, lon float64) string {
+		return fmt.Sprintf(`{"id":"%s","title":"%s","closed":null,"categories":[{"id":"wildfires"}],"sources":[],"geometry":[{"date":"2026-12-26T00:00:00Z","type":"Point","coordinates":[%v,%v],"magnitudeValue":7306,"magnitudeUnit":"hectare"}]}`, title, title, lon, lat)
+	}
+	doc := `{"events":[` + strings.Join([]string{
+		fire("Wildfire in Sudan 1031045", 6.18, 32.19), fire("Wildfire in South Sudan, Central African Republic 1034616", 6.6, 26.4),
+		fire("Hutchinson Wildfire, Hutchinson, Texas", 35.8, -101.4), fire("Wildfire in Brazil 1031046", -9.31, -54.2)}, ",") + `]}`
+	r, err := ParseEONET([]byte(doc), &Env{Geo: world})
+	if err != nil || len(r.Events) != 4 {
+		t.Fatal(err, r)
+	}
+	bor, two, own, para := r.Events[0], r.Events[1], r.Events[2], r.Events[3]
+	if bor.Title != "Wildfire, 70 km E of Bor, South Sudan" || bor.Place != "70 km E of Bor, South Sudan" || bor.Note != "" {
+		t.Errorf("%q at %q, %q", bor.Title, bor.Place, bor.Note)
+	}
+	if !strings.HasSuffix(two.Title, ", South Sudan") || two.Note != "The source names South Sudan, Central African Republic." {
+		t.Errorf("%q, %q", two.Title, two.Note)
+	}
+	if own.Title != "Hutchinson Wildfire, Hutchinson, Texas" || own.ISO3 != "USA" {
+		t.Errorf("a fire with its own name became %q in %q", own.Title, own.ISO3)
+	}
+	if !strings.HasPrefix(para.Title, "Wildfire, ") || !strings.HasSuffix(para.Title, ", Brazil") {
+		t.Errorf("%q", para.Title)
+	}
+	e := finishFires(&Env{Geo: world}, []*model.Event{{Kind: model.Fire, Geo: true, Lat: 9.63, Lon: -0.81}, {Kind: model.Fire, Geo: true, Lat: 0, Lon: -30}})
+	if e[0].Title != "Fire cluster, 26 km N of Tamale, Ghana" || e[1].Title != "Fire cluster, open water" {
+		t.Errorf("%q and %q", e[0].Title, e[1].Title)
+	}
+	old := &model.Event{Src: "firms", Kind: model.Fire, Title: "Fire cluster, Ghana", ISO3: "GHA", Geo: true, Lat: 9.63, Lon: -0.81}
+	if Rename(&Env{Geo: world}, old); old.Title != e[0].Title {
+		t.Errorf("stored by an older version: %q", old.Title)
+	}
+	if Rename(&Env{Geo: world}, own); own.Title != "Hutchinson Wildfire, Hutchinson, Texas" {
+		t.Errorf("a fire with its own name became %q", own.Title)
+	}
+}
+
 func TestStormEpisodes(t *testing.T) {
 	kp := []float64{2, 4.33, 4.67, 5.67, 3, 5, 1, 1, 1, 7}
 	pts := make([]store.Point, len(kp))

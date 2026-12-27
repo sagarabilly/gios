@@ -44,7 +44,7 @@ export function byAdvice(advice: Record<string, Advice>): Shading {
   return {
     name: 'Travel advice', about: 'What the US State Department tells its own citizens', by: 'US State Department',
     steps: [1, 2, 3, 4].map((l) => ({ ink: pen.advice[l], name: ADVICE[l] })),
-    ink: new Map(Object.entries(advice).filter(([, a]) => a.level > 0).map(([iso, a]) => [iso, pen.advice[a.level]])),
+    ink: new Map(Object.entries(advice).filter(([, a]) => a.level).map(([iso, a]) => [iso, pen.advice[a.level!]])),
   }
 }
 

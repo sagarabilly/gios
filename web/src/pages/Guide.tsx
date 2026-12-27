@@ -1,7 +1,7 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Advice, Guide as Local, Phone, Uprooted } from '../lib/types'
-import { ADVICE, adviceLevel, numbersOf, UK_ALERTS } from '../lib/facts'
-import { isoDay, num, utcDay } from '../lib/fmt'
+import { ADVICE, adviceLevel, fromUS, numbersOf, UK_ALERTS } from '../lib/facts'
+import { isoDay, num, the, utcDay } from '../lib/fmt'
 import { homeIso } from '../lib/home'
 import { boot, chooseTheatre, countryName, data, get, now, safety, theatre } from '../state'
 import { Choice, Key, Out } from '../ui/bits'
@@ -43,7 +43,7 @@ function Directory() {
             <tr class="go" onClick={() => chooseTheatre(r.iso)}>
               <td class="cut"><button class="pick">{r.name}</button></td>
               <For each={CORE}>{([k]) => <td class="n fit" title={r.n?.core[k]?.map((x) => x.n).join(', ')}>{r.n?.core[k]?.[0]?.n ?? <span class="dim">·</span>}</td>}</For>
-              <td class="cut"><Show when={r.a}>{(a) => <span class="row" style={{ gap: '6px' }}><Steps level={a().level} /><span class={`cut l${adviceLevel(a().level)}`} style={{ 'font-size': '10px' }}>{ADVICE[a().level]}</span></span>}</Show></td>
+              <td class="cut"><Show when={fromUS(r.a)}>{(a) => <span class="row" style={{ gap: '6px' }}><Steps level={a().level} /><span class={`cut l${adviceLevel(a().level)}`} style={{ 'font-size': '10px' }}>{ADVICE[a().level]}</span></span>}</Show></td>
             </tr>
           )}</For></tbody>
         </table>
@@ -70,10 +70,10 @@ function One(p: { iso: string }) {
   const used = createMemo(() => [...new Set([...CORE.flatMap(([k]) => n()?.core[k]?.flatMap((x) => x.by) ?? []), ...(n()?.more ?? []).map((x) => x.src), ...(n()?.differ ?? []).map((x) => x.src)])].filter((id) => src(id)))
   return (
     <>
-      <div class="head"><h2>Safety in {countryName(p.iso)}</h2><span class="fill" /><Key onPress={() => chooseTheatre(null)}>All countries</Key></div>
+      <div class="head"><h2>Safety in {the(countryName(p.iso))}</h2><span class="fill" /><Key onPress={() => chooseTheatre(null)}>All countries</Key></div>
       <div class="scroll"><div class="page">
         <Show when={safety()} fallback={<p class="empty">Loading the numbers.</p>}>
-          <Show when={n() && CORE.some(([k]) => n()!.core[k])} fallback={<p class="note">No list GIOS knows gives a number for {countryName(p.iso)}. {n()?.notes?.join(' ')} Ask locally, or your embassy.</p>}>
+          <Show when={n() && CORE.some(([k]) => n()!.core[k])} fallback={<p class="note">No list GIOS knows gives a number for {the(countryName(p.iso))}. {n()?.notes?.join(' ')} Ask locally, or your embassy.</p>}>
             <section>
               <div class="dials"><For each={CORE.filter(([k]) => n()!.core[k])}>{([k, name]) => (
                 <div class="dial">
@@ -104,7 +104,7 @@ function One(p: { iso: string }) {
         <div class="two">
           <section>
             <h3>Travel advice, United States</h3>
-            <Show when={a()} fallback={<p class="note">{advice() ? 'None published for this place.' : 'Not received yet.'}</p>}>{(x) => (
+            <Show when={fromUS(a())} fallback={<p class="note">{advice() ? 'None published for this place.' : 'Not received yet.'}</p>}>{(x) => (
               <>
                 <div class="row" style={{ 'margin-top': '4px' }}><Steps level={x().level} /><b class={`l${adviceLevel(x().level)}`}>Level {x().level}: {ADVICE[x().level]}</b></div>
                 <p class="note" style={{ 'margin-top': '4px' }}>{x().why?.slice(0, 420)}{(x().why?.length ?? 0) > 420 ? '…' : ''}</p>
@@ -118,7 +118,7 @@ function One(p: { iso: string }) {
               <>
                 <Show when={u().alerts?.length} fallback={<p style={{ 'margin-top': '4px' }}>No general advice against travel</p>}><For each={u().alerts}>{(k) => <b class={k.startsWith('avoid_all_travel') ? 'l3' : 'l2'} style={{ display: 'block', 'margin-top': '4px' }}>{UK_ALERTS[k] ?? k.replaceAll('_', ' ')}</b>}</For></Show>
                 <p class="note" style={{ 'margin-top': '4px' }}>{u().changed}</p>
-                <Show when={u().lines?.length}><p class="note">Its emergency numbers today: {u().lines!.join('. ')}.</p></Show>
+                <Show when={u().lines?.length}><p class="note">Its emergency numbers today: {u().lines!.map((l) => l.replace(/[.\s]+$/, '')).join('. ')}.</p></Show>
                 <p class="note"><Out url={`https://www.gov.uk/foreign-travel-advice/${u().slug}`}>GOV.UK</Out>, {utcDay(u().t, true)}</p>
               </>
             )}</Show>

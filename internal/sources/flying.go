@@ -13,6 +13,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -46,7 +47,11 @@ type Airports struct {
 	Cat   []string   `json:"cat"`  // VFR, MVFR, IFR, LIFR
 	Raw   []string   `json:"raw"`
 
-	// Rows of the most extreme readings that their neighbours do not contradict.
+	// Rows that hold no record, by column: "temp", "spd" and "qnh". The airports
+	// around contradict the reading, or it is an air pressure at sea level that
+	// was worked out high above the sea.
+	Odd map[string][]int `json:"odd"`
+	// Rows of the most extreme readings among the others.
 	Hot   []int `json:"hot"`
 	Cold  []int `json:"cold"`
 	Windy []int `json:"windy"`
@@ -178,13 +183,78 @@ func category(s string) string {
 	return ""
 }
 
+// around lists the airports within 300 km of each one, except those that share
+// its place.
+func (a *Airports) around() [][]int {
+	const far = 300
+	order := make([]int, len(a.ID))
+	for i := range order {
+		order[i] = i
+	}
+	sort.Slice(order, func(x, y int) bool { return a.Lat[order[x]] < a.Lat[order[y]] })
+	out := make([][]int, len(a.ID))
+	for n, i := range order {
+		for _, j := range order[n+1:] {
+			if (a.Lat[j]-a.Lat[i])*111 > far {
+				break
+			}
+			if east := math.Remainder(a.Lon[j]-a.Lon[i], 360); math.Abs(east)*111*math.Cos(a.Lat[j]*math.Pi/180) > far*1.1 {
+				continue
+			}
+			if km := geo.Km(a.Lat[i], a.Lon[i], a.Lat[j], a.Lon[j]); km > 1 && km < far {
+				out[i], out[j] = append(out[i], j), append(out[j], i)
+			}
+		}
+	}
+	return out
+}
+
+// doubt finds the readings that are outside the limits, or far above or below
+// what most airports around them tell. The function says what the reading of a
+// neighbour would be at a place that is so many kilometres higher.
+func doubt(col []*float64, near [][]int, elev []float64, lim [2]float64, above, below float64, at func(v, up float64) float64) []int {
+	within := func(v *float64) bool { return v != nil && *v >= lim[0] && *v <= lim[1] }
+	out, others := []int{}, []float64{}
+	for i, v := range col {
+		if v == nil {
+			continue
+		}
+		others = others[:0]
+		for _, j := range near[i] {
+			if within(col[j]) {
+				others = append(others, at(*col[j], (elev[i]-elev[j])/1000))
+			}
+		}
+		if !within(v) {
+			out = append(out, i)
+		} else if len(others) > 0 {
+			sort.Float64s(others)
+			if off := *v - others[len(others)/2]; off > above || off < -below {
+				out = append(out, i)
+			}
+		}
+	}
+	return out
+}
+
 // rank picks the extremes. One faulty thermometer would otherwise always win,
 // so a reading has to agree with the airports around it.
 func (a *Airports) rank() {
-	pick := func(col []*float64, lim [2]float64, up bool, slack float64, lapse float64) []int {
-		var rows []int
+	near := a.around()
+	a.Odd = map[string][]int{}
+	a.Odd["temp"] = doubt(a.Temp, near, a.Elev, sane["temp"], 9, 14, func(v, up float64) float64 { return v - 6.5*up })
+	a.Odd["spd"] = doubt(a.Speed, near, a.Elev, sane["spd"], 32, 200, func(v, up float64) float64 { return v + 25*math.Max(0, up) })
+	low, high := slices.Clone(a.QNH), []int{}
+	for i, m := range a.Elev {
+		if m > 1000 && low[i] != nil {
+			low[i], high = nil, append(high, i)
+		}
+	}
+	a.Odd["qnh"] = append(high, doubt(low, near, a.Elev, sane["qnh"], 14, 18, func(v, _ float64) float64 { return v })...)
+	pick := func(col []*float64, odd []int, up bool) []int {
+		rows := []int{}
 		for i, v := range col {
-			if v != nil && *v >= lim[0] && *v <= lim[1] {
+			if v != nil && !slices.Contains(odd, i) {
 				rows = append(rows, i)
 			}
 		}
@@ -194,34 +264,15 @@ func (a *Airports) rank() {
 			}
 			return *col[rows[x]] < *col[rows[y]]
 		})
-		out := []int{}
-		for _, i := range rows {
-			if len(out) == 8 {
-				break
-			}
-			var near []float64
-			for _, j := range rows {
-				if j == i || math.Abs(a.Lat[i]-a.Lat[j]) > 3 {
-					continue
-				}
-				if km := geo.Km(a.Lat[i], a.Lon[i], a.Lat[j], a.Lon[j]); km > 1 && km < 300 {
-					near = append(near, *col[j]+lapse*(a.Elev[j]-a.Elev[i])/1000)
-				}
-			}
-			if len(near) > 0 {
-				sort.Float64s(near)
-				if math.Abs(near[len(near)/2]-*col[i]) > slack {
-					continue
-				}
-			}
-			out = append(out, i)
-		}
-		return out
+		return rows[:min(8, len(rows))]
 	}
-	a.Hot, a.Cold = pick(a.Temp, sane["temp"], true, 9, 6.5), pick(a.Temp, sane["temp"], false, 14, 6.5)
-	a.Windy = pick(a.Speed, sane["spd"], true, 32, 0)
-	a.High, a.Low = pick(a.QNH, sane["qnh"], true, 14, 0), pick(a.QNH, sane["qnh"], false, 18, 0)
-	a.Murky = pick(a.Vis, [2]float64{0, 1.5}, false, 99, 0)
+	a.Hot, a.Cold = pick(a.Temp, a.Odd["temp"], true), pick(a.Temp, a.Odd["temp"], false)
+	a.Windy = pick(a.Speed, a.Odd["spd"], true)
+	a.High, a.Low = pick(a.QNH, a.Odd["qnh"], true), pick(a.QNH, a.Odd["qnh"], false)
+	a.Murky = pick(a.Vis, nil, false)
+	if n := slices.IndexFunc(a.Murky, func(i int) bool { return *a.Vis[i] > 1.5 }); n >= 0 {
+		a.Murky = a.Murky[:n]
+	}
 }
 
 // ParseStations reads the names behind the four-letter airport codes.

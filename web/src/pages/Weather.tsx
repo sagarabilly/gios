@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
-import type { Airports, Buoys, City, CityNow, Ev, Metar } from '../lib/types'
-import { airportName, inCountry } from '../lib/flying'
-import { compass, coords, km, measure, num, plural, signed, sky, span } from '../lib/fmt'
+import type { Airports, Buoys, City, CityNow, Ev, Judged, Metar } from '../lib/types'
+import { airportName, inCountry, odd } from '../lib/flying'
+import { compass, coords, km, measure, num, plural, signed, sky, span, the } from '../lib/fmt'
 import { unheard } from '../lib/spell'
 import { beat, boot, chooseCity, chooseEvent, city, cityNow, countryName, data, events, inScope, layers, none, now, place, rev, selected, setLayer, stale, theatre, warners } from '../state'
 import { Badge, Choice, Key } from '../ui/bits'
@@ -46,7 +46,7 @@ export function Weather() {
       <div class="scroll"><div class="page">
         <section>
           <h3>Tropical cyclones</h3>
-          <For each={storms()} fallback={<p class="note" style={{ 'margin-top': '4px' }}>{none(`None active ${place() ? `near ${place()}` : 'anywhere, according to GDACS and the US hurricane centre'}.`, 'storm')}</p>}>{(e) => <Storm e={e} />}</For>
+          <For each={storms()} fallback={<p class="note" style={{ 'margin-top': '4px' }}>{none(`None active ${place() ? `near ${the(place())}` : 'anywhere, according to GDACS and the US hurricane centre'}.`, 'storm')}</p>}>{(e) => <Storm e={e} />}</For>
         </section>
         <div class="two">
           <List title="Official warnings" list={warnings()} empty={silent(theatre())} />
@@ -94,7 +94,7 @@ function Measured() {
   const ports = data<Airports>('airports')
   const buoys = data<Buoys>('buoys')
   const here = createMemo(() => (metar() && ports() && theatre() ? inCountry(metar()!, ports()!, theatre()!) : null))
-  const top = (all: number[] | undefined, v: (number | null)[] | undefined, s: 1 | -1) => (here() ? [...here()!].filter((i) => v?.[i] != null).sort((a, b) => (v![b]! - v![a]!) * s) : (all ?? [])).slice(0, 6)
+  const top = (all: number[] | undefined, k: Judged | 'vis', s: 1 | -1) => { const m = metar(), v = m?.[k]; return (here() ? [...here()!].filter((i) => v![i] !== null && (k === 'vis' || !odd(m!, k, i))).sort((a, b) => (v![b]! - v![a]!) * s) : (all ?? [])).slice(0, 6) }
   const waves = createMemo(() => { const b = buoys(); return b ? b.wave.map((v, i) => [v, i] as const).filter((x): x is readonly [number, number] => x[0] !== null).sort((x, y) => y[0] - x[0]).slice(0, 6).map((x) => x[1]) : [] })
   const Col = (p: { name: string; rows: number[]; v: (i: number) => string }) => (
     <section>
@@ -106,12 +106,12 @@ function Measured() {
     <section>
       <h3>Measured {stale('metar') ? `${stale('metar')} ago` : 'now'}{metar() ? `, at ${num(here()?.length ?? metar()!.id.length)} airports${!theatre() && buoys() ? ` and ${num(buoys()!.id.length)} buoys` : ''}` : ''}</h3>
       <div class="three" style={{ 'margin-top': '5px' }}>
-        <Col name="Hottest" rows={top(metar()?.hot, metar()?.temp, 1)} v={(i) => `${num(metar()!.temp[i])}°C`} />
-        <Col name="Coldest" rows={top(metar()?.cold, metar()?.temp, -1)} v={(i) => `${num(metar()!.temp[i])}°C`} />
-        <Col name="Windiest" rows={top(metar()?.windy, metar()?.spd, 1)} v={(i) => `${num(metar()!.spd[i])} kt`} />
-        <Col name="Lowest pressure" rows={top(metar()?.low, metar()?.qnh, -1)} v={(i) => `${num(metar()!.qnh[i])} hPa`} />
-        <Col name="Highest pressure" rows={top(metar()?.high, metar()?.qnh, 1)} v={(i) => `${num(metar()!.qnh[i])} hPa`} />
-        <Show when={!theatre()} fallback={<Col name="Shortest sight" rows={top(metar()?.murky, metar()?.vis, -1)} v={(i) => (metar()!.vis[i]! >= 10 ? '10 km+' : km(metar()!.vis[i]!))} />}>
+        <Col name="Hottest" rows={top(metar()?.hot, 'temp', 1)} v={(i) => `${num(metar()!.temp[i])}°C`} />
+        <Col name="Coldest" rows={top(metar()?.cold, 'temp', -1)} v={(i) => `${num(metar()!.temp[i])}°C`} />
+        <Col name="Windiest" rows={top(metar()?.windy, 'spd', 1)} v={(i) => `${num(metar()!.spd[i])} kt`} />
+        <Col name="Lowest pressure" rows={top(metar()?.low, 'qnh', -1)} v={(i) => `${num(metar()!.qnh[i])} hPa`} />
+        <Col name="Highest pressure" rows={top(metar()?.high, 'qnh', 1)} v={(i) => `${num(metar()!.qnh[i])} hPa`} />
+        <Show when={!theatre()} fallback={<Col name="Shortest sight" rows={top(metar()?.murky, 'vis', -1)} v={(i) => (metar()!.vis[i]! >= 10 ? '10 km+' : km(metar()!.vis[i]!))} />}>
           <section>
             <h3>Highest waves</h3>
             <table class="rows" style={{ 'margin-top': '2px' }}><tbody><For each={waves()} fallback={<tr><td class="dim">Not received yet</td></tr>}>{(i) => <tr class="go" onClick={() => lookAt(buoys()!.lat[i], buoys()!.lon[i], 0.4)}><td class="cut">{coords(buoys()!.lat[i], buoys()!.lon[i], 0)} <span class="dim">{buoys()!.id[i]}</span></td><td class="n fit">{num(buoys()!.wave[i], 1)} m</td></tr>}</For></tbody></table>
@@ -122,7 +122,7 @@ function Measured() {
   )
 }
 
-const silent = (iso: string | null) => (iso && !warners().has(iso) ? `GIOS has never received a warning from ${countryName(iso)}. Many weather services do not pass theirs on to the World Meteorological Organization, so there may be some that GIOS cannot see. Ask the national weather service.` : none('No warning is in force.', 'weather'))
+const silent = (iso: string | null) => (iso && !warners().has(iso) ? `GIOS has never received a warning from ${the(countryName(iso))}. Many weather services do not pass theirs on to the World Meteorological Organization, so there may be some that GIOS cannot see. Ask the national weather service.` : none('No warning is in force.', 'weather'))
 /** Watched countries that no warning ever came from. */
 const mute = () => (boot()?.theatres ?? []).filter((t) => !warners().has(t.iso3)).map((t) => t.short)
 

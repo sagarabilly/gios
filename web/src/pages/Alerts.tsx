@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Match, Show, Switch } from 'solid-js'
 import type { Ev } from '../lib/types'
-import { describeAge, measure, num, plural, span } from '../lib/fmt'
+import { describeAge, measure, num, plural, span, the } from '../lib/fmt'
 import { none, hushed, silent, live, acknowledge, activeAll, alerts, chooseEvent, chooseTheatre, inScope, isAcked, kinds, notices, now, place, selected, setKinds, time } from '../state'
 import { Choice, Glyph, Key, kindName } from '../ui/bits'
 
@@ -18,7 +18,7 @@ export function Alerts() {
     const off = live() ? silent().length : 0
     if (hushed() === 'waiting') return 'Waiting for the first feeds to answer. This takes a few seconds.'
     if (hushed() && live()) return 'No feed has answered lately, so GIOS cannot tell what is happening. Check the internet connection. GIOS tries again every minute.'
-    return `No cautions or warnings ${place() ? `for ${place()} ` : ''}${live() ? 'right now' : 'at that moment'}.${off > 2 ? ` But ${off} feeds are silent, so there may be some that GIOS cannot see.` : ''}`
+    return `No cautions or warnings ${place() ? `for ${the(place())} ` : ''}${live() ? 'right now' : 'at that moment'}.${off > 2 ? ` But ${off} feeds are silent, so there may be some that GIOS cannot see.` : ''}`
   }
   const minor = () => asked() ?? !urgent().length // with nothing urgent, show the rest at once
   const fresh = createMemo(() => urgent().filter((e) => !isAcked(e)))
@@ -38,7 +38,7 @@ export function Alerts() {
       </div>
       <Show when={place() || kinds()}>
         <div class="head" style={{ background: 'var(--cur-b)' }}>
-          <span class="cut fill">Showing {kinds() ? [...kinds()!].slice(0, 3).map((k) => kindName(k).toLowerCase()).join(', ') + (kinds()!.size > 3 ? ` and ${kinds()!.size - 3} more` : '') : 'everything'} {place() ? `in ${place()}` : 'worldwide'}</span>
+          <span class="cut fill">Showing {kinds() ? [...kinds()!].slice(0, 3).map((k) => kindName(k).toLowerCase()).join(', ') + (kinds()!.size > 3 ? ` and ${kinds()!.size - 3} more` : '') : 'everything'} {place() ? `in ${the(place())}` : 'worldwide'}</span>
           <Key onPress={() => { chooseTheatre(null); setKinds(null) }}>Clear</Key>
         </div>
       </Show>
@@ -54,7 +54,7 @@ export function Alerts() {
             </Show>
           </Match>
           <Match when={tab() === 'new'}>
-            <For each={latest()} fallback={<p class="empty">{hushed() ? calm() : `Nothing has begun ${place() ? `in ${place()} ` : ''}in the past two days.`}</p>}>
+            <For each={latest()} fallback={<p class="empty">{hushed() ? calm() : `Nothing has begun ${place() ? `in ${the(place())} ` : ''}in the past two days.`}</p>}>
               {(n) => <Row e={n.ev} note={n.heard && `${n.heard.raised ? 'Raised' : 'Received'} ${span(Math.max(0, now() - n.heard.at))} ago`} />}
             </For>
           </Match>

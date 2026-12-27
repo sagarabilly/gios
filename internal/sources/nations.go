@@ -400,7 +400,10 @@ var (
 var usOwn = map[string]string{"XGZ": "PSE", "XWB": "PSE", "XKS": "XKX"}
 
 var (
-	adviceHead = regexp.MustCompile(`(?is)<h[3-6][^>]*>(.*?)</h[3-6]>|<p[^>]*>\s*<b>([^<]{2,60})</b>\s*</p>`)
+	adviceHead = regexp.MustCompile(`(?is)<h[3-6][^>]*>(.*?)</h[3-6]>|<p[^>]*>(?:&nbsp;|[\s\p{Z}])*<b>([^<]{2,60})</b>(?:&nbsp;|[\s\p{Z}])*</p>`)
+	adviceLine = regexp.MustCompile(`([\pL\d])((?:&nbsp;|[\s\p{Z}]|</?b>)*)<(?i:br)\s*/?>((?:&nbsp;|[\s\p{Z}]|</?b>)*)(\p{Lu})`)
+	boldly     = regexp.MustCompile(`(?i)<(/?)(?:b|strong)(?:\s[^>]*)?>`)
+	inline     = regexp.MustCompile(`(?i)</?(?:a|em|font|i|small|span|sub|sup|u)(?:\s[^>]*)?>`)
 	adviceItem = regexp.MustCompile(`(?is)([^\s<>;])((?:&nbsp;|[\s\p{Z}]|</?[a-z][^>]*>)*)</li>`)
 )
 
@@ -411,12 +414,15 @@ func adviceProse(page string) string {
 	if lead, rest, ok := strings.Cut(page, "<p>"); ok && lead != "" && strings.HasPrefix(plain(rest, 200), plain(lead, 100)) {
 		page = "<p>" + rest // the first words, given twice
 	}
+	// These add no space on a page either: "i<b>nconsistent".
+	page = boldly.ReplaceAllString(inline.ReplaceAllString(page, ""), "<${1}b>")
 	page = adviceHead.ReplaceAllStringFunc(page, func(h string) string {
-		s := strings.TrimRight(plain(h, 400), " .:")
+		said := plain(h, 400)
+		s := strings.TrimRight(said, " .:")
 		if s == "" {
 			return " "
 		}
-		if len(s) > 80 {
+		if len(s) > 80 || strings.HasSuffix(said, ".") {
 			return " " + s + ". " // a paragraph marked as a heading
 		}
 		return " " + s + ": "
@@ -428,6 +434,7 @@ func adviceProse(page string) string {
 		}
 		return m[1] + "; "
 	})
+	page = boldly.ReplaceAllString(adviceLine.ReplaceAllString(page, "$1.$2 $3$4"), "")
 	return strings.TrimRight(stray.ReplaceAllString(plain(page, 4000), "$1$2"), " ;:")
 }
 

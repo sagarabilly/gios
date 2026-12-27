@@ -12,6 +12,10 @@ export function utcDay(t: number, year = false): string {
   const d = new Date(t * 1000)
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${year ? ' ' + d.getUTCFullYear() : ''}`
 }
+/** "In the United States": the name of a country or city as it stands inside a sentence. */
+export const the = (name: string) => (/^(United |British |French Southern|Netherlands|Philippines|Bahamas|Maldives|Central African|Dominican Rep|Democratic Rep|Republic of|Comoros|Seychelles|Gambia|Isle of|Vatican)|^(?!South Georgia).* Islands\b/.test(name) ? `the ${name}` : name)
+/** The day, and its year unless that is the present one: advice that is a year old would else seem to come from tomorrow. */
+export const dayOf = (t: number) => utcDay(t, new Date(t * 1000).getUTCFullYear() !== new Date().getUTCFullYear())
 export const stamp = (t: number, year = false) => `${utcDay(t, year)}, ${utc(t)} UTC`
 export const isoDay = (t: number) => new Date(t * 1000).toISOString().slice(0, 10)
 

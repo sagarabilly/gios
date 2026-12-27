@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import type { Camera, Ev, Peak } from '../lib/types'
-import { ago, num, plural, stamp, utcDay } from '../lib/fmt'
+import { ago, num, plural, stamp, the, utcDay } from '../lib/fmt'
 import { gutenberg, type Law } from '../lib/law'
 import { INK, LEVEL_INK, MAGENTA } from '../lib/theme'
 import { beat, chooseEvent, city, data, events, inScope, none, now, place, rev, selected, theatre } from '../state'
@@ -60,7 +60,7 @@ export function Seismic() {
     <>
       <div class="head"><h2>Earthquakes, tsunamis and volcanoes</h2><span class="fill" /><Choice<number> label="Time range" value={days()} onPick={setDays} options={RANGES} /></div>
       <div class="scroll"><div class="page">
-        <p class="note">{none(`${plural(big().length, 'earthquake')} of magnitude 4.5 or more ${place() ? `in ${place()}` : 'worldwide'}, of ${num(list().length)} recorded.`, 'quake')} Smaller ones are only complete near dense networks, so counts and averages use 4.5 and up.</p>
+        <p class="note">{none(`${plural(big().length, 'earthquake')} of magnitude 4.5 or more ${place() ? `in ${the(place())}` : 'worldwide'}, of ${num(list().length)} recorded.`, 'quake')} Smaller ones are only complete near dense networks, so counts and averages use 4.5 and up.</p>
         <BarChart title={days() === 1 ? 'By hour, M 4.5+' : days() === 365 ? 'By week, M 4.5+' : 'By day, M 4.5+'} bars={daily()} height={108} refs={usual() ? [{ v: usual()!, label: `usual ${usual()! < 10 ? usual()!.toFixed(1) : num(usual()!)}` }] : []} read={`${big().length} in all`} />
         <div class="two">
           <Depth list={big()} />
@@ -97,7 +97,7 @@ export function Seismic() {
         </div>
         <Show when={theatre() && holocene().length}>
           <section>
-            <h3>{plural(holocene().length, 'volcano', 'volcanoes')} in {place()} active in the past 12,000 years</h3>
+            <h3>{plural(holocene().length, 'volcano', 'volcanoes')} in {the(place())} active in the past 12,000 years</h3>
             <table class="rows" style={{ 'margin-top': '2px' }}>
               <thead><tr><th>Volcano</th><th>Type</th><th class="n fit">Height</th><th class="n fit">Last eruption</th></tr></thead>
               <tbody><For each={holocene().slice(0, 30)}>{(v) => <tr class="go" onClick={() => lookAt(v.lat, v.lon, 0.12)}><td class="cut"><button class="pick">{v.name}</button></td><td class="cut dim">{v.type}</td><td class="n fit">{v.elev === null ? '–' : `${num(v.elev)} m`}</td><td class="n fit">{v.last === null ? 'not dated' : v.last < 0 ? `about ${num(-v.last)} BC` : v.last}</td></tr>}</For></tbody>

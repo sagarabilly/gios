@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,11 +86,20 @@ func TestBrokenSensorIsNotARecord(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("No errors\n" + head)
 	for i := range 30 {
-		temp := 20 + i%3
-		if i == 7 {
+		temp, wind, elev, altim := 20+i%3, 5, 100, "29.92"
+		switch i {
+		case 7:
 			temp = 51
+		case 11:
+			temp = -39
+		case 13:
+			temp = 28 // hotter than its neighbours, as a valley may be
+		case 17:
+			temp, wind, elev, altim = 9, 49, 1900, "30.50" // a summit
+		case 19:
+			wind = 60 // in the plain
 		}
-		fmt.Fprintf(&b, "METAR AA%02d,AA%02d,2026-12-25T07:00:00Z,%.2f,%.2f,%d,10,90,5,,10+,29.92,BKN,3000,VFR,,100\n", i, i, 40+float64(i)*0.1, 10.0, temp)
+		fmt.Fprintf(&b, "METAR AA%02d,AA%02d,2026-12-25T07:00:00Z,%.2f,%.2f,%d,10,90,%d,,10+,%s,BKN,3000,VFR,,%d\n", i, i, 40+float64(i)*0.1, 10.0, temp, wind, altim, elev)
 	}
 	r, err := ParseMETAR([]byte(b.String()), christmas())
 	if err != nil {
@@ -97,10 +107,14 @@ func TestBrokenSensorIsNotARecord(t *testing.T) {
 	}
 	var a Airports
 	_ = json.Unmarshal(r.Blobs["metar"].Data, &a)
-	for _, i := range a.Hot {
-		if a.ID[i] == "AA07" {
-			t.Error("51 degrees among neighbours at 20 was believed")
-		}
+	if a.ID[a.Hot[0]] != "AA13" || slices.Contains(a.Hot, 7) || slices.Contains(a.Cold, 11) {
+		t.Errorf("among neighbours at 20 degrees the hottest are %v and the coldest %v", a.Hot, a.Cold)
+	}
+	if !slices.Equal(a.Odd["temp"], []int{7, 11}) || !slices.Equal(a.Odd["spd"], []int{19}) || !slices.Equal(a.Odd["qnh"], []int{17}) {
+		t.Errorf("odd readings: %v", a.Odd)
+	}
+	if a.Windy[0] != 17 || slices.Contains(a.High, 17) {
+		t.Errorf("a summit may be the windiest place, but its pressure at sea level is worked out: %v, %v", a.Windy, a.High)
 	}
 	if *a.Vis[0] != 16 || *a.QNH[0] != 1013 || *a.Ceil[0] != 3000 {
 		t.Errorf("units: %v km, %v hPa, %v ft", *a.Vis[0], *a.QNH[0], *a.Ceil[0])
@@ -179,6 +193,9 @@ func TestAdviceReadsAsText(t *testing.T) {
 		"Exercise increased caution<p>in <b>Brazil </b>due to\u202f<b>crime\u202f</b>and<b>\u202fkidnapping</b>.</p>\n<p><b>Crime</b></p>\n<p>It occurs day and night.\u00a0</p>":                                                                                "Exercise increased caution in Brazil due to crime and kidnapping. Crime: It occurs day and night.",
 		"Exercise increased caution<p><b>Exercise increased caution</b> in <b>Türkiye </b>due to <b>terrorism</b>.</p><h5><b>Terrorism</b></h5><p>Attacks may target:\u202f</p><ul><li><span>Markets\u202f</span></li><li>Hotels.</li><li>Clubs&nbsp;</li></ul>": "Exercise increased caution in Türkiye due to terrorism. Terrorism: Attacks may target: Markets; Hotels. Clubs",
 		"Exercise normal precaution<p>in <b>Japan.</b></p>": "Exercise normal precaution in Japan.",
+		"Do not travel<p><span class='x'><b>Citizens should leave<br>\n </b></span><b data-rte-class='y'><span>The government cannot help.</span></b></p><p><span><b>Crime</b></span></p><p>It is common.</p>": "Do not travel Citizens should leave. The government cannot help. Crime: It is common.",
+		"Stay<br> aware<p><b>Do not travel to Somalia for any reason.</b></p><p>The government cannot help.</p>":                                                                                               "Stay aware Do not travel to Somalia for any reason. The government cannot help.",
+		"Reconsider travel<p>to<b>&nbsp;Nigeria</b> due to <b>crime</b>, and i<b>nconsistent availability of care</b>.</p>":                                                                                    "Reconsider travel to Nigeria due to crime, and inconsistent availability of care.",
 	} {
 		if got := adviceProse(in); got != want {
 			t.Errorf("%q", got)

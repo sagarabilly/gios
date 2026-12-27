@@ -1,7 +1,7 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Advice, Airports, City, Ev, Kind, Metar, Series, Theatre } from '../lib/types'
 import { airInk, apart, aqi, aqiBand, clock, compass, measure, num, plural, short, signed, sky } from '../lib/fmt'
-import { ADVICE, adviceLevel, ECONOMY, PEOPLE, SERVICES, type Fact } from '../lib/facts'
+import { ADVICE, adviceLevel, ECONOMY, fireAt, fromUS, PEOPLE, SERVICES, type Fact } from '../lib/facts'
 import { airportName, CATEGORY, inCountry, weatherWords } from '../lib/flying'
 import { daily, population, rank, worldPopulation } from '../lib/people'
 import { MAGENTA } from '../lib/theme'
@@ -133,7 +133,7 @@ function World() {
       <div class="sub"><h3>{live() ? 'Past 24 hours' : 'The 24 hours before'}</h3></div>
       <table class="rows"><tbody>
         <For each={strongest()}>{([name, e]) => (
-          <Show when={e}>{(x) => <tr class="go" onClick={() => chooseEvent(x().id)}><td class="dim fit">{name}</td><td class="cut">{x().title.replace(/^(M [\d.]+|Fire cluster), /, '')}</td><td class="n fit">{measure(x())}</td></tr>}</Show>
+          <Show when={e}>{(x) => <tr class="go" onClick={() => chooseEvent(x().id)}><td class="dim fit">{name}</td><td class="cut">{x().kind === 'fire' ? fireAt(x().title) : x().title.replace(/^M [\d.]+, /, '')}</td><td class="n fit">{measure(x())}</td></tr>}</Show>
         )}</For>
         <Show when={strongest().every(([, e]) => !e)}><tr><td class="dim" style={{ 'white-space': 'normal', height: 'auto' }}>{none('No earthquake, storm or fire stands out.', 'quake', 'storm', 'fire')}</td></tr></Show>
       </tbody></table>
@@ -180,7 +180,7 @@ function Country(p: { iso: string }) {
       </div>
       <button style={{ display: 'grid', gap: '3px', width: '100%', padding: '5px 10px 6px', 'border-top': '1px solid var(--line)', background: 'var(--bar-a)' }} title="Emergency numbers, travel advice and holidays" onClick={() => setPage('guide')}>
         <NumberLine iso={p.iso} whole />
-        <Show when={advice()?.[p.iso]?.level ? advice()![p.iso] : undefined}>{(a) => <span class="row" style={{ gap: '6px' }}><span class="dim">US advice</span><Steps level={a().level} /><span class={`cut l${adviceLevel(a().level)}`}>{ADVICE[a().level]}</span></span>}</Show>
+        <Show when={fromUS(advice()?.[p.iso])}>{(a) => <span class="row" style={{ gap: '6px' }}><span class="dim">US advice</span><Steps level={a().level} /><span class={`cut l${adviceLevel(a().level)}`}>{ADVICE[a().level]}</span></span>}</Show>
       </button>
       <Show when={worst().length}>
         <ul style={{ 'border-top': '1px solid var(--line)', padding: '3px 10px' }}>

@@ -10,6 +10,7 @@
 //   internal/geo/data/countries.json.gz  polygons + names, for point-in-country lookup
 //   internal/geo/data/cities.json        the 144 theatre cities (12 countries x 12)
 //   internal/geo/data/towns.json.gz      up to 12 cities of every other country, for those that the reader adds
+//   internal/geo/data/spots.json.gz      the largest town of every square degree, to say where something is
 //   internal/geo/data/gazetteer.json.gz  place names used to locate headlines
 //   web/public/geo/lines.bin             coast / border / province segments
 //   web/public/geo/country-id.bin        which country each spot belongs to, 4096 x 2048, gzip
@@ -264,6 +265,20 @@ for (const c of countries) {
 }
 out('internal/geo/data/towns.json.gz', zlib.gzipSync(JSON.stringify(towns), { level: 9 }))
 console.log(`  ${towns.length} towns in ${new Set(towns.map((t) => t.iso3)).size} other countries`)
+
+// To say where a fire or a storm is: the largest town in each square degree.
+// A finer net would name villages that nobody has heard of.
+const nearby = new Map()
+for (const c of [...cities].sort((a, b) => (b.code === 'PPLC') - (a.code === 'PPLC') || b.pop - a.pop)) {
+  const key = `${c.cc} ${Math.floor(c.lat)} ${Math.floor(c.lon)}`
+  if (!nearby.has(key) && byIso2.has(c.cc) && !['PPLX', 'PPLH', 'PPLW', 'PPLQ'].includes(c.code)) nearby.set(key, c)
+}
+const shown = new Map(theatreCities.map((c) => [c.id, c.name]))
+const spots = [...nearby.values()]
+  .map((c) => [shown.get(c.id) ?? ENGLISH[c.name] ?? c.name, +c.lat.toFixed(2), +c.lon.toFixed(2), byIso2.get(c.cc).iso3])
+  .sort((a, b) => (a[3] < b[3] ? -1 : a[3] > b[3] ? 1 : a[1] - b[1] || a[2] - b[2]))
+out('internal/geo/data/spots.json.gz', zlib.gzipSync(JSON.stringify(spots), { level: 9 }))
+console.log(`  ${spots.length} towns to describe a place by`)
 
 // ---------------------------------------------------------------- gazetteer
 // Names that are also everyday English words would geolocate half the news.

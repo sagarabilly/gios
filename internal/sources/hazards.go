@@ -98,7 +98,14 @@ func ParseEONET(b []byte, env *Env) (*Result, error) {
 		if kind != model.Storm {
 			e.Track = nil
 		}
-		out = append(out, locate(env, e, 300))
+		if in, ok := strings.CutPrefix(e.Title, "Wildfire in "); ok && kind == model.Fire {
+			if strings.Contains(in, ", ") {
+				e.Note = "The source names " + strings.TrimRight(in, " 0123456789") + "."
+			}
+			nameFire(env, locate(env, e, 300), "Wildfire")
+		}
+		locate(env, e, 300)
+		out = append(out, e)
 	}
 	return eventsResult(out), nil
 }
@@ -186,7 +193,10 @@ func ParseGDACS(b []byte, env *Env) (*Result, error) {
 		if t := plain(p.Severity.Text, 160); t != "" && !strings.HasPrefix(t, "Magnitude 0") {
 			e.Note = t
 		}
-		out = append(out, locate(env, e, 300))
+		if locate(env, e, 300); kind == model.Fire {
+			nameFire(env, e, "Wildfire")
+		}
+		out = append(out, e)
 	}
 	return eventsResult(out), nil
 }
@@ -563,21 +573,37 @@ func packFires(spots []Hotspot, now int64) []byte {
 	return b
 }
 
+// nameFire says where a fire burns. The sources name most fires by the country
+// alone, which is little help in Brazil, and some by the country next to it.
+func nameFire(env *Env, e *model.Event, what string) {
+	c := env.Geo.ByISO3(e.ISO3)
+	if c == nil {
+		return
+	}
+	e.Place, e.Title = c.Name, what+" in "+c.Name
+	if at, km := env.Geo.NearestSpot(e.Lat, e.Lon, c.ISO3); km < 1000 {
+		e.Place = at.From(e.Lat, e.Lon, km) + ", " + c.Name
+		e.Title = what + ", " + e.Place
+	}
+}
+
+// Rename gives a fire that an older version stored the name it would get today.
+func Rename(env *Env, e *model.Event) {
+	switch {
+	case e.Src == "firms" && e.Kind == model.Fire:
+		nameFire(env, e, "Fire cluster")
+	case strings.HasPrefix(e.Title, "Wildfire in ") && e.Kind == model.Fire && e.Geo:
+		nameFire(env, e, "Wildfire")
+	}
+}
+
 func finishFires(env *Env, events []*model.Event) []*model.Event {
 	if len(events) > 400 {
 		events = events[:400] // strongest first; the globe still shows every pixel
 	}
 	for _, e := range events {
-		locate(env, e, 40)
-		where := "open water"
-		if c := env.Geo.ByISO3(e.ISO3); c != nil {
-			where = c.Name
-		}
-		if city, d := env.Geo.NearestCity(e.Lat, e.Lon); d < 250 {
-			where = fmt.Sprintf("%.0f km %s of %s", d, geo.Compass(geo.Bearing(city.Lat, city.Lon, e.Lat, e.Lon)), city.Name)
-		}
-		e.Place = where
-		e.Title = fmt.Sprintf("Fire cluster, %s", where)
+		e.Title, e.Place = "Fire cluster, open water", "open water"
+		nameFire(env, locate(env, e, 40), "Fire cluster")
 	}
 	return events
 }

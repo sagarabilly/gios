@@ -650,7 +650,9 @@ function tag(e: Ev): string {
     case 'air': return `${measure(e)}  ${e.title.replace(/^Unhealthy air, /, '')}`
     case 'storm': return e.title.replace(/^(Tropical (Cyclone|Storm|Depression)|Typhoon|Hurricane) /, '')
     case 'outage': return `Internet, ${e.title.replace(/^Internet disruption, /, '')}`
-    case 'volcano': case 'fire': return e.title.replace(/ volcano\b.*$/, '').replace(/^Wildfire (?!in)/, '')
+    case 'volcano': return e.title.replace(/ volcano\b.*$/, '')
+    // The map shows where it is. What it does not show is how large.
+    case 'fire': return /^(Fire cluster|Wildfire)(,| in) /.test(e.title) ? `Fire  ${measure(e)}` : e.title.replace(/^Wildfire /, '')
     default: return e.title
   }
 }
