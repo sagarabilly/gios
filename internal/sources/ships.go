@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/coder/websocket"
 
@@ -85,6 +86,8 @@ type sea struct {
 	ships map[int64]*ship
 	names int64 // when Finland's list of names was read
 	told  int64
+	reg   *register // the ports of the world by code and name
+	asked int64     // when it was looked for in the store
 }
 
 func newSea() *sea { return &sea{ships: map[int64]*ship{}} }
@@ -133,6 +136,8 @@ type Ships struct {
 	Draught []float64 `json:"dr"`
 	Age     []int64   `json:"age"`
 	From    []int     `json:"from"`
+	To      []int     `json:"to"`    // the row of Goals, or -1 where nobody can tell
+	Goals   []Goal    `json:"goals"` // the places that all those goals mean
 }
 
 const mostShips = 25000
@@ -153,8 +158,20 @@ func (s *sea) result(env *Env, n int, note string) (*Result, error) {
 		list = list[:mostShips]
 	}
 	slices.SortFunc(list, func(a, b *ship) int { return cmp.Compare(a.id, b.id) })
-	o := Ships{T: now, Src: watchers, ID: []int64{}}
+	o := Ships{T: now, Src: watchers, ID: []int64{}, Goals: []Goal{}}
+	s.learn(env)
+	rows := map[*haven]int{}
 	for _, x := range list {
+		to := -1
+		if h := s.reg.goal(x); h != nil {
+			row, ok := rows[h]
+			if !ok {
+				row = len(o.Goals)
+				rows[h], o.Goals = row, append(o.Goals, h.goal(env))
+			}
+			to = row
+		}
+		o.To = append(o.To, to)
 		o.ID, o.Name, o.Call, o.IMO = append(o.ID, x.id), append(o.Name, x.name), append(o.Call, x.call), append(o.IMO, x.imo)
 		o.Flag, o.Kind = append(o.Flag, Flag(x.id)), append(o.Kind, x.kind)
 		o.Lat, o.Lon = append(o.Lat, round(x.lat, 4)), append(o.Lon, round(x.lon, 4))
@@ -1051,6 +1068,22 @@ type Crossing struct {
 	Foot   *int   `json:"foot"`
 }
 
+// signpost writes the name of a crossing as a sign would: HIDALGO/PHARR and
+// "Douglas (raul Hector Castro)" both come from the same list.
+func signpost(s string) string {
+	if s == strings.ToUpper(s) {
+		s = titleCase(s)
+	}
+	start := true
+	return strings.Map(func(r rune) rune {
+		if start {
+			r = unicode.ToUpper(r)
+		}
+		start = r == '/' || r == '(' || r == '.' || start && r == ' '
+		return r
+	}, s)
+}
+
 func parseBorders(body []byte, env *Env) (*Result, error) {
 	type lane struct {
 		Minutes string `json:"delay_minutes"`
@@ -1081,7 +1114,7 @@ func parseBorders(body []byte, env *Env) (*Result, error) {
 	}
 	out := []Crossing{}
 	for _, r := range d {
-		c := Crossing{Name: titleCase(plain(r.Port, 50)), Bridge: plain(r.Crossing, 50), ISO3: "MEX", Open: strings.EqualFold(r.Status, "open")}
+		c := Crossing{Name: signpost(plain(r.Port, 50)), Bridge: signpost(plain(r.Crossing, 50)), ISO3: "MEX", Open: strings.EqualFold(r.Status, "open")}
 		if strings.HasPrefix(r.Border, "Can") {
 			c.ISO3 = "CAN"
 		}
@@ -1242,6 +1275,7 @@ func shipFeeds() []Source {
 		{ID: "ships-fi", Name: "Ships in the Baltic, live", Org: "Fintraffic (Finland)", Class: "official", Home: "https://www.digitraffic.fi/en/marine-traffic/", Terms: "CC BY 4.0", Every: time.Minute, Demand: true, Fetch: s.fetchFinland},
 		{ID: "ships-no", Name: "Ships off Norway, live", Org: "Norwegian Coastal Administration", Class: "official", Home: "https://kystdatahuset.kystverket.no/", Terms: "NLOD 1.0", Every: 2 * time.Minute, Demand: true, Fetch: s.fetchNorway},
 		{ID: "ships-world", Name: "Ships on most coasts, live", Org: "aisstream.io volunteers", Class: "open", Home: "https://aisstream.io/", Terms: "Free with a key of your own", Demand: true, Key: "aisstream", Stream: s.stream},
+		{ID: "havens", Name: "Codes of the world's ports", Org: "Fintraffic (Finland)", Class: "official", Home: "https://www.digitraffic.fi/en/marine-traffic/", Terms: "CC BY 4.0", Every: 30 * 24 * time.Hour, Fetch: s.fetchRegister},
 		{ID: "wxships", Name: "Ships that report the weather", Org: "NOAA National Data Buoy Center", Class: "official", Home: "https://www.ndbc.noaa.gov/ship_obs.php", Terms: "Public domain", Every: 30 * time.Minute,
 			Fetch: simple("https://www.ndbc.noaa.gov/data/realtime2/ship_obs.txt", parseWeatherShips)},
 		{ID: "straits", Name: "Ships through 28 straits and canals", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 12 * time.Hour, Fetch: fetchStraits},

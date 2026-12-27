@@ -38,7 +38,7 @@ func ships(t *testing.T, r *Result) (Ships, func(id int64) int) {
 	t.Helper()
 	s := unpack[Ships](t, r, "ships")
 	for name, n := range map[string]int{"name": len(s.Name), "call": len(s.Call), "imo": len(s.IMO), "flag": len(s.Flag), "kind": len(s.Kind), "lat": len(s.Lat), "lon": len(s.Lon), "spd": len(s.Speed), "trk": len(s.Course),
-		"hdg": len(s.Heading), "nav": len(s.Nav), "dest": len(s.Dest), "eta": len(s.ETA), "len": len(s.Length), "wid": len(s.Width), "dr": len(s.Draught), "age": len(s.Age), "from": len(s.From)} {
+		"hdg": len(s.Heading), "nav": len(s.Nav), "dest": len(s.Dest), "eta": len(s.ETA), "len": len(s.Length), "wid": len(s.Width), "dr": len(s.Draught), "age": len(s.Age), "from": len(s.From), "to": len(s.To)} {
 		if n != len(s.ID) {
 			t.Fatalf("column %s has %d rows, want %d", name, n, len(s.ID))
 		}

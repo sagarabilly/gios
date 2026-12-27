@@ -1,10 +1,10 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
-import type { Launch, Series } from '../lib/types'
+import type { Dsn, Launch, Series } from '../lib/types'
 import { ago, clock, compass, num, plural, span, stamp, utc, utcDay, xrayClass } from '../lib/fmt'
 import { moon, moonPath, nextMoon, nextPass, timed, type Pass } from '../lib/heavens'
 import { homeCity } from '../lib/home'
 import { AMBER, INK, MAGENTA, RED } from '../lib/theme'
-import { beat, binary, chooseEvent, data, dataAt, events, fed, get, none, now, rev } from '../state'
+import { asleep, beat, binary, chooseEvent, data, dataAt, events, fed, get, none, now, rev } from '../state'
 import { BarChart, TimeChart, type Pt } from '../ui/chart'
 import { Choice, Out, useWidth } from '../ui/bits'
 import { json2satrec } from 'satellite.js'
@@ -107,6 +107,7 @@ export function Space() {
         </div>
         <Ahead />
         <div class="two"><Launches /><Above /></div>
+        <Dishes />
         <Show when={solar()?.regions?.length}>
           <section>
             <h3>Sunspot groups facing Earth</h3>
@@ -154,6 +155,28 @@ function Launches() {
         <tr title={[l.load, l.who, l.place, l.orbit && `orbit: ${l.orbit}`].filter(Boolean).join('\n')}><td class="fit mono dim">{timed(l) ? stamp(l.t).replace(' UTC', '') : utcDay(l.t)}</td><td class="cut">{l.rocket} <span class="dim">{l.load}</span></td><td class={`n fit ${STATUS[l.status] ?? 'dim'}`}>{l.t > now() && timed(l) && l.t < now() + 2 * 86400 ? `T−${span(l.t - now())}` : l.status}</td></tr>
       )}</For></tbody></table>
       <p class="note" style={{ 'margin-top': '3px' }}>From <Out url="https://thespacedevs.com/llapi">Launch Library</Out>, kept by volunteers. Go means cleared to launch.</p>
+    </section>
+  )
+}
+
+const rate = (b?: number) => (!b ? '' : b >= 1e6 ? `${num(b / 1e6, b < 1e7 ? 1 : 0)} Mbit/s` : b >= 1e3 ? `${num(b / 1e3, b < 1e4 ? 1 : 0)} kbit/s` : `${num(b)} bit/s`)
+/** Which spacecraft NASA is talking to, through its large dishes on three continents. */
+function Dishes() {
+  const dsn = data<Dsn>('dsn')
+  const talks = createMemo(() => (dsn()?.dishes ?? []).flatMap((d) => (d.with ?? []).filter((c) => c.up || c.down).map((c) => ({ d, c }))).sort((a, b) => (b.c.down ? (b.c.rate ?? 0) : -1) - (a.c.down ? (a.c.rate ?? 0) : -1)))
+  const busy = () => new Set(talks().map((x) => x.d.name)).size
+  return (
+    <section>
+      <div class="row"><h3>Talking to spacecraft now</h3><span class="fill" /><span class="dim">{dsn() ? `${busy()} of ${dsn()!.dishes.length} dishes, ${span(Math.max(0, now() - dsn()!.t))} ago` : ''}</span></div>
+      <Show when={dsn()} fallback={<p class="note" style={{ 'margin-top': '3px' }}>{asleep('dsn') ? 'NASA has not answered lately.' : 'Asking NASA.'}</p>}>
+        <table class="rows" style={{ 'margin-top': '2px' }}>
+          <thead><tr><th>Spacecraft</th><th>Dish</th><th class="n fit">Points</th><th class="fit">Signal</th><th class="n fit">Comes down at</th></tr></thead>
+          <tbody><For each={talks()} fallback={<tr><td colspan="5" class="dim all">No contact at this moment.</td></tr>}>{(x) => (
+            <tr><td class="cut">{x.c.name}</td><td class="cut dim">{x.d.name}, {x.d.site}</td><td class="n fit dim">{num(x.d.el)}° up, {compass(x.d.az)}</td><td class="fit">{x.c.up && x.c.down ? 'both ways' : x.c.up ? 'sending' : 'receiving'}<span class="dim">{x.c.band ? `, ${x.c.band} band` : ''}</span></td><td class="n fit">{x.c.down ? rate(x.c.rate) || '–' : '–'}</td></tr>
+          )}</For></tbody>
+        </table>
+        <p class="note" style={{ 'margin-top': '3px' }}>The Deep Space Network has its dishes in California, Spain and Australia, so that a spacecraft is always in view of one of them while Earth turns. <Out url="https://eyes.nasa.gov/apps/dsn-now/dsn.html">Watch them at NASA</Out></p>
+      </Show>
     </section>
   )
 }

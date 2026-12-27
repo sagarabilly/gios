@@ -14,6 +14,7 @@ import { NumberLine, Steps } from './safe'
 import { Glyph, Key, kindName } from './bits'
 import { TimeChart } from './chart'
 import { nth } from './Strip'
+import { Worth } from './Worth'
 
 export function Left() {
   return (
@@ -152,7 +153,6 @@ function Country(p: { iso: string }) {
   const t = () => boot()?.theatres.find((x) => x.iso3 === p.iso)
   const facts = () => stats()?.[p.iso]?.facts ?? {}
   const history = () => stats()?.[p.iso]?.history ?? []
-  const fx = data<Record<string, { code: string; rate: number; date: string }>>('fx')
   const advice = data<Record<string, Advice>>('advice')
   const ages = () => (['age0', 'age15', 'age65'] as const).map((k) => facts()[k]?.v ?? 0)
   const nthMost = () => rank(p.iso, beat())
@@ -204,7 +204,8 @@ function Country(p: { iso: string }) {
         </div>
       </Show>
 
-      <div class="sub"><h3>Economy</h3><Show when={fx()?.[p.iso]}>{(r) => <span title={r().date}>US$1 = <span class="mono">{num(r().rate, r().rate < 100 ? 2 : 0)}</span> {r().code}</span>}</Show></div>
+      <Worth iso={p.iso} />
+      <div class="sub"><h3>Economy</h3><span>World Bank</span></div>
       <Facts rows={ECONOMY} facts={facts()} />
       <div class="sub"><h3>Services and safety</h3></div>
       <Facts rows={SERVICES} facts={facts()} />

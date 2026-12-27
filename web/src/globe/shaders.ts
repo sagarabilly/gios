@@ -397,6 +397,7 @@ void main() {
 `
 export const SPOT_FRAG = /* glsl */ `
 precision highp float;
+uniform vec3 uHalo;
 varying vec4 vInk;
 varying float vForm, vPx;
 void main() {
@@ -409,9 +410,13 @@ void main() {
   else d = length(p) - 0.80;                                                         // disc
   float body = 1.0 - smoothstep(-vPx, vPx * 0.5, d);
   float line = 1.0 - smoothstep(vPx * 1.1, vPx * 2.1, abs(d + vPx * 1.1));
-  float a = form == 1 || form == 2 ? max(line, body * 0.18) : body;
+  bool open = form == 1 || form == 2;
+  // A thin ring in the colour behind keeps discs apart where they overlap.
+  float edge = open ? 0.0 : (1.0 - smoothstep(vPx * 0.5, vPx * 1.6, d)) * 0.55;
+  float ink = open ? max(line, body * 0.18) : body;
+  float a = max(ink, edge);
   if (a * vInk.a < 0.01) discard;
-  gl_FragColor = vec4(vInk.rgb, a * vInk.a);
+  gl_FragColor = vec4(open ? vInk.rgb : mix(uHalo, vInk.rgb, body), a * vInk.a);
 }
 `
 
@@ -457,13 +462,9 @@ void main() {
 `
 
 /** Aircraft, carried forward along their last reported course and speed. */
-export const PLANE_VERT = /* glsl */ `
-${common}
+const along = /* glsl */ `
 attribute vec4 aFix;   // latitude, longitude, track, speed m/s
-attribute vec2 aMore;  // seconds since the report, chosen
-uniform float uSince, uScale;
-varying vec2 vP;
-varying float vA, vPick;
+/** The place this many metres further on. */
 vec3 along(float dist) {
   float la = radians(aFix.x), lo = radians(aFix.y), t = radians(aFix.z), d = dist / 6371000.0;
   float sl = sin(la) * cos(d) + cos(la) * sin(d) * cos(t);
@@ -471,6 +472,19 @@ vec3 along(float dist) {
   float c = sqrt(max(0.0, 1.0 - sl * sl));
   return vec3(c * sin(nl), sl, c * cos(nl));
 }
+/** Which way it points on the screen, given the place it is at and one a little ahead. */
+vec2 heading(vec4 a, vec4 b) {
+  vec2 d = (b.xy / b.w - a.xy / a.w) * uRes;
+  return length(d) > 1e-5 ? normalize(d) : vec2(0.0, 1.0);
+}
+`
+export const PLANE_VERT = /* glsl */ `
+${common}
+${along}
+attribute vec2 aMore;  // seconds since the report; 1 chosen, 2 sends an alarm code
+uniform float uSince, uScale;
+varying vec2 vP;
+varying float vA, vPick;
 void main() {
   float far = min(uSince + aMore.x, 1800.0) * aFix.w;
   vec3 p = along(far), q = along(far + 4000.0);
@@ -478,9 +492,8 @@ void main() {
   if (f <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec4 a = projectionMatrix * viewMatrix * vec4(p * 1.0016, 1.0);
   vec4 b = projectionMatrix * viewMatrix * vec4(q * 1.0016, 1.0);
-  vec2 d = (b.xy / b.w - a.xy / a.w) * uRes;
-  d = length(d) > 1e-5 ? normalize(d) : vec2(0.0, 1.0);
-  float s = (aMore.y > 0.5 ? 13.0 : 6.4 * uScale) * uRatio;
+  vec2 d = heading(a, b);
+  float s = (aMore.y > 0.5 ? max(13.0, 7.6 * uScale) : 6.4 * uScale) * uRatio;
   a.xy += (d * position.y + vec2(d.y, -d.x) * position.x) * s / uRes * 2.0 * a.w;
   vP = position.xy * 2.0; vPick = aMore.y;
   vA = smoothstep(0.0, 0.14, f);
@@ -489,19 +502,73 @@ void main() {
 `
 export const PLANE_FRAG = /* glsl */ `
 precision highp float;
-uniform float uDim;
-uniform vec3 uPlane, uCyan;
+uniform float uDim, uForm;
+uniform vec3 uPlane, uCyan, uLevels[4];
 varying vec2 vP;
 varying float vA, vPick;
 void main() {
-  // An open arrowhead pointing along the track.
   float y = vP.y, x = abs(vP.x);
+  // From afar an open arrowhead pointing along the track.
   float e = (1.0 - y) * 0.5 * 0.86 - x;
   float notch = x * 0.9 - (y + 0.62);
-  float a = min(smoothstep(-0.10, 0.10, e), smoothstep(0.12, -0.10, notch));
+  float arrow = min(smoothstep(-0.10, 0.10, e), smoothstep(0.12, -0.10, notch));
+  // From near an aircraft seen from above: body, swept wings, tail. Above 0 is inside.
+  float body = min(0.125 * sqrt(clamp((1.0 - y) / 0.34, 0.0, 1.0)) - x, y + 0.94);
+  float wing = min(min(0.34 - 0.70 * x - y, y + 0.06 + 0.46 * x), 0.98 - x);
+  float tail = min(min(-0.54 - 0.66 * x - y, y + 0.80 + 0.40 * x), 0.38 - x);
+  float w = fwidth(vP.y) * 0.75;
+  float craft = smoothstep(-w, w, max(body, max(wing, tail)));
+  float a = mix(arrow, craft, uForm);
   a *= vA * (vPick > 0.5 ? 1.0 : uDim);
   if (a < 0.02) discard;
-  gl_FragColor = vec4(vPick > 0.5 ? uCyan : uPlane, a);
+  gl_FragColor = vec4(vPick > 1.5 ? uLevels[2] : vPick > 0.5 ? uCyan : uPlane, a);
+}
+`
+
+/** Ships: a hull with its bow ahead, or a dot for one that lies still. */
+export const SHIP_VERT = /* glsl */ `
+${common}
+${along}
+attribute vec4 aMore;  // seconds since the report, size px, lies still, chosen
+attribute vec4 aTint;
+uniform float uSince, uScale;
+varying vec2 vP;
+varying vec4 vInk;
+varying float vStill, vPick;
+void main() {
+  float far = aMore.z > 0.5 ? 0.0 : min(uSince + aMore.x, 1200.0) * aFix.w;
+  vec3 p = along(far), q = along(far + 1500.0);
+  float f = facing(p);
+  if (f <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec4 a = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  vec4 b = projectionMatrix * viewMatrix * vec4(q, 1.0);
+  vec2 d = heading(a, b);
+  vP = position.xy * 2.0; vStill = aMore.z; vPick = aMore.w;
+  vInk = vec4(aTint.rgb, aTint.a * smoothstep(0.0, 0.12, f));
+  float s = max(aMore.y * uScale, vPick > 0.5 ? 9.0 : 2.4) * uRatio;
+  a.xy += (d * position.y + vec2(d.y, -d.x) * position.x) * s / uRes * 2.0 * a.w;
+  gl_Position = a;
+}
+`
+export const SHIP_FRAG = /* glsl */ `
+precision highp float;
+uniform vec3 uHalo, uCyan;
+varying vec2 vP;
+varying vec4 vInk;
+varying float vStill, vPick;
+void main() {
+  float y = vP.y, x = abs(vP.x), d; // distance to the outline, below 0 inside
+  if (vStill > 0.5) d = length(vP) - 0.44;
+  else {
+    float beam = 0.36 * (1.0 - pow(clamp((y - 0.02) / 0.88, 0.0, 1.0), 1.9));
+    d = max(max(x - beam, y - 0.9), -0.84 - y);
+  }
+  float w = max(fwidth(vP.x), fwidth(vP.y));
+  float body = 1.0 - smoothstep(-w * 0.7, w * 0.7, d);
+  float edge = 1.0 - smoothstep(w * 0.8, w * 2.0, d);
+  float a = max(body, edge * 0.6) * (vPick > 0.5 ? 1.0 : vInk.a);
+  if (a < 0.02) discard;
+  gl_FragColor = vec4(mix(uHalo, vPick > 0.5 ? uCyan : vInk.rgb, body), a);
 }
 `
 

@@ -394,7 +394,26 @@ func parsePath(body []byte) (*Path, error) {
 			out.Line = append(out.Line, [5]float64{t, lat, lon, alt, ground})
 		}
 	}
+	out.Line = steady(out.Line)
 	return out, nil
+}
+
+// steady leaves out heights that no aircraft could have reached since the
+// report before. A single wrong one would draw a fall of five kilometres.
+func steady(l [][5]float64) [][5]float64 {
+	rate := func(a, b [5]float64) float64 { return math.Abs(b[3]-a[3]) / math.Max(1, b[0]-a[0]) }
+	const most = 60 // metres a second, more than twice the fastest descent of an airliner
+	out := make([][5]float64, 0, len(l))
+	for i, p := range l {
+		if n := len(out); n > 0 && i+1 < len(l) {
+			a, b := out[n-1], l[i+1]
+			if math.Abs(p[3]-a[3]) > 900 && math.Abs(p[3]-b[3]) > 900 && (rate(a, p) > most || rate(p, b) > most) && rate(a, b) < most {
+				continue
+			}
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // FetchPath asks OpenSky for the way flown so far. It keeps a second purse of

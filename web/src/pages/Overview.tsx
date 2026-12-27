@@ -1,36 +1,25 @@
-import { createMemo, createResource, createSignal, For, Show, type JSX } from 'solid-js'
-import type { Advice, Airports, Buoys, City, Entry, Ev, Faa, Feed, Fleet, Guide as Local, Ice, Kev, Kind, Launch, Metar, Nino, Series, Sigmet, Station, Uprooted, Warming, Wiki } from '../lib/types'
+import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
+import type { Advice, Airports, Buoys, City, Entry, Ev, Faa, Feed, Guide as Local, Ice, Kev, Kind, Launch, Metar, Nino, Series, Sigmet, Station, Uprooted, Warming, Wiki } from '../lib/types'
 import { ADVICE, adviceLevel, briefly, factOf, numbersOf } from '../lib/facts'
 import { airportName, CATEGORIES, CATEGORY, hazard, inCountry, nearestReport } from '../lib/flying'
 import { ago, airInk, aqi, clock, compass, describeAge, isoDay, measure, num, plural, short, signed, sky, span, stormScale, utc, utcDay, xrayClass } from '../lib/fmt'
 import { moon, moonPath, nextMoon, nextPass, timed } from '../lib/heavens'
 import { homeCity, nearHome } from '../lib/home'
-import { PAGE } from '../lib/icons'
 import { population, worldPopulation } from '../lib/people'
 import { AMBER, INK, LEVEL_INK, RED } from '../lib/theme'
 import { isOn, toggle } from '../lib/tuner'
 import {
-  activeAll, alerts, analysis, asleep, beat, blind, boot, chooseCity, chooseEvent, chooseTheatre, cityNow, countryName, data, events, fed, feeds, follow, get, inScope, inTrouble, journal, live, liveFeeds, newsrooms, none, now, place, rev, safety, setPage, settings, stats, theatre, time, type Page,
+  activeAll, alerts, analysis, asleep, beat, blind, boot, chooseCity, chooseEvent, chooseTheatre, cityNow, countryName, data, events, fed, feeds, follow, get, inScope, inTrouble, journal, live, liveFeeds, newsrooms, none, now, place, rev, safety, setPage, settings, stats, theatre, time,
 } from '../state'
 import { useWidth, Glyph, Icon, Live } from '../ui/bits'
+import { Kv, Tile } from '../ui/tile'
+import { ailing, services } from '../lib/services'
+import { EconomyTile, FlightTile, hasGrid, MarketTile, MoneyTile, PowerTile, ShipTile } from './tiles'
 import { Spark, type Pt } from '../ui/chart'
 import { Steps } from '../ui/safe'
 import { nth, PLAY, STOP } from '../ui/Strip'
 import { Bands } from './Fire'
 import { json2satrec } from 'satellite.js'
-
-/** One small instrument. Its name opens the page that has the rest. */
-function Tile(p: { name: string; page: Page; side?: JSX.Element; wide?: boolean; full?: boolean; go?: () => void; children: JSX.Element }) {
-  return (
-    <section class="tile" classList={{ wide: p.wide, full: p.full }} aria-label={p.name}>
-      <header><button onClick={() => (p.go ? p.go() : setPage(p.page))} title={PAGE[p.page].about}><Icon d={PAGE[p.page].icon} size={12} /><span class="cut">{p.name}</span></button><span>{p.side}</span></header>
-      {p.children}
-    </section>
-  )
-}
-function Kv(p: { k: JSX.Element; v: JSX.Element; ink?: string; go?: () => void; title?: string }) {
-  return <Show when={p.go} fallback={<div class="kv" title={p.title}><span class="dim">{p.k}</span><span class={p.ink}>{p.v}</span></div>}><button class="kv" title={p.title} onClick={() => p.go!()}><span>{p.k}</span><span class={p.ink}>{p.v}</span></button></Show>
-}
 
 /** Every instrument at a glance, for the world or for the place that is open. */
 export function Overview() {
@@ -50,6 +39,10 @@ export function Overview() {
           <Quakes list={pick('quake')} />
           <Weather storm={pick('storm')} flood={pick('flood')} warn={pick('weather')} drought={pick('drought')} />
           <Stations />
+          <Show when={!local()} fallback={<MoneyTile iso={theatre()!} />}><MarketTile /><EconomyTile /></Show>
+          <FlightTile />
+          <ShipTile />
+          <Show when={!local() || hasGrid(theatre())}><PowerTile /></Show>
           <Show when={!local()} fallback={<Trip iso={theatre()!} />}><Seas tsunami={pick('tsunami', 3)} /></Show>
           <Volcano list={pick('volcano')} />
           <Fires list={pick('fire')} />
@@ -212,7 +205,7 @@ function Seas(p: { tsunami: Ev[] }) {
   return (
     <Tile name="Seas" page="weather" side={buoys() ? plural(buoys()!.id.length, 'buoy') : ''}>
       <Show when={wave() >= 0} fallback={<p class="dim">{asleep('buoys') ? 'The buoys have not reported lately.' : 'Waiting for the buoys.'}</p>}>
-        <div class="big">{num(buoys()!.wave[wave()], 1)}<small>m, highest waves, {at(wave())}</small></div>
+        <div class="big">{num(buoys()!.wave[wave()], 1)}<small title="The highest waves any buoy measures">m waves, {at(wave())}</small></div>
         <Show when={wind() >= 0}><Kv k={`Strongest wind, ${at(wind())}`} v={`${num(buoys()!.wind[wind()])} kt`} /></Show>
         <Show when={warm() >= 0}><Kv k={`Warmest water, ${at(warm())}`} v={`${num(buoys()!.sea[warm()], 1)}°C`} /></Show>
       </Show>
@@ -266,7 +259,6 @@ function Flying() {
   const ports = data<Airports>('airports')
   const warn = data<Sigmet[]>('sigmet')
   const faa = data<Faa[]>('faa')
-  const fleet = data<Fleet>('flights')
   const n = createMemo(() => {
     const m = metar(), out: Record<string, number> = {}
     if (!m) return null
@@ -289,7 +281,6 @@ function Flying() {
       </Show>
       <Show when={!theatre()} fallback={<Show when={theatre() === 'USA' && faa()?.length}><Kv k="FAA delays and closures" v={faa()!.length} ink="l2" go={() => setPage('flying')} /></Show>}>
         <Kv k={by().length ? `Warnings: ${by().slice(0, 2).map(([h]) => hazard(h).toLowerCase()).join(', ')}` : 'Warnings to pilots'} v={warn() ? by().reduce((a, b) => a + b[1], 0) || 'none' : '–'} go={() => setPage('flying')} />
-        <Kv k="Aircraft located" v={fleet() && beat() - fleet()!.t < 3600 ? num(fleet()!.lat.length) : '–'} />
       </Show>
     </Tile>
   )
@@ -363,7 +354,8 @@ function Networks(p: { list: Ev[] }) {
   return (
     <Tile name="Networks" page="networks" side={open().length ? `${open().length} disrupted` : ''}>
       <For each={open().slice(0, 3)} fallback={<p class="dim">{none(`No internet disruption ${theatre() ? 'here' : 'now'}.`, 'outage')}</p>}>{(e) => <Kv k={countryName(e.iso3) || e.title} v={measure(e) || describeAge(e, now()).replace('for ', '')} ink={`l${Math.max(1, e.level)}`} go={() => chooseEvent(e.id)} title={e.why} />}</For>
-      <Show when={!theatre()}><Kv k="Flaws newly exploited" title="Software flaws that attackers were found to use, added by CISA in 7 days" v={kev() ? week() : '–'} go={() => setPage('networks')} /><Show when={kev()?.latest[0]}>{(k) => <Kv k={k().what} v={k().cve.replace('CVE-', '')} title={k().name} go={() => setPage('networks')} />}</Show></Show>
+      <Show when={!theatre()}><Kv k="Flaws newly exploited" title="Software flaws that attackers were found to use, added by CISA in 7 days" v={kev() ? week() : '–'} go={() => setPage('networks')} /><Show when={kev()?.latest[0]}>{(k) => <Kv k={k().what} v={k().cve.replace('CVE-', '')} title={k().name} go={() => setPage('networks')} />}</Show>
+        <Show when={services()?.length}><Kv k={ailing().length ? `Trouble at ${ailing().slice(0, 2).map((s) => s.name).join(', ')}` : 'Online services'} v={`${services()!.length - ailing().length} of ${services()!.length} fine`} ink={ailing().some((s) => s.state !== 'minor') ? 'l2' : ''} title="What large online services say about themselves" go={() => setPage('networks')} /></Show></Show>
     </Tile>
   )
 }

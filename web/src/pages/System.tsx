@@ -101,6 +101,29 @@ function Item(p: { name: string; about: JSX.Element; children: JSX.Element }) {
 }
 const onOff = [['off', 'Off'], ['on', 'On']] as const
 
+/** The one free key that opens more. It goes to the local server, which gives it to nobody but that service. */
+function ShipKey() {
+  const feed = () => feeds.find((f) => f.key === 'aisstream')
+  const [text, setText] = createSignal('')
+  const [say, setSay] = createSignal('')
+  const send = async (value: string) => {
+    const r = await fetch('/api/key/aisstream', { method: 'POST', headers: { 'X-GIOS': '1' }, body: value }).catch(() => null)
+    const answer = await r?.json().catch(() => null)
+    setSay(!r ? 'GIOS did not answer.' : !r.ok ? (answer?.error ?? 'The key was not accepted.') : value ? 'Kept. The first ships should come in within a minute.' : 'Forgotten.')
+    if (r?.ok) setText('')
+  }
+  const has = () => !!feed() && feed()!.state !== 'off'
+  const state = () => (!has() ? '' : feed()!.err ? feed()!.err! : feed()!.count ? `${plural(feed()!.count, 'ship')} heard.` : 'A key is kept.')
+  return (
+    <Item name="Ships on every coast" about={<>Optional. Finland and Norway publish their ships for everybody. For the rest of the world, the volunteers of <Out url="https://aisstream.io/">aisstream.io</Out> share theirs with everyone who signs up there for a free key. It stays in the database on this computer and is sent to aisstream.io alone. <span class={feed()?.err ? 'l2' : 'good'}>{say() || state()}</span></>}>
+      <form class="keys" onSubmit={(e) => { e.preventDefault(); if (text().trim()) void send(text().trim()) }}>
+        <input class="field" style={{ width: '168px' }} type="password" autocomplete="off" placeholder={has() ? 'Another key' : 'Paste the key'} aria-label="Key of aisstream.io" value={text()} onInput={(e) => setText(e.currentTarget.value)} />
+        <Key onPress={() => text().trim() && void send(text().trim())}>Keep</Key><Show when={has()}><Key onPress={() => void send('')}>Forget</Key></Show>
+      </form>
+    </Item>
+  )
+}
+
 /** Kept in this browser window only. */
 function Settings() {
   const auto = createMemo(() => { const named = settings.home; return named ? undefined : homeCity()?.name })
@@ -128,8 +151,9 @@ function Settings() {
       <Item name="First page" about="What the right side shows when GIOS opens.">
         <select class="field" aria-label="First page" onChange={(e) => setSetting('start', e.currentTarget.value as Page)}><For each={PAGES}>{(k) => <option value={k} selected={settings.start === k}>{PAGE[k].name}</option>}</For></select>
       </Item>
+      <ShipKey />
       <Item name="Radio volume" about="Also under the player."><input type="range" min="0" max="1" step="0.02" aria-label="Radio volume" value={settings.volume} onInput={(e) => setVolume(+e.currentTarget.value)} /></Item>
-      <p class="note">Settings stay in this window’s own storage on this computer. What GIOS is, how to read it and what leaves the computer is on the <button class="pick" onClick={() => setPage('about')}>About page</button>.</p>
+      <p class="note">Settings stay in this window’s own storage on this computer, a key in the database of GIOS. What GIOS is, how to read it and what leaves the computer is on the <button class="pick" onClick={() => setPage('about')}>About page</button>.</p>
     </section>
   )
 }

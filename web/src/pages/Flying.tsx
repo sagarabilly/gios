@@ -61,7 +61,7 @@ export function Flying() {
   const middle = (s: Sigmet) => [s.area.reduce((a, b) => a + b[1], 0) / s.area.length, s.area.reduce((a, b) => a + b[0], 0) / s.area.length] as const
   return (
     <>
-      <div class="head"><h2>Flying</h2><span class="dim cut">{place() || 'Worldwide'}</span><span class="fill" /><Choice<Sort> label="Sort" value={by()} onPick={setSort} options={[['worst', 'Worst'], ['known', 'Known'], ['windy', 'Wind'], ['hot', 'Hot'], ['cold', 'Cold']]} /></div>
+      <div class="head"><h2>Airports</h2><span class="dim cut">{place() || 'Worldwide'}</span><span class="fill" /><Choice<Sort> label="Sort" value={by()} onPick={setSort} options={[['worst', 'Worst'], ['known', 'Known'], ['windy', 'Wind'], ['hot', 'Hot'], ['cold', 'Cold']]} /></div>
       <div class="scroll"><div class="page">
         <div class="quad">
           <div><span>Airports reporting</span><b>{metar() ? num(here().length) : '–'}</b></div>

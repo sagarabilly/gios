@@ -440,7 +440,7 @@ func (h *Hub) persist() {
 		health[k] = *v
 	}
 	h.mu.RUnlock()
-	h.flush()
+	h.flush(brief)
 	h.save("health", health)
 	h.save("runs", runs)
 	h.save("since", since)

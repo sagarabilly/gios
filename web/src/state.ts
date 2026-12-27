@@ -67,6 +67,10 @@ export const event = (id: string | null | undefined) => (rev(), id ? events.get(
 export interface Notice { ev: Ev; at: number; raised: boolean }
 /** Events that appeared, or became more serious, since this window opened. */
 export const [notices, setNotices] = createSignal<Notice[]>([])
+/** Prices that just moved: when, and for each its name, the price and the change of the day in percent. */
+export interface Tick { t: number; q: [id: string, p: number, d: number | null][] }
+const tickers = new Set<(m: Tick) => void>()
+export const onTick = (f: (m: Tick) => void) => (tickers.add(f), () => void tickers.delete(f))
 const watchers = new Set<(n: Notice) => void>()
 export const onNotice = (f: (n: Notice) => void) => (watchers.add(f), () => void watchers.delete(f))
 
@@ -247,7 +251,7 @@ export const [playing, setPlaying] = createSignal<{ id: string; title: string }>
 
 // ------------------------------------------------------------- selection
 
-export const PAGES = ['overview', 'alerts', 'links', 'seismic', 'weather', 'fire', 'flying', 'planet', 'space', 'society', 'networks', 'guide', 'radio', 'report', 'log', 'system', 'about'] as const
+export const PAGES = ['overview', 'alerts', 'links', 'seismic', 'weather', 'fire', 'flights', 'flying', 'shipping', 'planet', 'space', 'society', 'markets', 'power', 'networks', 'guide', 'radio', 'report', 'log', 'system', 'about'] as const
 export type Page = (typeof PAGES)[number]
 /** What the user has set, kept in this browser and nowhere else. */
 export interface Settings {
@@ -447,13 +451,14 @@ export interface Layers {
   clouds: boolean; night: boolean; borders: boolean; wind: boolean; isobars: boolean; aurora: boolean
   fires: boolean; flights: boolean; sats: boolean; links: boolean; labels: boolean; graticule: boolean
   plates: boolean; volcanoes: boolean; airports: boolean; sigmets: boolean; sea: boolean; marks: boolean
+  ships: boolean; harbours: boolean; exchanges: boolean; grids: boolean
   /** One set of satellite measurements laid over the map, and one fact by which countries are shaded. */
   overlay: string; shade: string
 }
 const defaults: Layers = {
   base: 'tactical', field: 'none', clouds: true, night: true, borders: true, wind: true, isobars: false, aurora: true,
   fires: true, flights: true, sats: false, links: true, labels: true, graticule: true,
-  plates: false, volcanoes: false, airports: false, sigmets: false, sea: false, marks: true, overlay: '', shade: '',
+  plates: false, volcanoes: false, airports: false, sigmets: false, sea: false, marks: true, ships: false, harbours: false, exchanges: false, grids: false, overlay: '', shade: '',
 }
 const [chosen, setChosen] = createStore<Layers>(recall('gios.layers', defaults))
 /** What each page adds to the globe or clears away while it is open. */
@@ -461,10 +466,14 @@ export const PAGE_LAYERS: Partial<Record<Page, Partial<Layers>>> = {
   seismic: { plates: true, volcanoes: true, wind: false, fires: false, flights: false },
   weather: { sea: true, flights: false, fires: false },
   fire: { flights: false, wind: true },
+  flights: { flights: true, marks: false, links: false, fires: false, wind: false, clouds: false },
   flying: { airports: true, sigmets: true, flights: true, fires: false, wind: false },
+  shipping: { ships: true, harbours: true, marks: false, links: false, fires: false, flights: false, wind: false, clouds: false },
   planet: { overlay: 'sst', clouds: false, wind: false, fires: false, flights: false, aurora: false },
   space: { sats: true, aurora: true, flights: false, fires: false, wind: false },
   society: { flights: false, wind: false, fires: false },
+  markets: { exchanges: true, marks: false, links: false, fires: false, flights: false, wind: false, clouds: false },
+  power: { grids: true, marks: false, links: false, fires: false, flights: false, wind: true, clouds: false },
   guide: { shade: 'advice', clouds: false, wind: false, fires: false, flights: false },
 }
 /** Changes made by hand while a page is open. They last until another page is opened. */
@@ -551,6 +560,7 @@ export async function connect() {
   es.addEventListener('analysis', () => void get<Analysis | null>('/api/analysis').then(setAnalysis, () => {}))
   es.addEventListener('report', () => void refreshReports())
   es.addEventListener('log', (m) => write(JSON.parse(m.data)))
+  es.addEventListener('tick', (m) => { const t = JSON.parse(m.data) as Tick; for (const f of tickers) f(t) })
   es.addEventListener('playing', (m) => setPlaying(JSON.parse(m.data)))
   es.onerror = () => setLink('lost')
 }

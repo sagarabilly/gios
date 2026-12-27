@@ -1,9 +1,9 @@
 import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js'
-import type { Advice, Airports, Buoys, Ev, Fleet, Gauge, Land, Launch, Metar, Peak, Sigmet, Theatre } from '../lib/types'
+import type { Advice, Airport, Airports, Buoys, Ev, Gauge, Land, Launch, Metar, Peak, Sigmet, Straits, Theatre, WxShips } from '../lib/types'
 import { coords, isoDay, num, plural, stamp, utcDay } from '../lib/fmt'
 import { pictureDate } from '../lib/overlays'
 import { shading, table } from '../lib/shading'
-import { distance, EARTH_KM, vec } from '../lib/sphere'
+import { distance, EARTH_KM, latlon, RAD, vec, wrap } from '../lib/sphere'
 import { CityMap } from '../city/CityMap'
 import { calm, theme } from '../lib/theme'
 import { homeCity } from '../lib/home'
@@ -13,14 +13,26 @@ import {
   beat, alerts, binary, boot, chooseCity, chooseEvent, chooseTheatre, city, cityMap, data, drawn, event, events, hours, inScope,
   kinds, land, layerList, layers, live, minLevel, now, page, playhead, relation, rev, selected, setCityMap, setLayer, setPage, setPlayhead, stats, theatre, theatreInfo, time,
 } from '../state'
-import { setPort } from '../lib/chosen'
+import { exchange, harbour, marketView, plane, seaView, setExchange, setGrid, setHarbour, setMarketView, setPlane, setPort, setSeaView, setShip, setStrait, ship, strait } from '../lib/chosen'
+import { exchanges, openNow } from '../lib/market'
+import { grids } from '../lib/power'
+import { goalOf, ports, ships } from '../lib/sea'
+import { closeUp, code, course, setCloseUp, setTailing, sky, tailing, trail } from '../lib/sky'
 import { Choice, Key } from './bits'
 import { FilterSheet, Legends, LayerSheet } from './Layers'
 import { Pinned, Tip } from './Tip'
 
 let globe: Globe | null = null
 /** Look at a place from the globe's current view, without changing the selection. */
-export const lookAt = (lat: number, lon: number, alt?: number) => globe?.flyTo(lat, lon, alt)
+export const lookAt = (lat: number, lon: number, alt?: number) => { setTailing(false); globe?.flyTo(lat, lon, alt) }
+/** Go back far enough to see all of these places at once. */
+export function fitAll(of: { lat: number; lon: number }[]) {
+  if (!of.length) return
+  setTailing(false)
+  const [lat, lon] = latlon(of.map((p) => vec(p.lat, p.lon)).reduce((a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]))
+  const far = Math.max(...of.map((p) => distance(lat, lon, p.lat, p.lon))) / EARTH_KM
+  globe?.flyTo(lat, lon, Math.max(0.1, Math.min(2.8, far * 3.4)))
+}
 
 const reach = (e: Ev) => (e.r && e.r > 100 ? Math.max(0.35, Math.min(1.8, (e.r / EARTH_KM) * 5)) : { quake: 0.6, storm: 1.1, space: 3, news: 1.2, outage: 1.2 }[e.kind as string] ?? 0.7)
 
@@ -31,7 +43,6 @@ export function Scope() {
   const [pinned, setPinned] = createSignal<Target | null>(null)
   const [sheet, setSheet] = createSignal<'' | 'layers' | 'filter'>('')
   const [patrol, setPatrol] = createSignal(false)
-  const [plane, setPlane] = createSignal(-1)
   const [up, setUp] = createSignal(false)
 
   // Values that change once a day, not once a second as the clock does.
@@ -40,24 +51,44 @@ export function Scope() {
   const shade = createMemo(() => (layers.shade ? shading(layers.shade, stats(), layers.shade === 'advice' ? data<Record<string, Advice>>('advice')() : undefined) : null))
 
   onMount(() => {
-    const g = (globe = new Globe(canvas, glass, untrack(layerList)))
+    // Ships that measure the weather are in the way where ports or straits are looked at.
+    const shown = () => ({ ...layerList(), wxships: layers.sea || (layers.ships && (page() !== 'shipping' || seaView() === 'ships')) })
+    const g = (globe = new Globe(canvas, glass, untrack(shown)))
     if (import.meta.env.DEV) (window as any).globe = g
     const o = new ResizeObserver(() => g.resize(box.clientWidth, box.clientHeight))
     o.observe(box)
     g.onHover = (t, x, y) => setTip(t ? { t, x, y } : null)
     g.onView = () => setPatrol(false)
+    g.onDrag = () => setTailing(false)
     g.onReady = () => setUp(true)
     g.onPick = (t) => {
       const same = pinned() && t && JSON.stringify(pinned()) === JSON.stringify(t)
-      setPinned(t && !same && ['buoy', 'gauge', 'peak', 'pad', 'sigmet', 'sat'].includes(t.type) ? t : null)
+      setPinned(t && !same && ['buoy', 'gauge', 'peak', 'pad', 'sigmet', 'sat', 'wxship'].includes(t.type) ? t : null)
       g.chooseSat(t?.type === 'sat' && !same ? t.i : -1)
       if (!t) return void chooseEvent(null)
       if (t.type === 'event') chooseEvent(t.ev.id)
       else if (t.type === 'city') chooseCity(t.city)
       else if (t.type === 'plane') {
-        const i = plane() === t.i ? -1 : t.i
-        setPlane(i)
-        g.choosePlane(i)
+        setPlane(plane() === t.hex ? null : t.hex)
+        if (plane()) setPage('flights')
+      } else if (t.type === 'ship') {
+        setShip(ship() === t.id ? null : t.id)
+        if (ship()) (setSeaView('ships'), setPage('shipping'))
+      } else if (t.type === 'harbour') {
+        setHarbour(g.harbours!.id[t.i])
+        setSeaView('ports')
+        setPage('shipping')
+      } else if (t.type === 'strait') {
+        setStrait(t.strait.id)
+        setSeaView('straits')
+        setPage('shipping')
+      } else if (t.type === 'exchange') {
+        setExchange(t.exchange.code)
+        setMarketView('hours')
+        setPage('markets')
+      } else if (t.type === 'grid') {
+        setGrid(t.grid.id)
+        setPage('power')
       } else if (t.type === 'port') {
         setPort(g.metar!.id[t.i])
         setPage('flying')
@@ -88,7 +119,7 @@ export function Scope() {
     })
     createEffect(() => {
       const o = layers.overlay
-      g.apply(layerList(), day(), o && boot() ? { source: `${o}/${picture()}`, max: boot()!.layers[o]?.max ?? 5 } : null)
+      g.apply(shown(), day(), o && boot() ? { source: `${o}/${picture()}`, max: boot()!.layers[o]?.max ?? 5 } : null)
     })
     createEffect(on(theme, () => g.dye(), { defer: true }))
     createEffect(() => { const s = shade(), b = boot(); if (b) g.setShade(s && table(s, b.ids)) })
@@ -175,9 +206,40 @@ export function Scope() {
     createEffect(() => { const b = layers.aurora && binary('aurora')(); if (b) g.setAurora(b) })
     createEffect(() => { const b = binary('gfs')(); if (b) g.setGrid(b) })
     createEffect(() => { const b = layers.fires && binary('fires')(); if (b) g.setFires(b) })
+    createEffect(() => { const f = layers.flights && sky(); if (f) g.setFleet(f) })
+    createEffect(() => g.choosePlane(plane()))
     createEffect(() => {
-      const f = layers.flights && data<Fleet>('flights')()
-      if (f) (setPlane(-1), g.setFleet(f))
+      if (!plane() || !live()) return g.setRoute(null)
+      const w = course(), end = (a: Airport | null) => a && { lat: a.lat, lon: a.lon, name: `${code(a)} ${a.city || a.name}` }
+      g.setRoute({ at: w.at, from: end(w.from), to: end(w.to), line: trail().filter((p) => !p[4]).map((p) => [p[1], p[2]]) })
+    })
+    createEffect(() => (g.tail = tailing() ? () => { const i = g.fleet?.hex.indexOf(plane()!) ?? -1; return i >= 0 ? g.planeAt(i) : course().at } : null))
+    // From near, the aircraft in view are asked for again and again. The view has to rest first.
+    createEffect(() => {
+      const v = view()
+      if (!layers.flights || !live() || v.alt > 0.34 || (cityMap() && city())) return void setCloseUp(null)
+      const old = untrack(closeUp)?.split(' ').map(Number)
+      if (old && Math.hypot(old[0] - v.lat, wrap(old[1] - v.lon) * Math.cos(v.lat * RAD)) < 0.9) return
+      const t = setTimeout(() => setCloseUp(`${Math.round(g.view.lat)} ${Math.round(g.view.lon)}`), 600)
+      onCleanup(() => clearTimeout(t))
+    })
+    createEffect(() => { const s = layers.ships && ships(); if (s) g.setShips(s) })
+    createEffect(() => g.chooseShip(ship()))
+    createEffect(() => {
+      const s = ships(), i = s && ship() !== null && layers.ships ? s.id.indexOf(ship()!) : -1, to = i >= 0 ? goalOf(s!, i) : null
+      g.goal = to?.at ? { lat: to.at[0], lon: to.at[1], name: to.name } : null
+      g.poke()
+    })
+    createEffect(() => { const w = (layers.ships || layers.sea) && data<WxShips>('wxships')(); if (w) g.setWxShips(w) })
+    createEffect(() => { const p = layers.harbours && ports(); if (p) g.setHarbours(p) })
+    createEffect(() => { const s = layers.harbours && data<Straits>('straits')(); if (s) g.setStraits(s.of) })
+    createEffect(() => { const x = layers.exchanges && exchanges(); if (x) (openNow(), g.setExchanges(x)) })
+    createEffect(() => { const l = layers.grids && grids(); if (l) g.setPower(l) })
+    // What the open page shows in detail is ringed.
+    createEffect(() => {
+      const p = page(), s = strait() && data<Straits>('straits')()?.of.find((x) => x.id === strait()), h = harbour() ? (ports()?.id.indexOf(harbour()!) ?? -1) : -1, x = exchange() && exchanges()?.find((e) => e.code === exchange())
+      g.ringed = p === 'shipping' && seaView() === 'straits' && s ? { lat: s.lat, lon: s.lon, r: 13 } : p === 'shipping' && seaView() === 'ports' && h >= 0 ? { lat: ports()!.lat[h], lon: ports()!.lon[h], r: 8 + Math.sqrt(ports()!.year[h]) * 0.05 } : p === 'markets' && marketView() === 'hours' && x ? { lat: x.lat, lon: x.lon, r: 9 } : null
+      g.poke()
     })
     createEffect(() => { const s = layers.sats && data<Record<string, any>[]>('satellites')(); if (s) g.sats.set(s) })
     // Arrive facing home, or at least the reader's side of the planet.
@@ -188,6 +250,8 @@ export function Scope() {
 
   // What was pinned belongs to the page's layers, which may be gone on the next one.
   createEffect(on(page, () => { setTip(null); setPinned(null); globe?.chooseSat(-1) }, { defer: true }))
+  // An aircraft is followed until something else is looked at.
+  createEffect(on([page, theatre, city, selected, relation], () => setTailing(false), { defer: true }))
 
   /** Patrol visits the most serious events in turn, for a screen on the wall. */
   createEffect(() => {
@@ -239,7 +303,7 @@ export function Scope() {
 
       <div class="keys" style={{ position: 'absolute', right: '10px', bottom: '10px' }}>
         <Key on={patrol()} onPress={() => setPatrol(!patrol())} title="Visit the most serious events one after another">Patrol</Key>
-        <Key onPress={() => { chooseTheatre(null); chooseEvent(null); globe?.flyTo(globe.view.lat * 0.4, globe.view.lon, globe.fit()) }}>Whole Earth</Key>
+        <Key onPress={() => { chooseTheatre(null); chooseEvent(null); setTailing(false); globe?.flyTo(globe.view.lat * 0.4, globe.view.lon, globe.fit()) }}>Whole Earth</Key>
         <Key class="icon" label="Zoom in" onPress={() => globe?.zoom(0.7)}>+</Key>
         <Key class="icon" label="Zoom out" onPress={() => globe?.zoom(1.4)}>−</Key>
       </div>

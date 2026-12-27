@@ -152,6 +152,8 @@ export type Tones = ReturnType<typeof tones>
 function scales(t: Core, c: Tones) {
   const dark = t.scheme === 'dark'
   return {
+    /** Cargo ships, tankers and passenger ships, told apart from each other wherever they lie on the map. */
+    ships: dark ? ['#3987e5', '#c98500', '#d55181'] : ['#2a78d6', '#eb6834', '#4a3aa7'],
     /** By level: information, advisory, caution, warning. */
     level: [c.dim, c.ink, c.amber, c.red] as const,
     /** The same, but calm enough to fill an area. */

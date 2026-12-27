@@ -301,7 +301,11 @@ func (h *Hub) ingest(s *sources.Source, r *sources.Result) int {
 		h.trouble("storing samples from %s: %v", s.ID, err)
 	}
 	for name, b := range r.Blobs {
-		h.shelve(name, b, now)
+		if b.Brief && s.Every < seldom {
+			h.shelve(name, b, now)
+		} else {
+			h.write(name, b)
+		}
 		h.push("blob", map[string]any{"name": name, "at": b.At})
 		h.remark(name, was[name], b.Data)
 	}
@@ -317,40 +321,47 @@ func (h *Hub) ingest(s *sources.Source, r *sources.Result) int {
 	return len(changed)
 }
 
-// brief is how often a data set that keeps changing is written to disk.
-const brief = 900
+// A data set that keeps changing goes to disk once in a while, unless it has
+// just got something from a feed that comes seldom: after a restart that would
+// be missing until its next time.
+const (
+	brief  = 900 // seconds
+	seldom = 30 * time.Minute
+)
 
-// shelve writes a data set to disk, for the next start.
+// shelve writes a data set to disk, or holds it back if that was just done.
 func (h *Hub) shelve(name string, b sources.Blob, now int64) {
-	if b.Brief {
-		h.mu.Lock()
-		wait := now-h.saved[name] < brief
-		if !wait {
-			h.saved[name] = now
-		}
-		h.mu.Unlock()
-		if wait {
-			return
-		}
+	h.mu.Lock()
+	wait := now-h.saved[name] < brief
+	if !wait {
+		h.saved[name] = now
 	}
+	h.mu.Unlock()
+	if !wait {
+		h.write(name, b)
+	}
+}
+
+// write keeps a data set for the next start.
+func (h *Hub) write(name string, b sources.Blob) {
 	if err := h.env.Store.SetKV("blob:"+name, b.At, append([]byte(b.Type+"\n"), b.Data...)); err != nil {
 		h.trouble("storing %s: %v", name, err)
 	}
 }
 
-// flush writes what shelve has held back for a while.
-func (h *Hub) flush() {
+// flush writes what has been held back for so many seconds.
+func (h *Hub) flush(held int64) {
 	late := map[string]sources.Blob{}
 	now := h.now()
-	h.mu.RLock()
+	h.mu.Lock()
 	for name, at := range h.saved {
-		if b := h.blobs[name]; now-at >= brief && b.At > at {
-			late[name] = b
+		if b := h.blobs[name]; now-at >= held && b.At > at {
+			late[name], h.saved[name] = b, now
 		}
 	}
-	h.mu.RUnlock()
+	h.mu.Unlock()
 	for name, b := range late {
-		h.shelve(name, b, now)
+		h.write(name, b)
 	}
 }
 
@@ -716,6 +727,7 @@ func (h *Hub) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			wg.Wait()
+			h.flush(0)
 			h.persist()
 			return
 		case <-h.kick:

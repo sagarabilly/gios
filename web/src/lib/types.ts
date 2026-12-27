@@ -54,7 +54,7 @@ export interface Picture { max: number; step: '' | 'day' | 'half'; lag: number }
 /** Any country on Earth. The twelve monitored ones also have their cities, as a Theatre. */
 export interface Land extends Omit<Theatre, 'cities'> { polys: [number, number][][][] }
 export interface Boot {
-  now: number; theatres: Theatre[]; countries: Record<string, string>; ids: Record<number, string>
+  now: number; theatres: Theatre[]; countries: Record<string, string>; ids: Record<number, string>; iso2: Record<string, string>
   spots: [iso3: string, lat: number, lon: number, rank: number][]
   kinds: KindInfo[]; outlets: string[]; layers: Record<string, Picture>
 }
@@ -159,6 +159,8 @@ export interface Story { t: number; text: string; url: string; from: string; ban
 export interface Ships {
   t: number; src: string[]; id: number[]; name: string[]; call: string[]; imo: number[]; flag: string[]; kind: number[]; lat: number[]; lon: number[]; spd: number[]; trk: number[]; hdg: number[]
   nav: number[]; dest: string[]; eta: string[]; len: number[]; wid: number[]; dr: number[]; age: number[]; from: number[]
+  /** The row of `goals` that each ship is bound for, or -1. */
+  to?: number[]; goals?: { name: string; iso3?: string; at?: [lat: number, lon: number] }[]
 }
 export interface WxShips { t: number; lat: number[]; lon: number[]; wind: N[]; dir: N[]; wave: N[]; hpa: N[]; air: N[]; sea: N[] }
 export interface Strait { id: string; name: string; lat: number; lon: number; n: number[]; tank: number[]; box: number[]; cap: number[]; then: number; thencap: number; usual: number; goods: string[] | null }
@@ -178,11 +180,11 @@ export interface Waterway { id: string; name: string; iso3: string; lat: number;
 
 export interface Airport { icao: string; iata?: string; name: string; city?: string; iso2?: string; lat: number; lon: number; ft?: number }
 export interface Airline { icao: string; iata?: string; name: string }
-export interface Seen { hex: string; call: string; type?: string; reg?: string; fl: N; gs: number; trk: number; vs: number; lat: number; lon: number; age: number; emerg?: string; mil?: boolean; sq?: string; org?: string; dst?: string }
+export interface Seen { hex: string; call: string; type?: string; reg?: string; fl: number; gs: N; trk: N; vs: N; lat: number; lon: number; age: number; emerg?: boolean; mil?: boolean; sq?: string; org?: string; dst?: string }
 export interface Sky { t: number; ac: Seen[]; ports: Record<string, Airport> }
 export interface Plane {
-  t: number; hex: string; heard: number; call: string; type?: string; about?: string; reg?: string; year?: number; ground?: boolean; ft: N; set?: N; gs: N; mach?: N; trk: N; vs: N; wind?: N; dir?: N; out?: N
-  lat: number; lon: number; age: number; sq?: string; alarm?: string; mil?: boolean; airline?: Airline; route?: Airport[]; org?: string; dst?: string
+  t: number; hex: string; heard: boolean; call: string; type?: string; about?: string; reg?: string; year?: string; ground?: boolean; ft: N; set?: N; gs: N; mach?: N; trk: N; vs: N; wind?: N; dir?: N; out?: N
+  lat: N; lon: N; age: number; sq?: string; alarm?: string; mil?: boolean; airline?: Airline; route?: Airport[]; org?: string; dst?: string
 }
 export interface Path { hex: string; call: string; line: [t: number, lat: number, lon: number, m: number, ground: number][] }
 export interface FlightOf { call: string; airline?: Airline; route: Airport[]; plane?: Plane }

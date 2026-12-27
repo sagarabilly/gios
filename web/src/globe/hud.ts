@@ -1,8 +1,12 @@
-import type { City, Ev } from '../lib/types'
+import type { City, Ev, PowerGrid } from '../lib/types'
 import { coords, measure, num, span } from '../lib/fmt'
 import { hazard } from '../lib/flying'
 import { countdown } from '../lib/heavens'
 import { cover, type Box } from '../lib/cover'
+import { change, trading } from '../lib/market'
+import { complete, parts, PLACE, size, SOURCES } from '../lib/power'
+import { against, empty, lately } from '../lib/sea'
+import { code, feetOf, knots } from '../lib/sky'
 import { bearing, dot, RAD, subsolar, travel, vec, EARTH_KM, type V3 } from '../lib/sphere'
 import { alpha, calm, mix, pen } from '../lib/theme'
 import { crewed } from './sats'
@@ -19,6 +23,8 @@ export class Hud {
   private readonly covered = cover(() => this.canvas.parentElement!)
   /** Cities drawn in the last frame, which are the ones that can be clicked. */
   dots: City[] = []
+  /** Power grids drawn in the last frame, for the same reason. */
+  donuts: { grid: PowerGrid; x: number; y: number; r: number }[] = []
   /** Names of countries, with the monitored ones first and then by how large they are on a map. */
   static lands: { iso: string; name: string; at: V3; rank: number }[] = []
   static focus: string | null = null
@@ -66,19 +72,28 @@ export class Hud {
       const i = id === g.chosen ? -1 : g.events.findIndex((e) => e.id === id)
       if (i >= 0) this.end(g.events[i], g.unit(i))
     }
+    if (g.show.flights && g.live) this.plane()
+    this.donuts = []
+    if (g.show.grids && g.live) this.grids(alt)
     this.cities(alt)
     if (g.show.sats) this.stations()
     if (g.show.labels) {
+      if (g.show.harbours) this.straits(alt)
+      if (g.show.exchanges && g.live) this.exchanges()
+      if (g.show.flights && g.live && alt < 0.17) this.blocks(alt)
+      if (g.show.ships && g.live && alt < 0.09) this.ships(alt)
       this.events(alt)
       if (g.show.sats && g.live) this.pads()
       if (g.show.airports && g.live) this.airports(alt)
+      if (g.show.harbours && alt < 0.7) this.harbours(alt)
       this.countries(alt)
       if (g.show.plates) this.plates(alt)
     }
     if (g.show.isobars && g.live) this.pressure()
     if (alt < 1.2) this.scale()
     if (g.show.sats && g.pickedSat >= 0) this.satellite()
-    if (g.pickedPlane >= 0 && g.fleet && g.show.flights) this.plane()
+    if (g.ringed) this.ring(vec(g.ringed.lat, g.ringed.lon), pen.cyan, g.ringed.r)
+    if (g.goal && g.live) this.bound(g.goal)
     const h = g.hovered
     if (h?.type === 'event' && h.ev.id !== g.chosen) this.ring(vec(h.ev.lat, h.ev.lon), pen.cyan)
     else if (h?.type === 'port') this.ring(vec(g.metar!.lat[h.i], g.metar!.lon[h.i]), pen.cyan, 9)
@@ -87,6 +102,29 @@ export class Hud {
     else if (h?.type === 'peak') this.ring(vec(h.peak.lat, h.peak.lon), pen.cyan, 9)
     else if (h?.type === 'pad') this.ring(vec(h.launch.lat, h.launch.lon), pen.cyan, 11)
     else if (h?.type === 'sigmet') this.area(h.sigmet)
+    else if (h?.type === 'plane') { const i = g.fleet?.hex.indexOf(h.hex) ?? -1; if (i >= 0 && h.hex !== g.pickedPlane) this.ring(vec(...g.planeAt(i)), pen.cyan, 12) }
+    else if (h?.type === 'ship') { const i = g.hulls?.id.indexOf(h.id) ?? -1; if (i >= 0) this.ring(vec(...g.shipAt(i)), pen.cyan, 12) }
+    else if (h?.type === 'wxship') this.ring(vec(g.wxships!.lat[h.i], g.wxships!.lon[h.i]), pen.cyan, 10)
+    else if (h?.type === 'harbour') this.ring(vec(g.harbours!.lat[h.i], g.harbours!.lon[h.i]), pen.cyan, 6 + Math.sqrt(g.harbours!.year[h.i]) * 0.05)
+    else if (h?.type === 'strait') this.ring(vec(h.strait.lat, h.strait.lon), pen.cyan, 12)
+    else if (h?.type === 'exchange') this.ring(vec(h.exchange.lat, h.exchange.lon), pen.cyan, 9)
+    else if (h?.type === 'grid') { const d = this.donuts.find((x) => x.grid.id === h.grid.id); if (d) { c.strokeStyle = pen.cyan; c.lineWidth = 1.5; c.beginPath(); c.arc(d.x, d.y, d.r + 4, 0, 7); c.stroke() } }
+  }
+
+  /** Where the chosen ship is bound for. Nobody knows her way there, so none is drawn. */
+  private bound(goal: { lat: number; lon: number; name: string }) {
+    const { g, c } = this, s = g.project(vec(goal.lat, goal.lon))
+    if (!s) return
+    c.strokeStyle = pen.magenta
+    c.lineWidth = 1.5
+    c.setLineDash([3, 3])
+    c.beginPath()
+    c.arc(s[0], s[1], 8, 0, 7)
+    c.stroke()
+    c.setLineDash([])
+    c.textAlign = 'left'
+    c.font = `700 11px ${FONT}`
+    this.label(goal.name, s, pen.magenta, 13)
   }
 
   /** Rose petals adrift in space around the planet, never in front of it. */
@@ -435,18 +473,163 @@ export class Hud {
     })
   }
 
+  /** The chosen aircraft, and the airports at both ends of its way. */
   private plane() {
-    const { g, c } = this
-    const i = g.pickedPlane, f = g.fleet!
-    const p = g.planeAt(i)
-    const s = g.project(vec(...p))
-    if (!s) return
+    const { g, c } = this, f = g.fleet, r = g.route
     c.textAlign = 'left'
-    c.font = `700 12px ${CODE}`
-    this.text(f.call[i] || 'No callsign', s[0] + 13, s[1] - 14, pen.cyan)
-    c.font = `11px ${NUM}`
-    this.text(`FL${String(Math.round(f.alt[i] / 30.48)).padStart(3, '0')} ${f.vs[i] > 1.5 ? '↑' : f.vs[i] < -1.5 ? '↓' : ' '} ${num(f.spd[i] * 1.944)} kt`, s[0] + 13, s[1], pen.ink)
-    this.text(`${f.from[i]}, fix ${span(Date.now() / 1000 - f.t + f.age[i])} old`, s[0] + 13, s[1] + 14, alpha(pen.dim, 1))
+    for (const [end, ink] of [[r?.from, pen.ink], [r?.to, pen.magenta]] as const) {
+      const s = end && g.project(vec(end.lat, end.lon))
+      if (!s) continue
+      c.strokeStyle = ink
+      c.lineWidth = 1.5
+      c.beginPath()
+      c.arc(s[0], s[1], 4.5, 0, 7)
+      c.stroke()
+      c.font = `700 11px ${FONT}`
+      this.label(end.name, s, ink, 10)
+    }
+    const i = g.pickedPlane && f ? f.hex.indexOf(g.pickedPlane) : -1
+    const at = i >= 0 ? g.planeAt(i) : r?.at
+    const s = g.pickedPlane && at && g.project(vec(...at))
+    if (!s) return
+    if (i < 0) return void this.ring(vec(...at), pen.cyan, 9)
+    this.taken.push([s[0] - 14, s[1] - 14, 28, 28])
+    this.block(s, f!.call[i] || f!.reg[i] || 'No call sign', this.level(i), [code(f!.ports[f!.org[i]], ''), code(f!.ports[f!.dst[i]], '')].filter(Boolean).join(' to ') || f!.type[i] || f!.from[i], true)
+  }
+  private level(i: number) {
+    const f = this.g.fleet!
+    return `${feetOf(f.alt[i])} ft${f.vs[i] > 1.5 ? ' ↑' : f.vs[i] < -1.5 ? ' ↓' : ''}  ${knots(f.spd[i])} kt`
+  }
+  /** Three short lines beside an aircraft or ship, tied to it as on a radar screen. */
+  private block([x, y]: readonly number[], a: string, b: string, d: string, on = false): boolean {
+    const { c } = this
+    c.font = `${on ? 700 : 400} ${on ? 12 : 10.5}px ${CODE}`
+    const wa = c.measureText(a).width
+    c.font = `${on ? 11 : 9.5}px ${NUM}`
+    const step = on ? 14 : 11.5, w = Math.max(wa, c.measureText(b).width, c.measureText(d).width) + 6, n = d ? 3 : 2, h = n * step + 2
+    for (const [dx, dy] of [[17, -h - 3], [17, 5], [-17 - w, -h - 3], [-17 - w, 5]]) {
+      const box: Box = [x + dx - 2, y + dy, w, h]
+      if (!this.free(box)) continue
+      this.taken.push(box)
+      c.strokeStyle = alpha(on ? pen.cyan : pen.dim, 0.7)
+      c.lineWidth = 1
+      c.beginPath()
+      c.moveTo(x + Math.sign(dx) * 8, y + Math.sign(dy + 1) * 5)
+      c.lineTo(dx > 0 ? x + dx - 4 : x + dx + w, y + dy + (dy < 0 ? h - 5 : 6))
+      c.stroke()
+      const top = y + dy + step / 2 + 1
+      c.font = `${on ? 700 : 400} ${on ? 12 : 10.5}px ${CODE}`
+      this.text(a, x + dx, top, on ? pen.cyan : pen.ink)
+      c.font = `${on ? 11 : 9.5}px ${NUM}`
+      this.text(b, x + dx, top + step, on ? pen.ink : pen.title)
+      if (d) this.text(d, x + dx, top + step * 2, on ? pen.title : pen.dim)
+      return true
+    }
+    return false
+  }
+  /** What is within the window, from the middle of the view outwards. */
+  private around(n: number, lat: number[], lon: number[], at: (i: number) => [number, number], alt: number): [number, [number, number]][] {
+    const { g } = this, reach = alt * 40 + 1.6, slant = Math.max(0.2, Math.cos(g.view.lat * RAD))
+    const out: [number, [number, number], number][] = []
+    for (let i = 0; i < n; i++) {
+      if (Math.abs(lat[i] - g.view.lat) > reach || (Math.abs(lon[i] - g.view.lon) % 360) * slant > reach * 1.8) continue
+      const s = g.project(vec(...at(i)))
+      if (s && s[0] > 0 && s[1] > 0 && s[0] < g.width && s[1] < g.height) out.push([i, s, Math.hypot(s[0] - g.width / 2, s[1] - g.height / 2)])
+    }
+    return out.sort((a, b) => a[2] - b[2]).map(([i, s]) => [i, s])
+  }
+  /** Close to the ground every aircraft gets its data block. */
+  private blocks(alt: number) {
+    const { g, c } = this, f = g.fleet
+    if (!f) return
+    c.textAlign = 'left'
+    let n = 0
+    for (const [i, s] of this.around(f.lat.length, f.lat, f.lon, (k) => g.planeAt(k), alt)) {
+      if (f.hex[i] === g.pickedPlane) continue
+      if (this.block(s, f.call[i] || f.reg[i] || f.type[i] || '?', this.level(i), [code(f.ports[f.org[i]], ''), code(f.ports[f.dst[i]], '')].filter(Boolean).join(' to ')) && ++n > 44) return
+    }
+  }
+  private ships(alt: number) {
+    const { g, c } = this, l = g.hulls
+    if (!l) return
+    c.textAlign = 'left'
+    let n = 0
+    for (const [i, s] of this.around(l.id.length, l.lat, l.lon, (k) => g.shipAt(k), alt)) {
+      const on = l.id[i] === g.pickedShip
+      c.font = `${on ? 700 : 400} 10px ${FONT}`
+      if (l.name[i] && this.label(clip(l.name[i], 24), s, on ? pen.cyan : alpha(pen.ink, 0.86), 10) && ++n > 60) return
+    }
+  }
+
+  /** What makes electricity, as a ring that grows with how much is used. */
+  private grids(alt: number) {
+    const { g, c } = this
+    const k = Math.max(0.72, Math.min(1.35, 1.35 - alt * 0.17)), inks = SOURCES.map((s) => s.ink)
+    c.textAlign = 'left'
+    c.lineCap = 'butt'
+    for (const x of g.power) {
+      const at = PLACE[x.id], s = at && g.project(vec(...at))
+      if (!s) continue
+      const r = (6 + Math.sqrt(size(x) / 1000) * 1.7) * k, w = r * 0.5
+      c.fillStyle = alpha(pen.halo, 0.82)
+      c.beginPath()
+      c.arc(s[0], s[1], r + 2, 0, 7)
+      c.fill()
+      const mix = complete(x) ? parts(x) : [size(x)], sum = mix.reduce((a, b) => a + b, 0) || 1
+      c.lineWidth = w
+      let a = -Math.PI / 2
+      mix.forEach((v, i) => {
+        const d = (v / sum) * 2 * Math.PI, gap = mix.length > 1 ? Math.min(d * 0.3, 1.1 / r) : 0
+        if (d > 0) {
+          c.strokeStyle = mix.length > 1 ? inks[i] : pen.off
+          c.beginPath()
+          c.arc(s[0], s[1], r - w / 2, a + gap / 2, a + d - gap / 2)
+          c.stroke()
+        }
+        a += d
+      })
+      this.taken.push([s[0] - r - 1, s[1] - r - 1, r * 2 + 2, r * 2 + 2])
+      this.donuts.push({ grid: x, x: s[0], y: s[1], r })
+    }
+    if (!g.show.labels) return
+    for (const d of this.donuts) {
+      c.font = `10.5px ${FONT}`
+      const gw = size(d.grid) / 1000
+      this.label(`${d.grid.name}  ${num(gw, gw < 9.95 ? 1 : 0)} GW`, [d.x, d.y], pen.ink, d.r + 6)
+    }
+  }
+
+  private straits(alt: number) {
+    const { g, c } = this
+    c.textAlign = 'left'
+    for (const x of g.straits) {
+      const s = g.project(vec(x.lat, x.lon)), k = against(x)
+      if (!s || (alt > 1.6 && x.usual < 40 && k > 0.5)) continue
+      c.font = `10.5px ${FONT}`
+      const day = lately(x.n)
+      this.label(`${x.name.replace(/ ?\bStrait( of)?\b ?/, '')}  ${num(day, day < 20 ? 1 : 0)} a day${Math.abs(k - 1) >= 0.2 ? `, ${change((k - 1) * 100, 0)}` : ''}`, s, empty(x) ? pen.amber : pen.ink, 11)
+    }
+  }
+  /** The largest ports by name, more of them the closer one looks. */
+  private harbours(alt: number) {
+    const { g, c } = this, p = g.harbours
+    if (!p) return
+    c.textAlign = 'left'
+    c.font = `10px ${FONT}`
+    const least = alt > 0.4 ? 9000 : alt > 0.2 ? 2500 : 0
+    let n = 0
+    for (const [i, s] of this.around(p.id.length, p.lat, p.lon, (k) => [p.lat[k], p.lon[k]], alt).sort((a, b) => p.year[b[0]] - p.year[a[0]]))
+      if (p.year[i] >= least && this.label(p.name[i], s, alpha(pen.title, 0.95), 7 + Math.sqrt(p.year[i]) * 0.04) && ++n > 50) return
+  }
+  private exchanges() {
+    const { g, c } = this
+    c.textAlign = 'left'
+    const list = g.exchanges.map((x) => ({ x, on: trading(x, g.time).open })).sort((a, b) => Number(b.on) - Number(a.on))
+    for (const { x, on } of list) {
+      const s = g.project(vec(x.lat, x.lon))
+      c.font = `${on ? 700 : 400} 10.5px ${FONT}`
+      if (s) this.label(x.city, s, on ? pen.green : pen.dim, 9)
+    }
   }
 }
 

@@ -1,15 +1,20 @@
 import { createMemo, For, Match, Show, Switch } from 'solid-js'
-import type { Fleet, Kind, Launch, Level } from '../lib/types'
+import type { Kind, Launch, Level, Straits } from '../lib/types'
 import { num, utc, utcDay } from '../lib/fmt'
 import { CATEGORIES, CATEGORY } from '../lib/flying'
 import { ECONOMY, FACTS, PEOPLE, SERVICES } from '../lib/facts'
 import { KIND_ORDER } from '../lib/glyph'
+import { openNow } from '../lib/market'
 import { OVERLAYS } from '../lib/overlays'
+import { SOURCES } from '../lib/power'
+import { KINDS, ships } from '../lib/sea'
+import { sky } from '../lib/sky'
 import type { Shading } from '../lib/shading'
 import { FIELDS } from '../globe/globe'
 import {
   activeAll, asleep, data, dataAt, hours, inScope, kindInfo, kindOn, layers, live, minLevel, setHours, setKinds, setLayer, setMinLevel, setSetting, settings, toggleKind, WINDOWS, type Layers,
 } from '../state'
+import { pen } from '../lib/theme'
 import { Choice, Glyph, Key, kindName } from './bits'
 import raw from '../lib/legends.json'
 
@@ -26,7 +31,6 @@ function Toggle(p: { k: keyof Layers; name: string; info?: string }) {
 
 export function LayerSheet() {
   const at = (name: string) => (dataAt(name) ? `, as of ${utc(dataAt(name))} UTC` : '')
-  const fleet = data<Fleet>('flights')
   return (
     <div class="sheet">
       <h3>Weather and light</h3>
@@ -48,10 +52,17 @@ export function LayerSheet() {
       </div>
       <h3>In the air and above it</h3>
       <div class="checks">
-        <Toggle k="flights" name="Aircraft" info={fleet() ? `${num(fleet()!.lat.length)} located at ${utc(fleet()!.t)} UTC, moved forward since, so positions are estimates` : undefined} />
+        <Toggle k="flights" name="Aircraft" info={sky() ? `${num(sky()!.lat.length)} located at ${utc(sky()!.t)} UTC, moved forward since, so positions are estimates. Zoom in for a new report every 10 seconds` : undefined} />
         <Toggle k="airports" name="Airports" info={`Coloured by how well one can see there${at('metar')}`} />
         <Toggle k="sigmets" name="Pilot warnings" info={`SIGMETs in force${at('sigmet')}`} />
         <Toggle k="sats" name="Satellites" info="Space stations, bright and weather satellites, and the next rocket launches" />
+      </div>
+      <h3>Trade and power</h3>
+      <div class="checks">
+        <Toggle k="ships" name="Ships" info={ships() ? `${num(ships()!.id.length)} heard at ${utc(ships()!.t)} UTC, and those that report the weather` : 'Ships heard by coast stations, and those that report the weather'} />
+        <Toggle k="harbours" name="Ports, straits" info="As large as their traffic, from IMF PortWatch" />
+        <Toggle k="exchanges" name="Exchanges" info="Lit while they trade" />
+        <Toggle k="grids" name="Power grids" info="What makes the electricity of a grid at this moment" />
       </div>
       <h3>Reference</h3>
       <div class="checks">
@@ -134,6 +145,21 @@ export function Legends(p: { date: string; state: 'here' | 'coming' | 'missing';
       </Show>
       <Show when={layers.airports && live()}>
         <div class="signs"><For each={CATEGORIES}>{(c) => <span title={CATEGORY[c].about}><i style={{ background: CATEGORY[c].ink }} />{c === 'LIFR' ? 'Very low' : CATEGORY[c].name}</span>}</For><Show when={asleep('metar')}><span class="l2">no reports lately</span></Show></div>
+      </Show>
+      <Show when={(layers.ships || layers.sea) && live()}>
+        <div class="signs"><span><svg width="8" height="8" viewBox="0 0 8 8"><path d="M4 .8 7.2 4 4 7.2.8 4Z" fill="none" stroke="var(--water)" stroke-width="1.2" /></svg>ship that measures the weather</span></div>
+      </Show>
+      <Show when={layers.ships && live()}>
+        <div class="signs"><For each={KINDS.slice(0, 4)}>{(k, i) => <span><i style={{ background: k.ink }} />{i() < 3 ? k.name : 'Other ships'}</span>}</For><Show when={asleep('ships-fi', 'ships-no')}><span class="l2">no ships heard lately</span></Show></div>
+      </Show>
+      <Show when={layers.harbours}>
+        <div class="signs"><span>Ports this week <i style={{ background: pen.around[1] }} />quieter</span><span><i style={{ background: 'var(--hull)' }} />as usual</span><span><i style={{ background: pen.around[4] }} />busier</span><Show when={data<Straits>('straits')()}>{(s) => <span>counted until {utcDay(s().t1)}</span>}</Show></div>
+      </Show>
+      <Show when={layers.exchanges && live()}>
+        <div class="signs"><span><i style={{ background: 'var(--green)' }} />trading, {openNow().length}</span><span><i style={{ background: 'var(--dim)', width: '5px', height: '5px' }} />closed</span></div>
+      </Show>
+      <Show when={layers.grids && live()}>
+        <div class="signs" style={{ 'max-width': '400px' }}><For each={SOURCES}>{(s) => <span><i style={{ background: s.ink }} />{s.name.replace('Plants and heat of the Earth', 'Plants, Earth').replace('Oil and unnamed fuels', 'Oil, other fuels')}</span>}</For></div>
       </Show>
       <Show when={layers.sigmets && live()}>
         <div class="signs"><span><i class="line" style={{ background: 'var(--amber)' }} />ash or cyclone</span><span><i class="line" style={{ background: 'var(--ink)', opacity: 0.5 }} />storms, ice, turbulence</span></div>

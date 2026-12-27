@@ -2,6 +2,7 @@ package sources
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"testing"
 )
@@ -16,30 +17,34 @@ func TestFeedNamesAreReal(t *testing.T) {
 	}
 	word := regexp.MustCompile(`["']([a-z0-9-]+)["']`)
 	for _, c := range []struct {
-		file, block string
-		least       int
+		files, block string
+		least        int
 	}{
 		{"../report/facts.go", `\.heard\(([^)]*)\)`, 10},
 		{"../../web/src/state.ts", `(?s)const SPEAKS[^{]*\{(.*?)\n\}`, 20},
-		{"../../web/src/ui/Strip.tsx", `awake\(([^)]*)\)`, 1},
-		{"../../web/src/ui/Strip.tsx", `fed\(([^)]*)\)`, 5},
-		{"../../web/src/pages/Society.tsx", `fed\(([^)]*)\)`, 2},
-		{"../../web/src/pages/Space.tsx", `fed\(([^)]*)\)`, 3},
+		{"../../web/src/ui/Strip.tsx", `\b(?:awake|fed)\(([^)]*)\)`, 5},
+		{"../../web/src/*/*.tsx", `\b(?:asleep|fed)\(([^)]*)\)`, 40},
 	} {
-		b, err := os.ReadFile(c.file)
+		files, err := filepath.Glob(c.files)
 		if err != nil {
 			t.Fatal(err)
 		}
 		n := 0
-		for _, m := range regexp.MustCompile(c.block).FindAllSubmatch(b, -1) {
-			for _, w := range word.FindAllSubmatch(m[1], -1) {
-				if n++; !real[string(w[1])] {
-					t.Errorf("%s speaks of the feed %q, which does not exist", c.file, w[1])
+		for _, file := range files {
+			b, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range regexp.MustCompile(c.block).FindAllSubmatch(b, -1) {
+				for _, w := range word.FindAllSubmatch(m[1], -1) {
+					if n++; !real[string(w[1])] {
+						t.Errorf("%s speaks of the feed %q, which does not exist", file, w[1])
+					}
 				}
 			}
 		}
 		if n < c.least {
-			t.Errorf("%s: only %d feed names found, so this test looks in the wrong place", c.file, n)
+			t.Errorf("%s: only %d feed names found, so this test looks in the wrong place", c.files, n)
 		}
 	}
 }

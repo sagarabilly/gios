@@ -49,7 +49,7 @@ var instruments = []instrument{
 	{"INDA", "India", "MSCI India, 160 companies", "index", "IND", "$", 2, "", "ishares-msci-india-etf-ondo-tokenized", "", ""},
 	{"EWZ", "Brazil", "MSCI Brazil, 45 companies", "index", "BRA", "$", 2, "", "ishares-msci-brazil-etf-ondo-tokenized", "", ""},
 	{"EWY", "South Korea", "MSCI Korea, 80 companies", "index", "KOR", "$", 2, "", "ishares-msci-south-korea-etf-ondo-tokenized", "", ""},
-	{"EEM", "Emerging markets", "1,200 companies of 24 countries", "index", "", "$", 2, "", "ishares-msci-emerging-markets-etf-ondo-tokenized-etf", "", ""},
+	{"EEM", "Emerging", "1,200 companies of 24 countries", "index", "", "$", 2, "", "ishares-msci-emerging-markets-etf-ondo-tokenized-etf", "", ""},
 	{"TLT", "US long bonds", "government bonds of 20 years and more", "index", "USA", "$", 2, "", "ishares-20-year-treasury-bond-etf-ondo-tokenized-etf", "", ""},
 
 	// Companies
@@ -63,7 +63,7 @@ var instruments = []instrument{
 	{"AVGO", "Broadcom", "chips", "share", "USA", "$", 2, "", "broadcom-ondo-tokenized-stock", "", ""},
 	{"SPCX", "SpaceX", "rockets and Starlink", "share", "USA", "$", 2, "SPCXx/USD", "spacex-xstocks", "", ""},
 	{"LLY", "Eli Lilly", "medicines", "share", "USA", "$", 2, "", "eli-lilly-ondo-tokenized-stock", "", ""},
-	{"JPM", "JPMorgan Chase", "bank", "share", "USA", "$", 2, "", "jpmorgan-chase-ondo-tokenized-stock", "", ""},
+	{"JPM", "JPMorgan", "bank", "share", "USA", "$", 2, "", "jpmorgan-chase-ondo-tokenized-stock", "", ""},
 	{"V", "Visa", "payments", "share", "USA", "$", 2, "", "visa-ondo-tokenized-stock", "", ""},
 	{"WMT", "Walmart", "supermarkets", "share", "USA", "$", 2, "", "walmart-ondo-tokenized-stock", "", ""},
 	{"XOM", "Exxon Mobil", "oil and gas", "share", "USA", "$", 2, "", "exxon-mobil-ondo-tokenized-stocks", "", ""},

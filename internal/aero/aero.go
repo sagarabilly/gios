@@ -234,6 +234,9 @@ func Unpack(b []byte) (*Table, error) {
 	if len(t.Of) != t.Len() || len(t.Ends) == 0 || int(t.Ends[len(t.Ends)-1]) != len(t.Ports) {
 		return nil, errors.New("the route table is damaged")
 	}
+	for i := range t.Airports {
+		t.Airports[i].City = city(&t.Airports[i])
+	}
 	t.index()
 	return &t, nil
 }

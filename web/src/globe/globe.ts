@@ -1,7 +1,10 @@
 import * as T from 'three'
 import { countryAt, HIGH, loadCountries, WIDE } from '../lib/countries'
-import type { Airports, Buoys, City, Ev, Fleet, Gauge, Kind, Launch, Metar, Peak, Relation, Sigmet } from '../lib/types'
+import type { Airports, Buoys, City, Ev, Exchange, Gauge, Kind, Launch, Metar, Peak, PortList, PowerGrid, Relation, Ships, Sigmet, Strait, WxShips } from '../lib/types'
 import { CATEGORY, grave } from '../lib/flying'
+import { trading } from '../lib/market'
+import { classOf, empty, lies } from '../lib/sea'
+import type { Craft } from '../lib/sky'
 import { distance, dot, EARTH_KM, greatCircle, latlon, RAD, subsolar, travel, vec, within, wrap, type V3 } from '../lib/sphere'
 import { GLYPHS, KIND_ORDER } from '../lib/glyph'
 import { lasts, levelAt } from '../lib/spell'
@@ -14,7 +17,13 @@ import * as S from './shaders'
 
 export type Target =
   | { type: 'event'; ev: Ev }
-  | { type: 'plane'; i: number }
+  | { type: 'plane'; hex: string }
+  | { type: 'ship'; id: number }
+  | { type: 'wxship'; i: number }
+  | { type: 'harbour'; i: number }
+  | { type: 'strait'; strait: Strait }
+  | { type: 'exchange'; exchange: Exchange }
+  | { type: 'grid'; grid: PowerGrid }
   | { type: 'sat'; i: number }
   | { type: 'city'; city: City }
   | { type: 'country'; id: number }
@@ -31,13 +40,16 @@ export interface Show {
   clouds: boolean; night: boolean; borders: boolean; wind: boolean; isobars: boolean; aurora: boolean
   fires: boolean; flights: boolean; sats: boolean; links: boolean; labels: boolean; graticule: boolean
   plates: boolean; volcanoes: boolean; airports: boolean; sigmets: boolean; sea: boolean; marks: boolean; overlay: string; shade: string
+  ships: boolean; wxships: boolean; harbours: boolean; exchanges: boolean; grids: boolean
 }
 /** Places that are always there, such as airports. Each can be pointed at. */
 interface Spots { at: T.Points; units: V3[]; target: (i: number) => Target }
-type SpotSet = 'peaks' | 'gauges' | 'buoys' | 'ports' | 'pads'
+type SpotSet = 'peaks' | 'gauges' | 'buoys' | 'ports' | 'pads' | 'wxships' | 'harbours' | 'straits' | 'exchanges'
 interface Spot { lat: number; lon: number; ink: string; a: number; form: 0 | 1 | 2 | 3; size: number }
 interface Flight { from: [number, number, number]; to: [number, number, number]; start: number; time: number; hop: number }
 interface Stroke { pts: V3[]; color: [number, number, number]; a: number; width: number; dash?: number }
+/** The way of the chosen aircraft: what it has flown, and between which places. */
+export interface Route { line: [lat: number, lon: number][]; at: [number, number] | null; from: { lat: number; lon: number; name: string } | null; to: { lat: number; lon: number; name: string } | null }
 
 const FOV = 30
 const TAN = Math.tan((FOV / 2) * RAD)
@@ -51,14 +63,28 @@ export class Globe {
   readonly shared: Record<string, T.IUniform>
   events: Ev[] = []
   cities: City[] = []
-  fleet: Fleet | null = null
+  fleet: Craft | null = null
   readonly sats: Sats
   peaks: { lat: number; lon: number; p: number; high: boolean }[] = []
   chosen: string | null = null
   /** Both ends of the chosen link. */
   ends: string[] = []
   hovered: Target | null = null
-  pickedPlane = -1
+  pickedPlane: string | null = null
+  pickedShip: number | null = null
+  hulls: Ships | null = null
+  wxships: WxShips | null = null
+  harbours: PortList | null = null
+  straits: Strait[] = []
+  exchanges: Exchange[] = []
+  power: PowerGrid[] = []
+  route: Route | null = null
+  /** What the open page shows in detail. */
+  ringed: { lat: number; lon: number; r: number } | null = null
+  /** Where the chosen ship is bound for. */
+  goal: { lat: number; lon: number; name: string } | null = null
+  /** What the view stays with, if anything. */
+  tail: (() => [number, number] | null) | null = null
   show: Show
   time = Date.now() / 1000
   live = true
@@ -69,6 +95,8 @@ export class Globe {
   onPick: (t: Target | null) => void = () => {}
   onHover: (t: Target | null, x: number, y: number) => void = () => {}
   onView: () => void = () => {}
+  /** The globe was turned by hand. */
+  onDrag: () => void = () => {}
   /** The globe can be drawn from now on. */
   onReady: () => void = () => {}
 
@@ -85,9 +113,10 @@ export class Globe {
   private readonly marks: T.Mesh
   private readonly rings: T.Mesh
   private readonly planes: T.Mesh
+  private readonly fleetAtSea: T.Mesh
   private readonly embers: T.Points
   private readonly lines: Record<'coast' | 'border' | 'province' | 'isobar' | 'ridge' | 'trench', T.LineSegments>
-  private readonly ribbons: Record<'links' | 'tracks' | 'focus' | 'outline' | 'sigmets' | 'orbit', T.Mesh>
+  private readonly ribbons: Record<'links' | 'tracks' | 'focus' | 'outline' | 'sigmets' | 'orbit' | 'route', T.Mesh>
   private readonly spots: Record<SpotSet, Spots>
   metar: Metar | null = null
   ports: Airports = {}
@@ -162,13 +191,16 @@ export class Globe {
       return add(new T.Mesh(g, mat), order)
     }
     const ribbon = (order: number) => add(new T.Mesh(new T.BufferGeometry(), glass3(S.RIBBON_VERT, S.RIBBON_FRAG)), order)
-    this.ribbons = { outline: ribbon(4), sigmets: ribbon(4.5), tracks: ribbon(5), orbit: ribbon(5.9), links: ribbon(6.5), focus: ribbon(8) }
+    this.ribbons = { outline: ribbon(4), sigmets: ribbon(4.5), tracks: ribbon(5), route: ribbon(5.42), orbit: ribbon(5.9), links: ribbon(6.5), focus: ribbon(8) }
     const spots = (order: number, target: Spots['target']): Spots => ({ at: add(new T.Points(new T.BufferGeometry(), glass3(S.SPOT_VERT, S.SPOT_FRAG, { uZoom: u(1), uAlpha: u(1) })), order), units: [], target })
     this.spots = {
       peaks: spots(5.1, (i) => ({ type: 'peak', peak: this.peakList[i] })), gauges: spots(5.2, (i) => ({ type: 'gauge', gauge: this.gaugeList[i] })), buoys: spots(5.3, (i) => ({ type: 'buoy', i: this.buoyRows[i] })),
       ports: spots(5.4, (i) => ({ type: 'port', i: this.portRows[i] })), pads: spots(6.1, (i) => ({ type: 'pad', launch: this.launches[i] })),
+      harbours: spots(5.05, (i) => ({ type: 'harbour', i: this.harbourRows[i] })), wxships: spots(5.25, (i) => ({ type: 'wxship', i })),
+      straits: spots(5.6, (i) => ({ type: 'strait', strait: this.straits[i] })), exchanges: spots(5.7, (i) => ({ type: 'exchange', exchange: this.exchanges[i] })),
     }
-    this.planes = swarm(glass3(S.PLANE_VERT, S.PLANE_FRAG, { uSince: u(0), uScale: u(1), uDim: u(0.5) }), 5.5)
+    this.fleetAtSea = swarm(glass3(S.SHIP_VERT, S.SHIP_FRAG, { uSince: u(0), uScale: u(1) }), 5.45)
+    this.planes = swarm(glass3(S.PLANE_VERT, S.PLANE_FRAG, { uSince: u(0), uScale: u(1), uDim: u(0.5), uForm: u(0) }), 5.5)
     this.sats = new Sats(glass3(S.SAT_VERT, S.SAT_FRAG, { uSince: u(0) }))
     add(this.sats.points, 6)
     this.rings = swarm(glass3(S.RING_VERT, S.RING_FRAG), 6.2)
@@ -187,8 +219,8 @@ export class Globe {
     const u = this.shared, g = pen.globe
     const set = (k: string, hex: string) => (u[k].value as T.Vector3).set(...rgb(hex))
     for (const [k, hex] of Object.entries({
-      uSky: g.space, uSea0: g.sea[0], uSea1: g.sea[1], uLand0: g.land[0], uLand1: g.land[1], uLamp: g.lamp, uCloudInk: g.cloud, uGridInk: g.grid, uAir: g.air, uWindInk: g.wind, uPlane: g.plane,
-      uGlow: pen.glow, uVoid: pen.void, uAuroraInk: pen.aurora, uHalo: pen.halo, uCyan: pen.cyan, uInk: pen.ink, uSat: mix(g.plane, pen.cyan, 0.3),
+      uSky: g.space, uSea0: g.sea[0], uSea1: g.sea[1], uLand0: g.land[0], uLand1: g.land[1], uLamp: g.lamp, uCloudInk: g.cloud, uGridInk: g.grid, uAir: g.air, uWindInk: g.wind,
+      uGlow: pen.glow, uVoid: pen.void, uAuroraInk: pen.aurora, uHalo: pen.halo, uCyan: pen.cyan, uInk: pen.ink,
     })) set(k, hex)
     ;(u.uLevels.value as T.Vector3[]).forEach((v, i) => v.set(...rgb(pen.level[i])))
     ;(u.uShine.value as T.Vector2).set(...g.shine)
@@ -280,11 +312,17 @@ export class Globe {
     // Photographs are dark in every theme, and so need pale lines.
     const q = s.base === 'tactical' ? palette() : penOf(pen.dark ? pen.theme : THEMES[0])
     for (const [k, hex] of Object.entries({ coast: q.globe.coast, border: q.globe.border, province: q.globe.border, isobar: q.isobar, ridge: q.ridge, trench: q.trench })) ((this.lines[k as 'coast'].material as T.ShaderMaterial).uniforms.uColor.value as T.Vector3).set(...rgb(hex))
+    ;(u.uPlane.value as T.Vector3).set(...rgb(q.globe.plane))
+    ;(u.uSat.value as T.Vector3).set(...rgb(mix(q.globe.plane, q.cyan, 0.3)))
     if (s.isobars) this.contour()
     this.lines.isobar.visible = s.isobars && this.live
     this.wind.mesh.visible = s.wind && this.live && !!this.wind.grid && !calm.matches
     this.embers.visible = s.fires && this.live
-    this.planes.visible = s.flights && this.live
+    this.planes.visible = this.ribbons.route.visible = s.flights && this.live
+    this.fleetAtSea.visible = s.ships && this.live
+    this.spots.wxships.at.visible = s.wxships && this.live
+    this.spots.harbours.at.visible = this.spots.straits.at.visible = s.harbours
+    this.spots.exchanges.at.visible = s.exchanges && this.live
     this.sats.points.visible = s.sats
     this.marks.visible = this.rings.visible = this.ribbons.tracks.visible = s.marks
     this.ribbons.links.visible = s.links
@@ -483,15 +521,15 @@ export class Globe {
     this.embers.geometry = g
     this.poke()
   }
-  setFleet(f: Fleet) {
+  setFleet(f: Craft) {
     this.fleet = f
-    this.pickedPlane = -1
     const n = f.lat.length
     const fix = new Float32Array(n * 4)
     const more = new Float32Array(n * 2)
     for (let i = 0; i < n; i++) {
       fix.set([f.lat[i], f.lon[i], f.trk[i], f.spd[i]], i * 4)
       more[i * 2] = f.age[i]
+      more[i * 2 + 1] = f.hex[i] === this.pickedPlane ? 1 : f.sq[i] ? 2 : 0
     }
     this.instances(this.planes, n, { aFix: [fix, 4], aMore: [more, 2] })
   }
@@ -499,12 +537,93 @@ export class Globe {
     const f = this.fleet!
     return travel(f.lat[i], f.lon[i], f.trk[i], (Math.min(1800, Date.now() / 1000 - f.t + f.age[i]) * f.spd[i]) / 1000)
   }
-  choosePlane(i: number) {
-    this.pickedPlane = i
-    const a = (this.planes.geometry as T.InstancedBufferGeometry).getAttribute('aMore') as T.BufferAttribute
-    if (!a) return
-    for (let k = 0; k < a.count; k++) a.setY(k, k === i ? 1 : 0)
-    a.needsUpdate = true
+  choosePlane(hex: string | null) {
+    this.pickedPlane = hex
+    const a = this.planes.geometry.getAttribute('aMore') as T.BufferAttribute | undefined
+    if (a && this.fleet) {
+      for (let k = 0; k < a.count; k++) a.setY(k, this.fleet.hex[k] === hex ? 1 : this.fleet.sq[k] ? 2 : 0)
+      a.needsUpdate = true
+    }
+    this.poke()
+  }
+  /** Solid is what it has flown, dashed what is left or was not heard. */
+  setRoute(r: Route | null) {
+    this.route = r
+    const out: Stroke[] = [], q = palette()
+    const arc = (a: [number, number], b: [number, number]) => {
+      const p = vec(...a), s = vec(...b), w = Math.acos(clamp(dot(p, s), -1, 1))
+      return greatCircle(p, s, Math.max(4, Math.min(120, Math.ceil(w * 60)))).map((v) => v.map((x) => x * 1.0012) as V3)
+    }
+    const add = (pts: V3[], ink: string, a: number, width: number, dash?: number) => { if (pts.length > 1) out.push({ pts, color: rgb(ink), a, width, dash }) }
+    if (r?.at) {
+      const start = r.line[0] ?? r.at
+      if (r.from && distance(...start, r.from.lat, r.from.lon) > 15) add(arc([r.from.lat, r.from.lon], start), q.dim, 0.7, 1.3, 70)
+      // Twice the same place has no direction, and would tear the ribbon.
+      add([...r.line, r.at].filter((p, i, l) => !i || distance(...p, ...l[i - 1]) > 0.05).map((p) => vec(...p, 1.0012)), q.ink, 0.92, 1.8)
+      if (r.to && distance(...r.at, r.to.lat, r.to.lon) > 2) add(arc(r.at, [r.to.lat, r.to.lon]), q.magenta, 0.95, 1.8, 60)
+    }
+    this.stroke(this.ribbons.route, out)
+    this.ribbons.route.visible = this.show.flights && this.live
+  }
+
+  // ------------------------------------------------------ the sea and trade
+
+  setShips(s: Ships) {
+    this.hulls = s
+    const n = s.id.length, q = palette()
+    const inks = [...q.ships, q.hull].map(rgb)
+    const fix = new Float32Array(n * 4), more = new Float32Array(n * 4), tint = new Float32Array(n * 4)
+    for (let i = 0; i < n; i++) {
+      const still = lies(s, i)
+      fix.set([s.lat[i], s.lon[i], s.trk[i], s.spd[i] * 0.514444], i * 4)
+      more.set([s.age[i], 3.7 + Math.min(1, (s.len[i] || 40) / 330) * 3.6, still ? 1 : 0, s.id[i] === this.pickedShip ? 1 : 0], i * 4)
+      tint.set([...inks[Math.min(3, classOf(s.kind[i]))], still ? 0.62 : 0.96], i * 4)
+    }
+    this.instances(this.fleetAtSea, n, { aFix: [fix, 4], aMore: [more, 4], aTint: [tint, 4] })
+  }
+  shipAt(i: number): [number, number] {
+    const s = this.hulls!
+    return lies(s, i) ? [s.lat[i], s.lon[i]] : travel(s.lat[i], s.lon[i], s.trk[i], (Math.min(1200, Date.now() / 1000 - s.t + s.age[i]) * s.spd[i] * 0.514444) / 1000)
+  }
+  chooseShip(id: number | null) {
+    this.pickedShip = id
+    const a = this.fleetAtSea.geometry.getAttribute('aMore') as T.BufferAttribute | undefined
+    if (a && this.hulls) {
+      for (let k = 0; k < a.count; k++) a.setW(k, this.hulls.id[k] === id ? 1 : 0)
+      a.needsUpdate = true
+    }
+    this.poke()
+  }
+  setWxShips(w: WxShips) {
+    this.wxships = w
+    const ink = pen.water
+    this.fill('wxships', w.lat.map((lat, i) => ({ lat, lon: w.lon[i], ink, a: 0.9, form: 2, size: 7 })))
+  }
+  private harbourRows: number[] = []
+  /** Ports as large as their traffic, blue or brown where a week was much busier or quieter than usual. */
+  setHarbours(p: PortList) {
+    this.harbours = p
+    const { hull, around } = palette()
+    this.harbourRows = p.id.map((_, i) => i).filter((i) => p.year[i] > 0).sort((a, b) => p.year[b] - p.year[a])
+    this.fill('harbours', this.harbourRows.map((i) => {
+      const k = p.usual[i] >= 7 ? p.week[i] / p.usual[i] - 1 : 0 // a handful of ships is no trend
+      return { lat: p.lat[i], lon: p.lon[i], ink: k < -0.3 ? around[1] : k < -0.12 ? around[2] : k > 0.3 ? around[4] : k > 0.12 ? around[3] : hull, a: 0.86, form: 0, size: 2.2 + Math.sqrt(p.year[i]) * 0.058 }
+    }))
+  }
+  setStraits(l: Strait[]) {
+    this.straits = l
+    const { amber, title } = palette()
+    this.fill('straits', l.map((s) => ({ lat: s.lat, lon: s.lon, ink: empty(s) ? amber : title, a: 1, form: 2, size: 11 })))
+  }
+  /** Exchanges are lit while they trade. */
+  setExchanges(l: Exchange[]) {
+    const t = Date.now() / 1000
+    this.exchanges = l
+    const { green, dim } = palette()
+    this.fill('exchanges', l.map((x) => (trading(x, t).open ? { lat: x.lat, lon: x.lon, ink: green, a: 1, form: 0, size: 7.5 } : { lat: x.lat, lon: x.lon, ink: dim, a: 1, form: 0, size: 6 })))
+  }
+  setPower(l: PowerGrid[]) {
+    this.power = l
     this.poke()
   }
 
@@ -740,6 +859,12 @@ export class Globe {
       } else [v.lat, v.lon] = [f.to[0], f.to[1]]
       v.alt = Math.exp(Math.log(f.from[2]) * (1 - e) + Math.log(f.to[2]) * e) + f.hop * Math.sin(Math.PI * e) ** 2
       if (x >= 1) this.flight = null
+    } else if (this.tail && !this.drag) {
+      const p = this.tail()
+      if (p) {
+        v.lat += (p[0] - v.lat) * 0.14
+        v.lon += wrap(p[1] - v.lon) * 0.14
+      }
     } else if (!this.drag && (Math.abs(this.spin[0]) > 1e-3 || Math.abs(this.spin[1]) > 1e-3)) {
       v.lat += this.spin[0]
       v.lon += this.spin[1]
@@ -812,6 +937,7 @@ export class Globe {
         g.style.cursor = 'grabbing'
         this.poke(400)
         this.onView()
+        this.onDrag()
       } else this.hover(x, y)
     }, opt)
     g.addEventListener('pointerup', (e) => {
@@ -904,21 +1030,17 @@ export class Globe {
     if (best) return best
     if (this.sats.points.visible) this.sats.each((p, i) => test(p, 0, () => ({ type: 'sat', i }), 1.000001))
     if (best) return best
-    for (const s of [this.spots.pads, this.spots.ports, this.spots.buoys, this.spots.gauges, this.spots.peaks]) {
+    for (const d of this.hud.donuts) if (Math.hypot(d.x - x, d.y - y) < d.r + 3) return { type: 'grid', grid: d.grid }
+    // From near, whatever moves is easier to miss than what stands still, so it is looked for first.
+    const low = this.view.alt < 0.6
+    if (low && (best = this.mover(x, y))) return best
+    near = 9
+    for (const s of [this.spots.pads, this.spots.straits, this.spots.exchanges, this.spots.ports, this.spots.buoys, this.spots.gauges, this.spots.wxships, this.spots.harbours, this.spots.peaks]) {
       if (!s.at.visible || (s.at.material as T.ShaderMaterial).uniforms.uAlpha.value < 0.2) continue
       s.units.forEach((p, i) => test(p, 0, () => s.target(i)))
       if (best) return best
     }
-    if (this.planes.visible && this.fleet && this.view.alt < 2.4) {
-      near = 7
-      const eye = this.shared.uEye.value as T.Vector3
-      const d = eye.length()
-      for (let i = 0; i < this.fleet.lat.length; i++) {
-        const p = vec(this.fleet.lat[i], this.fleet.lon[i])
-        if ((p[0] * eye.x + p[1] * eye.y + p[2] * eye.z) / d > 1 / d) test(vec(...this.planeAt(i)), 0, () => ({ type: 'plane', i }))
-      }
-    }
-    if (best) return best
+    if (!low && (best = this.mover(x, y))) return best
     const g = this.ground(x, y)
     if (g && this.ribbons.sigmets.visible) {
       const s = this.sigmets.filter((s) => within(s.area, g[0], g[1])).sort((a, b) => Number(grave(b)) - Number(grave(a)) || Number(!!a.later) - Number(!!b.later))[0]
@@ -926,6 +1048,28 @@ export class Globe {
     }
     const id = g ? countryAt(g[0], g[1]) : 0
     return id ? { type: 'country', id } : null
+  }
+
+  /** The aircraft or ship under the pointer. */
+  private mover(x: number, y: number): Target | null {
+    if (this.view.alt > 2.4) return null
+    const eye = this.shared.uEye.value as T.Vector3, d = eye.length()
+    let near = this.view.alt < 0.3 ? 11 : 7, best: Target | null = null
+    const look = (n: number, lat: number[], lon: number[], at: (i: number) => [number, number], make: (i: number) => Target) => {
+      for (let i = 0; i < n; i++) {
+        const p = vec(lat[i], lon[i])
+        if ((p[0] * eye.x + p[1] * eye.y + p[2] * eye.z) / d < 1 / d) continue
+        const s = this.project(p) // most are far away, and need no closer look
+        if (!s || Math.abs(s[0] - x) > 160 || Math.abs(s[1] - y) > 160) continue
+        const q = this.project(vec(...at(i))) ?? s
+        const far = Math.hypot(q[0] - x, q[1] - y)
+        if (far < near) (near = far), (best = make(i))
+      }
+    }
+    const f = this.fleet, s = this.hulls
+    if (this.planes.visible && f) look(f.lat.length, f.lat, f.lon, (i) => this.planeAt(i), (i) => ({ type: 'plane', hex: f.hex[i] }))
+    if (this.fleetAtSea.visible && s) look(s.lat.length, s.lat, s.lon, (i) => this.shipAt(i), (i) => ({ type: 'ship', id: s.id[i] }))
+    return best
   }
 
   // ---------------------------------------------------------------- frame
@@ -967,7 +1111,7 @@ export class Globe {
     this.raf = requestAnimationFrame(this.frame)
     if (!this.ready || this.resting || document.hidden || !this.canvas.isConnected || this.canvas.offsetParent === null) return
     const lively = !!this.flight || !!this.drag || ms < this.awake
-    const drifting = (this.wind.mesh.visible && this.view.alt > 0.05) || ((this.rings.geometry as T.InstancedBufferGeometry).instanceCount > 0 && !calm.matches) || this.planes.visible || this.sats.points.visible || this.shared.uSweep.value > 0 || this.hud.adrift
+    const drifting = (this.wind.mesh.visible && this.view.alt > 0.05) || ((this.rings.geometry as T.InstancedBufferGeometry).instanceCount > 0 && !calm.matches) || this.planes.visible || this.sats.points.visible || (this.fleetAtSea.visible && this.view.alt < 0.4) || this.shared.uSweep.value > 0 || this.hud.adrift
     const gap = lively ? 0 : drifting ? 33 : this.dirty ? 33 : 1000
     const waited = ms - this.last
     if (waited < gap - 3) return
@@ -1009,8 +1153,16 @@ export class Globe {
     if (this.planes.visible && this.fleet) {
       const p = (this.planes.material as T.ShaderMaterial).uniforms
       p.uSince.value = t - this.fleet.t
-      p.uScale.value = clamp(1.18 - Math.log2(Math.max(alt, 0.05)) * 0.30, 0.58, 2)
-      p.uDim.value = clamp(0.62 - alt * 0.135, 0.2, 0.7)
+      // Without the marks of events, aircraft are what the globe is about.
+      const alone = !this.show.marks
+      p.uScale.value = clamp(1.18 - Math.log2(Math.max(alt, 0.05)) * 0.30, alone ? 0.74 : 0.58, 2)
+      p.uDim.value = clamp((this.show.base === 'tactical' ? 0.62 : 0.8) - alt * 0.135, alone ? 0.72 : 0.2, 0.94) + (alt < 0.5 ? 0.24 : 0)
+      p.uForm.value = clamp((p.uScale.value - 1.22) / 0.32, 0, 1)
+    }
+    if (this.fleetAtSea.visible && this.hulls) {
+      const p = (this.fleetAtSea.material as T.ShaderMaterial).uniforms
+      p.uSince.value = t - this.hulls.t
+      p.uScale.value = clamp(1.0 - Math.log2(Math.max(alt, 0.03)) * 0.27, 0.5, 2.2)
     }
     const zoom = (s: Spots, size: number, a = 1) => { const m = (s.at.material as T.ShaderMaterial).uniforms; m.uZoom.value = size; m.uAlpha.value = a }
     const near = 1 / Math.sqrt(Math.max(alt, 0.05))
@@ -1019,6 +1171,10 @@ export class Globe {
     zoom(this.spots.gauges, clamp(0.6 + near * 0.4, 0.9, 1.4), clamp((1.7 - alt) * 1.6, 0, 1)) // a thousand of them, so only up close
     zoom(this.spots.peaks, clamp(0.55 + near * 0.5, 0.8, 1.7), clamp(1.15 - alt * 0.13, 0.55, 1))
     zoom(this.spots.pads, clamp(0.7 + near * 0.3, 0.9, 1.4))
+    zoom(this.spots.harbours, clamp(0.35 + near * 0.62, 0.62, 2.1), clamp(0.72 + near * 0.2, 0.72, 1))
+    zoom(this.spots.wxships, clamp(0.6 + near * 0.4, 0.8, 1.5), clamp(1.2 - alt * 0.14, 0.6, 1))
+    zoom(this.spots.straits, clamp(0.8 + near * 0.2, 0.9, 1.3))
+    zoom(this.spots.exchanges, clamp(0.8 + near * 0.25, 0.9, 1.5))
     // Close to the ground one country would fill the view with its colour.
     if (u.uShadeOn.value) u.uShadeOn.value = SHADE * clamp(0.3 + alt * 0.6, 0.38, 1)
     if (this.sats.points.visible) this.sats.update(this.time + (this.live ? (t % 1) : 0))

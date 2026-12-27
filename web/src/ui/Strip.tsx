@@ -1,24 +1,24 @@
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from 'solid-js'
-import type { Ev, Fleet, Ice, Nino, Series, Station, Warming } from '../lib/types'
-import { num, short, signed, stormScale, utcDay, xrayClass } from '../lib/fmt'
+import type { Ev, Series, Station } from '../lib/types'
+import { num, short, stormScale } from '../lib/fmt'
 import { calm, pen } from '../lib/theme'
 import { worldPopulation } from '../lib/people'
 import { bands, isOn, nowOn, setVolume, station, toggle, trouble, tuned, where } from '../lib/tuner'
-import { beat, blind, boot, data, events, fed, feeds, get, live, now, rev, setPage, settings, silent, theatre } from '../state'
+import { beat, blind, boot, events, fed, feeds, get, live, now, rev, setPage, settings, silent, theatre } from '../state'
 import { Spark, type Pt } from './chart'
 import { Icon, Live, Out } from './bits'
 import { homeCity } from '../lib/home'
+import { ownPair } from '../lib/market'
+import { setSeaView } from '../lib/chosen'
+import { ships } from '../lib/sea'
+import { sky as aircraft } from '../lib/sky'
+import { PriceGauge } from './quote'
 
-const NAMES = 'kp,sw.speed,sw.bz,xray,dst'
+const NAMES = 'kp,sw.speed'
 
 /** The row of small instruments along the bottom, always in view. */
 export function Strip() {
-  const [s] = createResource(() => fed('swpc-kp', 'swpc-wind', 'swpc-xray', 'swpc-context', 'kp-year'), () => get<Series>(`/api/series?names=${NAMES}&max=140&from=${now() - 86400}`))
-  const fleet = data<Fleet>('flights')
-  const co2 = data<{ months: Pt[]; days: Pt[] }>('co2')
-  const warming = data<Warming>('warming')
-  const nino = data<Nino[]>('nino')
-  const ice = data<{ n?: Ice; s?: Ice }>('ice')
+  const [s] = createResource(() => fed('swpc-kp', 'swpc-wind', 'swpc-context', 'kp-year'), () => get<Series>(`/api/series?names=${NAMES}&max=140&from=${now() - 86400}`))
   const pts = (k: string): Pt[] => s.latest?.[k] ?? []
   /** The latest value, if it is recent enough to be called the present one. Kp covers three hours at a time. */
   const last = (k: string) => {
@@ -40,7 +40,7 @@ export function Strip() {
     return { today, usual: days > 60 ? year / days : null }
   })
   const fires = () => (awake('firms') && feeds.find((f) => f.id === 'firms')?.count) || null
-  const craft = () => { const f = fleet(); return f && beat() - f.t < 3600 ? f.lat.length : null }
+  const craft = () => { const f = aircraft(); return f && beat() - f.t < 3600 ? f.lat.length : null }
   const nowadays = () => (live() ? '' : ', now') // these stay live while the globe replays
   return (
     <footer class="strip">
@@ -52,33 +52,23 @@ export function Strip() {
       <button class="gauge" onClick={() => setPage('space')} title="Speed of the solar wind reaching Earth">
         <span>Solar wind{nowadays()}</span><b><Live v={num(last('sw.speed'))} /><small>km/s</small></b><Spark pts={pts('sw.speed')} width={84} height={12} />
       </button>
-      <button class="gauge spare" onClick={() => setPage('space')} title="North-south part of the solar wind's magnetic field. Strongly negative values feed geomagnetic storms.">
-        <span>Field Bz{nowadays()}</span><b><Live v={last('sw.bz') === undefined ? '–' : signed(last('sw.bz')!, 1).replace('+', '')} /><small>nT</small></b><Spark pts={pts('sw.bz')} width={84} height={12} zero />
-      </button>
-      <button class="gauge" onClick={() => setPage('space')} title="Solar X-ray brightness, given as a flare class">
-        <span>Solar X-rays{nowadays()}</span><b><Live v={xrayClass(last('xray') ?? 0)} /></b><Spark pts={pts('xray')} width={84} height={12} log />
-      </button>
       <button class="gauge" onClick={() => setPage('seismic')} title="Earthquakes of magnitude 4.5 or more in the past 24 hours, and the usual number">
         <span>Quakes M 4.5+{nowadays()}</span><b><Live v={blind().has('quake') ? '–' : quakes().today} /></b><span>{quakes().usual ? `usual ${quakes().usual!.toFixed(0)} a day` : 'in 24 h'}</span>
       </button>
       <button class="gauge" onClick={() => setPage('fire')} title="Satellite fire detections in the past 24 hours, NASA FIRMS">
         <span>Fires seen{nowadays()}</span><b><Live v={short(fires())} /></b><span>in 24 h, NASA</span>
       </button>
-      <button class="gauge" onClick={() => setPage('flying')} title="Aircraft whose position was received by OpenSky volunteers">
-        <span>Aircraft{nowadays()}</span><b><Live v={num(craft())} /></b><span>OpenSky</span>
+      <button class="gauge" onClick={() => setPage('flights')} title="Aircraft in the air whose position was received by OpenSky volunteers">
+        <span>Aircraft{nowadays()}</span><b><Live v={num(craft())} /></b><span>in the air</span>
       </button>
-      <button class="gauge" onClick={() => setPage('planet')} title={`Carbon dioxide measured at Mauna Loa, Hawaii, NOAA${co2()?.days.at(-1) ? `, ${utcDay(co2()!.days.at(-1)![0])}` : ''}. Before industry it was about 280.`}>
-        <span>Carbon dioxide</span><b>{num(co2()?.days.at(-1)?.[1], 1)}<small>ppm</small></b><Spark pts={co2()?.months.slice(-60) ?? []} width={84} height={12} />
+      <button class="gauge" onClick={() => { setSeaView('ships'); setPage('shipping') }} title="Ships heard live by the coast stations of Finland and Norway, and with a free key by those of volunteers all over the world">
+        <span>Ships{nowadays()}</span><b><Live v={ships() && beat() - ships()!.t < 3600 ? num(ships()!.id.length) : '–'} /></b><span>heard live</span>
       </button>
-      <button class="gauge spare" onClick={() => setPage('planet')} title="Global temperature of this year so far, against the average of 1850 to 1900. NOAA.">
-        <span>Warming</span><b>{warming()?.years.length ? signed(warming()!.years.at(-1)!.v, 2) : '–'}<small>°C</small></b><Spark pts={(warming()?.years.slice(-70) ?? []).map((y): Pt => [y.y, y.v])} width={84} height={12} />
-      </button>
-      <button class="gauge spare" onClick={() => setPage('planet')} title="Sea surface temperature of the central Pacific against normal. Above +0.5 is El Niño territory, below −0.5 La Niña.">
-        <span>Niño 3.4</span><b>{nino()?.length ? signed(nino()!.at(-1)!.a, 1) : '–'}<small>°C</small></b><Spark pts={(nino()?.slice(-104) ?? []).map((x): Pt => [x.t, x.a])} width={84} height={12} zero />
-      </button>
-      <button class="gauge" onClick={() => setPage('planet')} title="Area of the Arctic Ocean with at least 15 percent ice, and its rank among all years for this date. 1 is the least ice.">
-        <span>Arctic sea ice</span><b>{num(ice()?.n?.now, 2)}<small>M km²</small></b><span>{ice()?.n ? `${nth(ice()!.n!.rank)} lowest` : ''}</span>
-      </button>
+      <PriceGauge id="SPY" />
+      <PriceGauge id="GOLD" />
+      <PriceGauge id="BRENT" />
+      <PriceGauge id="BTC" />
+      <PriceGauge id={ownPair()} />
       <div class="gauge long" title="World Bank counts carried forward at current growth rates">
         <span>People, estimated</span><b class="calc">{num(worldPopulation(now()))}</b><span>World Bank</span>
       </div>

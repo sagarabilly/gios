@@ -124,12 +124,15 @@ func (s *Server) boot(w http.ResponseWriter, _ *http.Request) {
 	for _, iso := range geo.Theatres {
 		ts = append(ts, theatre{Country: s.Env.Geo.ByISO3(iso), Cities: s.Env.Geo.CitiesOf(iso)})
 	}
-	names, ids := map[string]string{}, map[int]string{}
+	names, ids, twos := map[string]string{}, map[int]string{}, map[string]string{}
 	spots := [][4]any{} // where the globe letters a country's name, and how soon
 	for _, c := range s.Env.Geo.Countries {
 		ids[c.ID] = c.ISO3
 		if s.Env.Geo.ByISO3(c.ISO3) == c {
 			names[c.ISO3] = c.Name
+			if c.ISO2 != "" {
+				twos[c.ISO2] = c.ISO3
+			}
 			spots = append(spots, [4]any{c.ISO3, math.Round(c.Lat*100) / 100, math.Round(c.Lon*100) / 100, c.Rank})
 		}
 	}
@@ -137,7 +140,7 @@ func (s *Server) boot(w http.ResponseWriter, _ *http.Request) {
 	for k, l := range sources.Layers {
 		layers[k] = map[string]any{"max": l.Max, "step": l.Step, "lag": l.Lag}
 	}
-	s.json(w, map[string]any{"app": "gios", "version": Version, "now": s.Env.Now().Unix(), "theatres": ts, "countries": names, "spots": spots, "ids": ids, "kinds": model.Kinds, "outlets": sources.Outlets(), "layers": layers})
+	s.json(w, map[string]any{"app": "gios", "version": Version, "now": s.Env.Now().Unix(), "theatres": ts, "countries": names, "spots": spots, "ids": ids, "iso2": twos, "kinds": model.Kinds, "outlets": sources.Outlets(), "layers": layers})
 }
 
 func (s *Server) snapshot(w http.ResponseWriter, _ *http.Request) {

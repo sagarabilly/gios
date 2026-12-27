@@ -1,8 +1,9 @@
 import { createEffect, createMemo, createSignal, ErrorBoundary, For, onCleanup, onMount, Show, type JSX } from 'solid-js'
 import { Dynamic } from 'solid-js/web'
-import { analysis, alerts, boot, chooseEvent, chooseCity, chooseTheatre, city, connect, desk, feeds, inTrouble, isAcked, journal, link, page, PAGES, selected, setPage, setPlayhead, setRelation, playhead, relation, rev, stats, theatre, type Page } from './state'
+import { analysis, alerts, boot, chooseEvent, chooseCity, chooseTheatre, city, connect, data, desk, feeds, inTrouble, isAcked, journal, link, page, PAGES, selected, setPage, setPlayhead, setRelation, playhead, relation, rev, stats, theatre, type Page } from './state'
 import './lib/chime'
 import { PAGE } from './lib/icons'
+import { ailing } from './lib/services'
 import { isOn, station } from './lib/tuner'
 import { calm, theme } from './lib/theme'
 import { Bar, Logo } from './ui/Bar'
@@ -17,24 +18,28 @@ import { About } from './pages/About'
 import { Alerts } from './pages/Alerts'
 import { Evidence } from './pages/Evidence'
 import { Fire } from './pages/Fire'
+import { Flights } from './pages/Flights'
 import { Flying } from './pages/Flying'
 import { Guide } from './pages/Guide'
 import { Links } from './pages/Links'
 import { Log } from './pages/Log'
+import { Markets } from './pages/Markets'
 import { Networks } from './pages/Networks'
 import { Overview } from './pages/Overview'
 import { Planet } from './pages/Planet'
+import { Power } from './pages/Power'
 import { Radio } from './pages/Radio'
 import { Report } from './pages/Report'
 import { Seismic } from './pages/Seismic'
+import { Shipping } from './pages/Shipping'
 import { Society } from './pages/Society'
 import { Space } from './pages/Space'
 import { System } from './pages/System'
 import { Weather } from './pages/Weather'
 
 const SCREENS: Record<Page, () => JSX.Element> = {
-  overview: Overview, alerts: Alerts, links: Links, seismic: Seismic, weather: Weather, fire: Fire, flying: Flying, planet: Planet, space: Space, society: Society,
-  networks: Networks, guide: Guide, radio: Radio, report: Report, log: Log, system: System, about: About,
+  overview: Overview, alerts: Alerts, links: Links, seismic: Seismic, weather: Weather, fire: Fire, flights: Flights, flying: Flying, shipping: Shipping, planet: Planet, space: Space, society: Society,
+  markets: Markets, power: Power, networks: Networks, guide: Guide, radio: Radio, report: Report, log: Log, system: System, about: About,
 }
 /** Instrument pages get more room; the globe gives way. */
 const width = (p: Page) => (p === 'alerts' ? '400px' : p === 'overview' || p === 'report' || p === 'radio' || p === 'about' ? '580px' : '640px')
@@ -104,6 +109,7 @@ export function App() {
 }
 
 function Rail(p: { onThemes: () => void; themes: boolean }) {
+  const alarms = data<{ ac: unknown[] }>('alarms')
   const badge = createMemo<Partial<Record<Page, string>>>(() => ({
     alerts: String(alerts().filter((e) => e.level >= 2).length || ''),
     links: String(analysis()?.relations.filter((r) => r.grade === 'consistent' || r.grade === 'stated').length || ''),
@@ -111,11 +117,14 @@ function Rail(p: { onThemes: () => void; themes: boolean }) {
     system: String(feeds.filter(inTrouble).length || ''),
     log: String(journal().filter((e) => e.lv >= 2 && e.cat !== 'event' && e.t > Date.now() - 3.6e6).length || ''),
     radio: isOn(station()) ? '♪' : '',
+    flights: String(alarms()?.ac.length || ''),
+    networks: String(ailing().filter((s) => s.state !== 'minor').length || ''),
   }))
+  const amber: Page[] = ['system', 'log', 'flights', 'networks']
   return (
     <nav class="rail" aria-label="Pages">
       <For each={PAGES}>{(k) => (
-        <button aria-current={page() === k} aria-label={PAGE[k].name} title={`${PAGE[k].about}. Key ${PAGE[k].key.toUpperCase()}`} onClick={() => setPage(k)}><Icon d={PAGE[k].icon} size={17} /><span>{PAGE[k].name}</span><b class={k === 'system' || k === 'log' ? 'l2' : ''}>{badge()[k]}</b></button>
+        <button aria-current={page() === k} aria-label={PAGE[k].name} title={`${PAGE[k].about}. Key ${PAGE[k].key.toUpperCase()}`} onClick={() => setPage(k)}><Icon d={PAGE[k].icon} size={17} /><span>{PAGE[k].name}</span><b class={amber.includes(k) ? 'l2' : ''}>{badge()[k]}</b></button>
       )}</For>
       <button data-themes aria-expanded={p.themes} title="Change how GIOS looks. Key T" onClick={p.onThemes}><Icon d={PALETTE} size={17} /><span>Themes</span></button>
     </nav>

@@ -389,6 +389,8 @@ func fetchPolicy(ctx context.Context, env *Env) (*Result, error) {
 
 // ---------------------------------------------------------------- what the IMF expects
 
+const everybody = "WLD" // the code the World Bank uses for the world as a whole
+
 var expected = map[string]string{"NGDP_RPCH": "growth", "PCPIPCH": "prices", "LUR": "jobless", "GGXWDG_NGDP": "debt", "NGDPD": "gdp", "NGDPDPC": "each"}
 
 func fetchOutlook(ctx context.Context, env *Env) (*Result, error) {
@@ -445,10 +447,12 @@ func parseOutlook(body []byte, env *Env) (out map[string]map[string][][2]float64
 				iso = "XKX"
 			} else if iso == "WBG" {
 				iso = "PSE"
+			} else if iso == "G001" {
+				iso = everybody
 			}
 		case "Obs":
 			v, y := num(attr(s, "OBS_VALUE")), num(attr(s, "TIME_PERIOD"))
-			if what == "" || len(iso) != 3 || math.IsNaN(v) || math.IsNaN(y) || env.Geo.ByISO3(iso) == nil {
+			if what == "" || len(iso) != 3 || math.IsNaN(v) || math.IsNaN(y) || (iso != everybody && env.Geo.ByISO3(iso) == nil) {
 				continue
 			}
 			if out[iso] == nil {

@@ -253,7 +253,7 @@ func TestForecastsAndMonths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if x := of["IDN"]; len(x) != 6 || len(x["growth"]) < 3 || x["growth"][0][0] != 2025 || issued != unix("2026-10-13T02:00:00Z") || n < 40 || of["XKX"] == nil || of["PSE"] == nil || len(of) != 3 {
+	if x := of["IDN"]; len(x) != 6 || len(x["growth"]) < 3 || x["growth"][0][0] != 2025 || issued != unix("2026-10-13T02:00:00Z") || n < 40 || of["XKX"] == nil || of["PSE"] == nil || len(of["WLD"]["growth"]) == 0 || len(of) != 4 {
 		t.Errorf("%d countries, %d values, issued %d: %+v", len(of), n, issued, x)
 	}
 	m, err := parseMonths(fixture(t, "months.json"), sunday())

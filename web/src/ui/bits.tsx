@@ -48,6 +48,23 @@ export function Choice<V extends string | number>(p: { options: readonly (readon
   )
 }
 
+/** By which column a table is ordered: 1 for the smallest first, -1 for the largest. */
+export type Order<K extends string> = [K, 1 | -1]
+/** A new list in that order. Whatever has no figure comes last, whichever way it is turned. */
+export function sorted<T>(l: readonly T[], key: (x: T) => string | number | null, way: 1 | -1): T[] {
+  const rows = l.map((x) => [key(x), x] as const)
+  return rows.sort(([a], [b]) => (a === null ? (b === null ? 0 : 1) : b === null ? -1 : typeof a === 'string' ? a.localeCompare(b as string) * way : (a - (b as number)) * way)).map((r) => r[1])
+}
+/** The heading of a column that orders its table. Pressed again, it turns the order around. */
+export function Th<K extends string>(p: { k: K; by: Order<K>; onSort: (o: Order<K>) => void; first?: 1 | -1; class?: string; title?: string; children: JSX.Element }) {
+  const on = () => p.by[0] === p.k
+  return (
+    <th class={`sort ${p.class ?? ''}`} title={p.title} aria-sort={on() ? (p.by[1] > 0 ? 'ascending' : 'descending') : undefined} onClick={() => p.onSort([p.k, on() ? (-p.by[1] as 1 | -1) : (p.first ?? -1)])}>
+      {p.children}<i class="way">{on() ? (p.by[1] > 0 ? '▲' : '▼') : ''}</i>
+    </th>
+  )
+}
+
 export function useWidth(): [() => number, (el: HTMLElement) => void] {
   const [w, set] = createSignal(300)
   let el: HTMLElement
@@ -63,7 +80,7 @@ export function useWidth(): [() => number, (el: HTMLElement) => void] {
  * Links that leave GIOS. News is indexed by software from thousands of sites
  * nobody has vetted, so any address outside the known publishers asks first.
  */
-const KNOWN = ['bbc.co.uk', 'bbc.com', 'theguardian.com', 'aljazeera.com', 'dw.com', 'france24.com', 'npr.org', 'un.org', 'who.int', 'abc.net.au', 'antaranews.com', 'thehindu.com', 'dawn.com', 'thedailystar.net', 'agenciabrasil.ebc.com.br', 'japantimes.co.jp', 'premiumtimesng.com', 'channelnewsasia.com', 'gov', 'europa.eu', 'go.id', 'go.jp', 'gdacs.org', 'emsc-csem.org', 'wmo.int', 'gatech.edu', 'si.edu', 'gfz.de', 'gfz-potsdam.de', 'worldbank.org', 'openstreetmap.org', 'openfreemap.org', 'accessnow.org', 'open-meteo.com', 'celestrak.org', 'opensky-network.org', 'gdeltproject.org', 'frankfurter.dev', 'adsb.fi', 'geonames.org', 'naturalearthdata.com', 'wikipedia.org', 'wikidata.org', 'itu.int', 'gov.uk', 'gc.ca', 'unhcr.org', 'thespacedevs.com', 'rainviewer.com', 'vliz.be', 'ioc-sealevelmonitoring.org', 'radio-browser.info', 'date.nager.at', 'nager.at', 'githubusercontent.com', 'github.com', 'creativecommons.org', 'noaa.gov']
+const KNOWN = ['bbc.co.uk', 'bbc.com', 'theguardian.com', 'aljazeera.com', 'dw.com', 'france24.com', 'npr.org', 'un.org', 'who.int', 'abc.net.au', 'antaranews.com', 'thehindu.com', 'dawn.com', 'thedailystar.net', 'agenciabrasil.ebc.com.br', 'japantimes.co.jp', 'premiumtimesng.com', 'channelnewsasia.com', 'gov', 'europa.eu', 'go.id', 'go.jp', 'gdacs.org', 'emsc-csem.org', 'wmo.int', 'gatech.edu', 'si.edu', 'gfz.de', 'gfz-potsdam.de', 'worldbank.org', 'openstreetmap.org', 'openfreemap.org', 'accessnow.org', 'open-meteo.com', 'celestrak.org', 'opensky-network.org', 'gdeltproject.org', 'frankfurter.dev', 'adsb.fi', 'geonames.org', 'naturalearthdata.com', 'wikipedia.org', 'wikidata.org', 'itu.int', 'gov.uk', 'gc.ca', 'unhcr.org', 'thespacedevs.com', 'rainviewer.com', 'vliz.be', 'ioc-sealevelmonitoring.org', 'radio-browser.info', 'date.nager.at', 'nager.at', 'githubusercontent.com', 'github.com', 'creativecommons.org', 'noaa.gov', 'aisstream.io', 'bitso.com', 'elexon.co.uk', 'coin.z.com', 'bis.org', 'gov.bd', 'indodax.com', 'kystverket.no', 'niggrid.org', 'nsidc.org', 'pancanal.com', 'imf.org', 'caiso.com', 'gob.mx', 'coingecko.com', 'digitraffic.fi', 'energidataservice.dk', 'fao.org', 'kraken.com', 'mardep.gov.hk', 'misoenergy.org', 'newyorkfed.org', 'ons.org.br', 'hawaii.edu', 'rte-france.com', 'seismicportal.eu', 'smard.de', 'statnett.no', 'taipower.com.tw', 'tepco.co.jp', 'oecd.org', 'cloudflarestatus.com', 'azure.status.microsoft', 'discordstatus.com', 'health.aws.amazon.com', 'slack-status.com', 'status.claude.com', 'status.cloud.google.com', 'status.digitalocean.com', 'status.dropbox.com', 'status.epicgames.com', 'status.openai.com', 'status.proton.me', 'canvastatus.com', 'githubstatus.com', 'redditstatus.com', 'wikimediastatus.net', 'zoomstatus.com']
 export const [leaving, setLeaving] = createSignal<string | null>(null)
 export function vetted(url: string): boolean {
   try {

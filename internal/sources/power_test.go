@@ -1,8 +1,12 @@
 package sources
 
 import (
+	"cmp"
+	"fmt"
 	"math"
 	"net/url"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,8 +36,8 @@ func TestGridOperators(t *testing.T) {
 		{"tepco.csv", parseTokyo, "2026-12-26T23:45:00Z", "solar", 6010, 0, 36670, math.NaN()},
 	} {
 		l, err := c.parse(fixture(t, c.file), now)
-		if err != nil || len(l) != 1 {
-			t.Errorf("%s: %d grids, %v", c.file, len(l), err)
+		if err != nil || len(l) == 0 || !slices.IsSortedFunc(l, func(a, b PowerGrid) int { return cmp.Compare(b.T, a.T) }) {
+			t.Errorf("%s: %d moments, %v", c.file, len(l), err)
 			continue
 		}
 		g := l[0]
@@ -100,6 +104,26 @@ func TestPowerIsGatheredFromAll(t *testing.T) {
 	}
 	if _, err := g.add(env, operators[0], []PowerGrid{{MW: map[string]float64{"wind": 1}}}); err == nil {
 		t.Error("figures without a time were taken")
+	}
+
+	// The present goes on the page, and the past only into the history, one reading for each half hour.
+	half := now - now%1800
+	made := func(t int64, v float64) PowerGrid {
+		return PowerGrid{T: t, MW: map[string]float64{"wind": v, "gas": v}, Net: ptr(0)}
+	}
+	r, err = g.add(env, operators[0], []PowerGrid{made(half+300, 30), made(half, 20), made(half-60, 10), made(half-1800, 5)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := unpack[[]PowerGrid](t, r, "power"); l[1].T != half+300 || l[1].Load != 60 {
+		t.Errorf("not the present: %+v", l[1])
+	}
+	got := []string{}
+	for _, s := range r.Samples {
+		got = append(got, fmt.Sprint(s.Series, " ", (s.T-half)/60, " ", s.V))
+	}
+	if want := "power.gb 0 60, power.gb.low 0 50, power.gb -30 20, power.gb.low -30 50"; strings.Join(got, ", ") != want {
+		t.Errorf("history: %s", strings.Join(got, ", "))
 	}
 }
 

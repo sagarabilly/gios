@@ -18,6 +18,8 @@ export function TimeChart(p: {
   title: string; unit?: string; tracks: Track[]; from: number; to: number
   min?: number; max?: number; log?: boolean; height?: number; refs?: Ref[]
   fmt?: (v: number) => string; yfmt?: (v: number) => string; split?: number; note?: string
+  /** Seconds without a measurement that break the line. */
+  gap?: number
 }) {
   const [w, ref] = useWidth()
   const [at, setAt] = createSignal<number | null>(null)
@@ -54,7 +56,7 @@ export function TimeChart(p: {
   const path = (t: Track) => {
     let d = ''
     let prev: Pt | null = null
-    const gap = Math.max(3 * HOUR, (to() - from()) / 40)
+    const gap = p.gap ?? Math.max(3 * HOUR, (to() - from()) / 40)
     for (const q of t.pts) {
       if (q[0] < from() || q[0] > to() || !Number.isFinite(q[1])) continue
       const X = x(q[0]).toFixed(1), Y = y(q[1]).toFixed(1)

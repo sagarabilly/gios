@@ -86,7 +86,7 @@ func TestAirportBoards(t *testing.T) {
 	if err != nil || len(in) != 6 || len(out) != 0 {
 		t.Fatalf("%d in, %d out, %v", len(in), len(out), err)
 	}
-	if s := in[1]; s.No[0] != "DY1829" || s.State != "landed" || s.T != unix("2026-12-26T22:15:00Z") || s.Line == "" || s.Belt != "7" || s.City != "Lanzarote Island" {
+	if s := in[1]; s.No[0] != "DY1829" || s.State != "landed" || s.T != unix("2026-12-26T22:15:00Z") || s.Line == "" || s.Belt != "7" || s.City != "Lanzarote" {
 		t.Errorf("%+v", s)
 	}
 	in, out = parseTaoyuan(fixture(t, "taoyuan.txt"), unix("2026-12-27T00:30:00Z"))

@@ -124,6 +124,40 @@ func TestMemorySurvivesRestart(t *testing.T) {
 
 func (r *rig) Store() *store.Store { return r.env.Store }
 
+// TestFastDataOutlivesARestart: what changes every minute is not written every
+// minute, yet neither a pause nor a slow feed's share of it may be lost.
+func TestFastDataOutlivesARestart(t *testing.T) {
+	r := newRig(t)
+	fast, slow := &sources.Source{ID: "fast", Every: time.Minute}, &sources.Source{ID: "slow", Every: time.Hour}
+	say := func(s *sources.Source, words string) {
+		r.clock += 60
+		r.ingest(s, &sources.Result{Blobs: map[string]sources.Blob{"power": {Type: "text/plain", Data: []byte(words), At: r.clock, Brief: true}}})
+	}
+	kept := func() string {
+		b, _, _ := r.Store().GetKV("blob:power")
+		_, words, _ := strings.Cut(string(b), "\n")
+		return words
+	}
+	say(fast, "one")
+	say(fast, "two")
+	if kept() != "one" {
+		t.Errorf("on disk after two minutes: %q", kept())
+	}
+	say(slow, "three, with what comes every hour")
+	if kept() != "three, with what comes every hour" {
+		t.Errorf("a slow feed's word is not on disk: %q", kept())
+	}
+	say(fast, "four")
+	r.flush(brief)
+	if strings.HasPrefix(kept(), "four") {
+		t.Error("written again after a minute")
+	}
+	r.flush(0) // as when GIOS closes
+	if kept() != "four" {
+		t.Errorf("lost at the end: %q", kept())
+	}
+}
+
 func TestFireKeepsBurningAsOneEvent(t *testing.T) {
 	r := newRig(t)
 	fire := func(id string, from, to int64, lat, mw float64) *event {

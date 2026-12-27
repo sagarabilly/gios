@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"gios/internal/egress"
+	"gios/internal/model"
 )
 
 // ---------------------------------------------------------------- electricity, live
@@ -41,18 +43,35 @@ type operator struct {
 	id, name, iso3, org, home, terms string
 	every                            time.Duration
 	url                              func(now time.Time) string
-	parse                            func([]byte, time.Time) ([]PowerGrid, error)
+	day                              func(now time.Time) string                       // the address that also holds the past 24 hours, if that is another
+	parse                            func([]byte, time.Time) ([]PowerGrid, error)     // the present first, then what else the answer holds
 	fetch                            func(context.Context, *Env) ([]PowerGrid, error) // when one address is not enough
 	note                             string
 }
 
 func at(u string) func(time.Time) string { return func(time.Time) string { return u } }
 
+func elexon(back time.Duration) func(time.Time) string {
+	const clock = "2006-01-02T15:04Z"
+	return func(now time.Time) string {
+		return "https://data.elexon.co.uk/bmrs/api/v1/datasets/FUELINST/stream?publishDateTimeFrom=" + now.UTC().Add(-back).Format(clock) + "&publishDateTimeTo=" + now.UTC().Format(clock)
+	}
+}
+
 func whole(v float64) float64 { return math.Round(v) }
 
 func ptr(v float64) *float64 { return &v }
 
 var errGrid = errors.New("unexpected format: no power figures")
+
+// latestFirst puts the present before the past.
+func latestFirst(l []PowerGrid) ([]PowerGrid, error) {
+	if len(l) == 0 {
+		return nil, errGrid
+	}
+	slices.SortFunc(l, func(a, b PowerGrid) int { return cmp.Compare(b.T, a.T) })
+	return l, nil
+}
 
 func parseElexon(body []byte, _ time.Time) ([]PowerGrid, error) {
 	var d []struct {
@@ -63,28 +82,21 @@ func parseElexon(body []byte, _ time.Time) ([]PowerGrid, error) {
 	if err := readJSON(body, &d); err != nil {
 		return nil, err
 	}
-	last := ""
-	for _, x := range d {
-		last = max(last, x.StartTime)
-	}
-	if last == "" {
-		return nil, errGrid
-	}
-	g := PowerGrid{T: unix(last), MW: map[string]float64{}}
+	at := map[string]PowerGrid{}
 	kinds := map[string]string{"CCGT": "gas", "OCGT": "gas", "COAL": "coal", "OIL": "oil", "NUCLEAR": "nuclear", "NPSHYD": "hydro", "WIND": "wind", "BIOMASS": "bio", "PS": "storage"}
-	net := 0.0
 	for _, x := range d {
-		if x.StartTime != last {
-			continue
+		g, ok := at[x.StartTime]
+		if !ok {
+			g = PowerGrid{T: unix(x.StartTime), MW: map[string]float64{}, Net: ptr(0)}
+			at[x.StartTime] = g
 		}
 		if strings.HasPrefix(x.FuelType, "INT") { // a cable to a neighbour
-			net += x.Generation
+			*g.Net += x.Generation
 			continue
 		}
 		g.MW[cmp.Or(kinds[x.FuelType], "other")] += x.Generation
 	}
-	g.Net = &net
-	return []PowerGrid{g}, nil
+	return latestFirst(slices.Collect(maps.Values(at)))
 }
 
 func parseFrance(body []byte, _ time.Time) ([]PowerGrid, error) {
@@ -108,13 +120,14 @@ func parseFrance(body []byte, _ time.Time) ([]PowerGrid, error) {
 	if err := readJSON(body, &d); err != nil {
 		return nil, err
 	}
+	out := []PowerGrid{}
 	for _, r := range d.Results {
 		if r.Consommation != nil && r.Nucleaire > 0 {
-			return []PowerGrid{{T: unix(r.At), Load: *r.Consommation, Net: ptr(r.Net), CO2: r.CO2,
-				MW: map[string]float64{"oil": r.Fioul, "coal": r.Charbon, "gas": r.Gaz, "nuclear": r.Nucleaire, "wind": r.Eolien, "solar": r.Solaire, "hydro": r.Hydraulique, "bio": r.Bioenergies, "storage": r.Pompage}}}, nil
+			out = append(out, PowerGrid{T: unix(r.At), Load: *r.Consommation, Net: ptr(r.Net), CO2: r.CO2,
+				MW: map[string]float64{"oil": r.Fioul, "coal": r.Charbon, "gas": r.Gaz, "nuclear": r.Nucleaire, "wind": r.Eolien, "solar": r.Solaire, "hydro": r.Hydraulique, "bio": r.Bioenergies, "storage": r.Pompage}})
 		}
 	}
-	return nil, errGrid
+	return latestFirst(out)
 }
 
 // Germany publishes one series for each kind of power station, in megawatt
@@ -135,7 +148,7 @@ func parseSMARD(body []byte) (map[int64]float64, error) {
 	return out, nil
 }
 
-// joinSMARD takes the newest quarter hour that every series has reached.
+// joinSMARD takes the quarter hours that every series has reached.
 func joinSMARD(all map[string]map[int64]float64) ([]PowerGrid, error) {
 	last := int64(math.MaxInt64)
 	for _, s := range all {
@@ -148,16 +161,27 @@ func joinSMARD(all map[string]map[int64]float64) ([]PowerGrid, error) {
 	if len(all) < len(german) || last == 0 {
 		return nil, errGrid
 	}
-	g := PowerGrid{T: last, MW: map[string]float64{}}
-	for code, s := range all {
-		if kind := german[code]; kind == "load" {
-			g.Load = s[last]
-		} else {
-			g.MW[kind] += s[last]
+	out := []PowerGrid{}
+	for t := last; t > last-86400; t -= 900 {
+		g, told := PowerGrid{T: t, MW: map[string]float64{}}, 0
+		for code, s := range all {
+			v, ok := s[t]
+			if !ok {
+				break
+			}
+			told++
+			if kind := german[code]; kind == "load" {
+				g.Load = v
+			} else {
+				g.MW[kind] += v
+			}
+		}
+		if told == len(all) {
+			g.Net = ptr(g.Load - total(g.MW) - g.MW["storage"])
+			out = append(out, g)
 		}
 	}
-	g.Net = ptr(g.Load - total(g.MW) - g.MW["storage"])
-	return []PowerGrid{g}, nil
+	return latestFirst(out)
 }
 
 func fetchSMARD(ctx context.Context, env *Env) ([]PowerGrid, error) {
@@ -197,12 +221,12 @@ func parseDenmark(body []byte, _ time.Time) ([]PowerGrid, error) {
 	if err := readJSON(body, &d); err != nil {
 		return nil, err
 	}
-	if len(d.Records) == 0 {
-		return nil, errGrid
+	out := []PowerGrid{}
+	for _, r := range d.Records {
+		mw := map[string]float64{"fuel": r.Large + r.Small, "solar": r.Solar, "wind": r.Offshore + r.Onshore}
+		out = append(out, PowerGrid{T: unix(r.At), MW: mw, Load: whole(total(mw) + r.Net), Net: ptr(whole(r.Net)), CO2: whole(r.Emission)})
 	}
-	r := d.Records[0]
-	mw := map[string]float64{"fuel": r.Large + r.Small, "solar": r.Solar, "wind": r.Offshore + r.Onshore}
-	return []PowerGrid{{T: unix(r.At), MW: mw, Load: whole(total(mw) + r.Net), Net: ptr(whole(r.Net)), CO2: whole(r.Emission)}}, nil
+	return latestFirst(out)
 }
 
 // parseNordic reads the table of the Norwegian operator, which also covers its
@@ -305,8 +329,8 @@ func parseCalifornia(body []byte, now time.Time) ([]PowerGrid, error) {
 		return nil, errGrid
 	}
 	kinds := map[string]string{"Solar": "solar", "Wind": "wind", "Geothermal": "geo", "Biomass": "bio", "Biogas": "bio", "Small hydro": "hydro", "Large Hydro": "hydro", "Coal": "coal", "Nuclear": "nuclear", "Natural Gas": "gas", "Batteries": "storage", "Other": "other"}
-	for i := len(rows) - 1; i > 0; i-- {
-		r := rows[i]
+	out := []PowerGrid{}
+	for _, r := range rows[1:] {
 		if len(r) != len(rows[0]) || math.IsNaN(num(r[1])) {
 			continue // the rest of the day is still empty
 		}
@@ -327,9 +351,9 @@ func parseCalifornia(body []byte, now time.Time) ([]PowerGrid, error) {
 			}
 		}
 		g.MW["solar"] = max(0, g.MW["solar"]) // at night the plants use a little themselves
-		return []PowerGrid{g}, nil
+		out = append(out, g)
 	}
-	return nil, errGrid
+	return latestFirst(out)
 }
 
 func parseMidwest(body []byte, _ time.Time) ([]PowerGrid, error) {
@@ -417,6 +441,7 @@ var (
 )
 
 func parseBangladesh(body []byte, _ time.Time) ([]PowerGrid, error) {
+	out := []PowerGrid{}
 	for _, row := range rowRe.FindAll(body, -1) {
 		c := []string{}
 		for _, m := range cellRe.FindAllSubmatch(row, -1) {
@@ -432,12 +457,11 @@ func parseBangladesh(body []byte, _ time.Time) ([]PowerGrid, error) {
 		v := func(i int) float64 { return numOr(strings.ReplaceAll(c[i], ",", ""), 0) }
 		// Gas, oil, coal, hydro, solar, wind, nuclear, then what comes from India and Nepal.
 		g := PowerGrid{T: t.Unix(), MW: map[string]float64{"gas": v(5), "oil": v(6), "coal": v(7), "hydro": v(8), "solar": v(9), "wind": v(10), "nuclear": v(11)}, Net: ptr(v(12) + v(13) + v(14) + v(15)), Load: v(2)}
-		if total(g.MW) <= 0 {
-			return nil, errGrid
+		if total(g.MW) > 0 {
+			out = append(out, g)
 		}
-		return []PowerGrid{g}, nil
 	}
-	return nil, errGrid
+	return latestFirst(out)
 }
 
 func span(body []byte, id string) string {
@@ -477,7 +501,7 @@ func parseNigeria(body []byte, now time.Time) ([]PowerGrid, error) {
 
 // parseTokyo reads five-minute figures in units of ten megawatts.
 func parseTokyo(body []byte, _ time.Time) ([]PowerGrid, error) {
-	g := PowerGrid{MW: map[string]float64{}}
+	out := []PowerGrid{}
 	for line := range bytes.Lines(body) {
 		f := strings.Split(strings.TrimSpace(string(line)), ",")
 		if len(f) != 5 { // the hourly table above has six columns
@@ -485,13 +509,10 @@ func parseTokyo(body []byte, _ time.Time) ([]PowerGrid, error) {
 		}
 		t, err := time.ParseInLocation("2006/1/2 15:04", f[0]+" "+f[1], time.FixedZone("JST", 9*3600))
 		if load := num(f[2]); err == nil && load > 0 {
-			g.T, g.Load, g.MW["solar"] = t.Unix(), load*10, numOr(f[3], 0)*10
+			out = append(out, PowerGrid{T: t.Unix(), Load: load * 10, MW: map[string]float64{"solar": numOr(f[3], 0) * 10}})
 		}
 	}
-	if g.Load == 0 {
-		return nil, errGrid
-	}
-	return []PowerGrid{g}, nil
+	return latestFirst(out)
 }
 
 // total adds up what power stations make. Storage only gives back what was
@@ -506,13 +527,10 @@ func total(mw map[string]float64) (sum float64) {
 }
 
 var operators = []operator{
-	{id: "gb", name: "Great Britain", iso3: "GBR", org: "Elexon", home: "https://bmrs.elexon.co.uk/", terms: "BMRS Data Licence", every: 5 * time.Minute, url: func(now time.Time) string {
-		const clock = "2006-01-02T15:04Z"
-		return "https://data.elexon.co.uk/bmrs/api/v1/datasets/FUELINST/stream?publishDateTimeFrom=" + now.UTC().Add(-40*time.Minute).Format(clock) + "&publishDateTimeTo=" + now.UTC().Format(clock)
-	}, parse: parseElexon, note: "Without small solar and wind plants, which do not report."},
-	{id: "fr", name: "France", iso3: "FRA", org: "RTE", home: "https://www.rte-france.com/en/eco2mix", terms: "Etalab open licence", every: 15 * time.Minute, url: at("https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-national-tr/records?limit=2&order_by=date_heure%20desc&where=consommation%20is%20not%20null"), parse: parseFrance},
+	{id: "gb", name: "Great Britain", iso3: "GBR", org: "Elexon", home: "https://bmrs.elexon.co.uk/", terms: "BMRS Data Licence", every: 5 * time.Minute, url: elexon(40 * time.Minute), day: elexon(24 * time.Hour), parse: parseElexon, note: "Without small solar and wind plants, which do not report."},
+	{id: "fr", name: "France", iso3: "FRA", org: "RTE", home: "https://www.rte-france.com/en/eco2mix", terms: "Etalab open licence", every: 15 * time.Minute, url: at("https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-national-tr/records?limit=2&order_by=date_heure%20desc&where=consommation%20is%20not%20null"), day: at("https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-national-tr/records?limit=100&order_by=date_heure%20desc&where=consommation%20is%20not%20null"), parse: parseFrance},
 	{id: "de", name: "Germany", iso3: "DEU", org: "Bundesnetzagentur, SMARD.de", home: "https://www.smard.de/en", terms: "CC BY 4.0", every: time.Hour, fetch: fetchSMARD, note: "Reported one to two hours late."},
-	{id: "dk", name: "Denmark", iso3: "DNK", org: "Energinet", home: "https://www.energidataservice.dk/", terms: "Free to use, credit Energinet", every: 5 * time.Minute, url: at("https://api.energidataservice.dk/dataset/PowerSystemRightNow?limit=1"), parse: parseDenmark},
+	{id: "dk", name: "Denmark", iso3: "DNK", org: "Energinet", home: "https://www.energidataservice.dk/", terms: "Free to use, credit Energinet", every: 5 * time.Minute, url: at("https://api.energidataservice.dk/dataset/PowerSystemRightNow?limit=1"), day: at("https://api.energidataservice.dk/dataset/PowerSystemRightNow?limit=1440"), parse: parseDenmark},
 	{id: "nordic", name: "Nordic and Baltic countries", org: "Statnett", home: "https://www.statnett.no/en/for-stakeholders-in-the-power-industry/data-from-the-power-system/", terms: "Free to use, credit Statnett", every: 10 * time.Minute, url: at("https://driftsdata.statnett.no/restapi/ProductionConsumption/GetLatestDetailedOverview"), parse: parseNordic},
 	{id: "br", name: "Brazil", iso3: "BRA", org: "ONS", home: "https://www.ons.org.br/", terms: "Public data, credit ONS", every: 5 * time.Minute, url: at("https://tr.ons.org.br/Content/GetBalancoEnergetico/null"), parse: parseBrazil},
 	{id: "ca", name: "California", iso3: "USA", org: "California ISO", home: "https://www.caiso.com/todays-outlook/supply", terms: "Public data", every: 10 * time.Minute, url: at("https://www.caiso.com/outlook/current/fuelsource.csv"), parse: parseCalifornia},
@@ -525,11 +543,27 @@ var operators = []operator{
 }
 
 type grids struct {
-	mu sync.Mutex
-	of map[string]PowerGrid
+	mu    sync.Mutex
+	of    map[string]PowerGrid
+	asked map[string]int64 // when an operator was last asked for a whole day
 }
 
-// add puts new figures beside those of the other operators.
+// gap tells whether much of the past day is missing here, as after the first
+// start or a long pause, and has not just been asked for.
+func (g *grids) gap(ctx context.Context, env *Env, id string) bool {
+	now := env.Now().Unix()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if env.Store == nil || now-g.asked[id] < 2*3600 {
+		return false
+	}
+	g.asked[id] = now
+	p, err := env.Store.Series(ctx, "power."+id, now-86400, now)
+	return err == nil && len(p) < 40
+}
+
+// add puts new figures beside those of the other operators. The first of each
+// grid is its present, and what follows only goes into its history.
 func (g *grids) add(env *Env, o operator, l []PowerGrid) (*Result, error) {
 	now := env.Now().Unix()
 	g.mu.Lock()
@@ -545,6 +579,8 @@ func (g *grids) add(env *Env, o operator, l []PowerGrid) (*Result, error) {
 			}
 		}
 	}
+	var past []model.Sample
+	seen, kept := map[string]bool{}, map[string]bool{}
 	for _, x := range l {
 		x.ID, x.Name, x.ISO3 = cmp.Or(x.ID, o.id), cmp.Or(x.Name, o.name), cmp.Or(x.ISO3, o.iso3)
 		x.Org, x.Home, x.Note = o.org, o.home, o.note
@@ -561,7 +597,15 @@ func (g *grids) add(env *Env, o operator, l []PowerGrid) (*Result, error) {
 			x.MW[k] = whole(v)
 		}
 		x.Make, x.Load = whole(x.Make), whole(x.Load)
-		g.of[x.ID] = x
+		if !seen[x.ID] {
+			g.of[x.ID], seen[x.ID] = x, true
+		}
+		for _, s := range x.samples() { // the latest of each half hour
+			if k := fmt.Sprint(s.Series, s.T); !kept[k] {
+				kept[k] = true
+				past = append(past, s)
+			}
+		}
 	}
 	out := []PowerGrid{}
 	for _, x := range g.of {
@@ -570,17 +614,40 @@ func (g *grids) add(env *Env, o operator, l []PowerGrid) (*Result, error) {
 		}
 	}
 	slices.SortFunc(out, func(a, b PowerGrid) int { return cmp.Compare(max(b.Make, b.Load), max(a.Make, a.Load)) })
-	r, err := jsonBlob("power", out, now, len(l))
+	r, err := jsonBlob("power", out, now, len(seen))
 	if err == nil {
 		b := r.Blobs["power"]
 		b.Brief = true
 		r.Blobs["power"] = b
+		r.Samples = past
 	}
 	return r, err
 }
 
+// samples keep two readings of each half hour: what is used, and the share
+// that is made without coal, oil and gas where the operator tells it all.
+func (x PowerGrid) samples() []model.Sample {
+	t := x.T - x.T%1800
+	out := []model.Sample{{Series: "power." + x.ID, T: t, V: cmp.Or(x.Load, x.Make)}}
+	low, all, kinds := 0.0, 0.0, 0
+	for k, v := range x.MW {
+		if k == "storage" || v <= 0 {
+			continue
+		}
+		kinds++
+		all += v
+		if slices.Contains([]string{"hydro", "bio", "geo", "nuclear", "solar", "wind"}, k) {
+			low += v
+		}
+	}
+	if kinds > 1 {
+		out = append(out, model.Sample{Series: "power." + x.ID + ".low", T: t, V: round(low/all*100, 1)})
+	}
+	return out
+}
+
 func powerFeeds() []Source {
-	g := &grids{of: map[string]PowerGrid{}}
+	g := &grids{of: map[string]PowerGrid{}, asked: map[string]int64{}}
 	out := []Source{}
 	for _, o := range operators {
 		out = append(out, Source{ID: "power-" + o.id, Name: "Electricity: " + o.name, Org: o.org, Class: "official", Home: o.home, Terms: o.terms, Every: o.every, Demand: true, Fetch: func(ctx context.Context, env *Env) (*Result, error) {
@@ -591,7 +658,11 @@ func powerFeeds() []Source {
 				}
 				return g.add(env, o, l)
 			}
-			r, err := env.HTTP.Get(ctx, egress.Req{URL: o.url(env.Now()), Fresh: true, Timeout: 30 * time.Second})
+			from := o.url
+			if o.day != nil && g.gap(ctx, env, o.id) {
+				from = o.day
+			}
+			r, err := env.HTTP.Get(ctx, egress.Req{URL: from(env.Now()), Fresh: true, Timeout: 30 * time.Second})
 			if err != nil {
 				return nil, err
 			}
