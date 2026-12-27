@@ -407,7 +407,7 @@ function Profile(p: { iso: string }) {
     <Show when={rows().length}>
       <Tile name={`${countryName(p.iso)} in figures`} page="society" side="World Bank, with rank from the highest" full>
         <div class="profile"><For each={rows()}>{(r) => (
-          <div class="kv" title={`${r.f.about}, ${r.own.y}. ${nth(r.rank)} highest of ${r.of} countries`}><span class="dim">{r.f.name}</span><small class="dim">{nth(r.rank)}</small><span>{r.f.show(r.own.v)}</span></div>
+          <div class="kv" title={`${r.f.about}, ${r.own.y}. ${nth(r.rank)} highest of ${r.of} countries`}><span class="dim">{r.f.name}</span><small class="dim">{r.own.y < new Date().getUTCFullYear() - 5 ? `${r.own.y}, ` : ''}{nth(r.rank)}</small><span>{r.f.show(r.own.v)}</span></div>
         )}</For></div>
       </Tile>
     </Show>

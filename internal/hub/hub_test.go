@@ -136,6 +136,7 @@ func TestOldFormsAreLeftBehind(t *testing.T) {
 	}
 	put("flights", "application/json\n{\"t\":1,\"call\":[\"KLM1\"]}") // as version 2 wrote it
 	put("power", "application/json\n{\"form\":\"as ever\"}")
+	put("airports", "application/json\n{\"WIII\":[\"Jakarta, Hatta International\",\"CGK\",\"IDN\"]}")
 	r.succeeded(&sources.Source{ID: "opensky", Every: time.Hour, Rev: 2}) // yet the feed has run, as when someone went back to version 2 for a while
 	r.succeeded(&sources.Source{ID: "power-gb", Every: time.Hour})
 	r.save("runs", r.runs)
@@ -149,6 +150,9 @@ func TestOldFormsAreLeftBehind(t *testing.T) {
 	}
 	if b, ok := r.Blob("power"); !ok || b.Type != "application/json" || string(b.Data) != `{"form":"as ever"}` {
 		t.Errorf("lost what has not changed: %v %s %q", ok, b.Type, b.Data)
+	}
+	if b, ok := r.Blob("airports"); !ok || string(b.Data) != `{"WIII":["Jakarta, Soekarno-Hatta International","CGK","IDN"]}` {
+		t.Errorf("did not mend what could be mended: %v %q", ok, b.Data)
 	}
 
 	// What this version stores comes back after a restart, with its plain type.

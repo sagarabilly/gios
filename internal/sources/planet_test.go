@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"gios/internal/aero"
 	"gios/internal/egress"
 	"gios/internal/safety"
 )
@@ -127,6 +128,34 @@ func TestAirportNames(t *testing.T) {
 		if s[id][2] != iso || s[id][0] == "" || s[id][1] == "" {
 			t.Errorf("%s: %v", id, s[id])
 		}
+	}
+	if s["WIII"][0] != "Jakarta, Soekarno-Hatta International" {
+		t.Errorf("the airport of Jakarta is %q", s["WIII"][0])
+	}
+}
+
+func TestAirportsHaveTheirWholeNames(t *testing.T) {
+	for id, c := range map[string][2]string{
+		"WIII": {"Jakarta, Hatta International", "Jakarta, Soekarno-Hatta International"}, "WIHH": {"Jakarta, Perdanakusum", "Jakarta, Halim Perdanakusuma"}, "LFPG": {"Paris, De Gaulle Airport", "Paris, Charles de Gaulle Airport"},
+		"LTFJ": {"Istanbul, Gokcen International", "Istanbul, Sabiha Gökçen International"}, "LHBP": {"Budapest, Liszt International", "Budapest, Ferenc Liszt International"}, "LFPB": {"Paris, Le Bourge Airport", "Paris, Le Bourget Airport"},
+		// These stay as they are: a mere tail, a part of a word, the town once more, too long, no town, and North America.
+		"UUDD": {"Moscow, Domodedovo Airport", "Moscow, Domodedovo Airport"}, "EDDF": {"Frankfurt, Main Airport", "Frankfurt, Main Airport"}, "LFOB": {"Beauvais, Tille Airport", "Beauvais, Tille Airport"},
+		"LIRF": {"Rome, Fiumicino", "Rome, Fiumicino"}, "OMDB": {"Dubai International", "Dubai International"}, "KBOS": {"Boston, Logan International", "Boston, Logan International"}, "XXXX": {"Nowhere, Field", "Nowhere, Field"},
+	} {
+		a := aero.Get().Airport(id)
+		if (a == nil) != (id == "XXXX") {
+			t.Errorf("%s is not in the directory", id)
+		}
+		got := fuller(c[0], a)
+		if got != c[1] || fuller(got, a) != got {
+			t.Errorf("%s: %q becomes %q and then %q, want %q", id, c[0], got, fuller(got, a), c[1])
+		}
+	}
+	if got := string(NameAirports([]byte(`{"WADD":["Bali, Rai International","DPS","IDN"]}`))); got != `{"WADD":["Bali, Ngurah Rai International","DPS","IDN"]}` {
+		t.Error(got)
+	}
+	if got := string(NameAirports([]byte("[]"))); got != "[]" {
+		t.Error(got)
 	}
 }
 

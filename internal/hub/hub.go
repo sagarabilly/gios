@@ -111,11 +111,15 @@ func (h *Hub) Load(ctx context.Context) error {
 		if b, at, err := h.env.Store.GetKV("blob:" + name); err == nil && b != nil {
 			head, data, _ := strings.Cut(string(b), "\n")
 			kind, _, _ := strings.Cut(head, "; form=")
-			if head != Label(name, kind) { // stored by an older version in another form: asked for anew
-				delete(h.runs, forms[name].feed)
-				continue
+			b := sources.Blob{Type: kind, Data: []byte(data), At: at}
+			if head != Label(name, kind) { // stored by an older version in another form
+				if forms[name].mend == nil {
+					delete(h.runs, forms[name].feed)
+					continue
+				}
+				b.Data = forms[name].mend(b.Data)
 			}
-			h.blobs[name] = sources.Blob{Type: kind, Data: []byte(data), At: at}
+			h.blobs[name] = b
 		}
 	}
 	if b, ok := h.blobs["gfs"]; ok {
@@ -132,12 +136,14 @@ var blobNames = []string{"fires", "gfs", "aurora", "cities", "kp-forecast", "sol
 	"ships", "wxships", "straits", "ports", "trade", "disruptions", "portcalls", "borders", "waterways", "alarms", "military", "power", "services", "dsn"}
 
 // forms counts how often the form of a stored data set has changed. What an
-// older version has stored is left behind, because the interface would not
-// understand it, and the feed that fills it runs at once.
+// older version has stored is mended, if it can be. Otherwise it is left
+// behind, because the interface would not understand it, and the feed that
+// fills it runs at once.
 var forms = map[string]struct {
 	changed int
 	feed    string
-}{"flights": {1, "opensky"}, "fx": {1, "fx"}}
+	mend    func([]byte) []byte
+}{"flights": {1, "opensky", nil}, "fx": {1, "fx", nil}, "airports": {1, "stations", sources.NameAirports}}
 
 // Label is the first line of a stored data set: the kind of data and its form.
 func Label(name, kind string) string {

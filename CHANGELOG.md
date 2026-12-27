@@ -25,7 +25,7 @@ Everything that moves: aircraft, ships, prices and power. Any country can join t
 ### Everywhere
 
 - The daily report and the log follow markets, trade, power and online services.
-- The search finds flights, ships, ports, straits, shares, currencies, exchanges, power grids and themes, and a country by any name that people use, such as UK or Ivory Coast.
+- The search finds flights, the aircraft of an airline, ships, ports, straits, shares, currencies, exchanges, power grids and themes, and a country by any name that people use, such as UK or Ivory Coast. General words such as flood or plane lead to their page.
 - A fire is named by the nearest town. Until now most had only the name of a country.
 - The page Flying is now called Airports.
 
@@ -39,6 +39,8 @@ Everything that moves: aircraft, ships, prices and power. Any country can join t
 - Without internet the header says so within seconds, old figures say how old they are, and aircraft of hours ago are no longer drawn as if they were still flying. The Planet page can be opened before its data has arrived.
 - Memory no longer grows with every place, event and forecast that is opened.
 - A broken thermometer could be the hottest or coldest place of a country.
+- Airports outside North America have their whole names: Jakarta has Soekarno-Hatta, not Hatta.
+- Figures of countries that are more than five years old show their year.
 - Travel advice from another year looked as if it were new, and some of its words were cut in two.
 
 ## 2.0.0 (25 December 2026)

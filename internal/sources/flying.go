@@ -16,7 +16,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
+	"gios/internal/aero"
 	"gios/internal/egress"
 	"gios/internal/geo"
 )
@@ -304,7 +307,7 @@ func ParseStations(b []byte, env *Env) (*Result, error) {
 				if c := env.Geo.ByISO2(s.Country); c != nil {
 					iso3 = c.ISO3
 				}
-				out[s.ID] = [3]string{airportName(s.Site), s.IATA, iso3}
+				out[s.ID] = [3]string{fuller(airportName(s.Site), aero.Get().Airport(s.ID)), s.IATA, iso3}
 			}
 		}
 	}
@@ -335,6 +338,63 @@ func airportName(s string) string {
 		s = brackets.Replace(s)
 	}
 	return strings.Trim(strings.Join(strings.Fields(spacedComma.ReplaceAllString(s, ",")), " "), " ,")
+}
+
+var (
+	airportWords = regexp.MustCompile(`\([^)]*\)|\b(?:International|Airport|Air Base|Airfield|Airpark|Aerodrome|Regional|Municipal|Domestic|National|Field)\b`)
+	notLetters   = regexp.MustCompile(`[^\p{L}\p{N}]+`)
+)
+
+// fuller puts back what NOAA leaves out of the names of airports outside North
+// America: "Jakarta, Hatta International" is Soekarno-Hatta. The directory of
+// flight routes has the whole name. One that would only get a tail, or grow
+// too long for a list, stays as it is.
+func fuller(name string, a *aero.Airport) string {
+	town, rest, ok := strings.Cut(name, ", ")
+	if !ok || a == nil || a.ISO2 == "US" || a.ISO2 == "CA" {
+		return name
+	}
+	bare := func(s string) string {
+		s, _, _ = strings.Cut(s, ",")
+		return strings.Trim(strings.Join(strings.Fields(airportWords.ReplaceAllString(s, "")), " "), " -–/")
+	}
+	spaced := func(s string) string {
+		return " " + strings.TrimSpace(notLetters.ReplaceAllString(geo.Fold(s), " ")) + " "
+	}
+	short, whole := bare(rest), bare(a.Name)
+	for _, t := range []string{town, a.City} {
+		if n := len(t); n > 0 && len(whole) > n && strings.EqualFold(whole[:n], t) && strings.ContainsRune(" -/", rune(whole[n])) {
+			whole = strings.Trim(whole[n:], " -–/")
+		}
+	}
+	first, _ := utf8.DecodeRuneInString(whole)
+	s, w := spaced(short), spaced(whole)
+	if last := s[strings.LastIndex(strings.TrimSpace(s), " ")+1:]; len(last) > 7 {
+		s = strings.TrimRight(s, " ") // "Perdanakusum" was cut off
+	}
+	if short == "" || !strings.Contains(rest, short) || !unicode.IsUpper(first) || strings.ContainsAny(whole, "(/") || len(strings.Fields(w)) > 3 ||
+		!strings.Contains(w, s) || strings.HasPrefix(w, spaced(short)) || strings.Contains(w, spaced(town)) {
+		return name
+	}
+	return town + ", " + strings.Replace(rest, short, whole, 1)
+}
+
+// NameAirports gives a directory of airports that an older version has stored
+// the names of today.
+func NameAirports(stored []byte) []byte {
+	var of map[string][3]string
+	if json.Unmarshal(stored, &of) != nil {
+		return stored
+	}
+	for id, x := range of {
+		x[0] = fuller(x[0], aero.Get().Airport(id))
+		of[id] = x
+	}
+	b, err := json.Marshal(of)
+	if err != nil {
+		return stored
+	}
+	return b
 }
 
 // Sigmet is one warning to aircraft about an area of dangerous weather.

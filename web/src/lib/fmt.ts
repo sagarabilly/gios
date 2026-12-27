@@ -90,7 +90,8 @@ export function short(v: number | null | undefined): string {
   }
   return sign(a >= 100 || Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1))
 }
-export const signed = (v: number, digits = 0) => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v).toFixed(digits)
+/** With its sign. What rounds to nothing is neither more nor less: "±0", never "−0". */
+export const signed = (v: number, digits = 0) => { const s = Math.abs(v).toFixed(digits); return (+s === 0 ? '±' : v > 0 ? '+' : '−') + s }
 export const plural = (n: number, one: string, many = one + 's') => `${num(n)} ${n === 1 ? one : many}`
 
 export function coords(lat: number, lon: number, digits = 1): string {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Ev, Metar } from '../src/lib/types'
 import { otherNames } from '../src/lib/countries'
+import { fit, wordsOf } from '../src/lib/find'
 import { fireAt, fromUS } from '../src/lib/facts'
 import { nearestReport, odd, record } from '../src/lib/flying'
 import { apart, aqi, aqiBand, clock, compass, coords, dayOf, describeAge, figure, localDay, measure, num, short, signed, span, stormScale, the, xrayClass } from '../src/lib/fmt'
@@ -75,6 +76,7 @@ describe('numbers', () => {
   it('uses a real minus sign', () => {
     expect(signed(-3.26, 1)).toBe('−3.3')
     expect(signed(2, 0)).toBe('+2')
+    expect([signed(-0.3), signed(0.04, 1), signed(0), signed(-0.06, 1)]).toEqual(['±0', '±0.0', '±0', '−0.1'])
   })
   it('names the headline measurement of each kind', () => {
     expect(measure({ kind: 'quake', mag: 5.24 })).toBe('M 5.2')
@@ -184,6 +186,13 @@ describe('what is told about a place', () => {
     expect(otherNames('CIV', 'CI')).toContain('ivory coast')
     expect(otherNames('DEU', 'DE')).toContain('Germany')
     expect(otherNames('XKX', '')).toBe('XKX')
+    const at = (typed: string, name: string, extra = '') => fit(name, extra, wordsOf(typed))
+    expect(at('uk', 'United Kingdom', otherNames('GBR', 'GB'))).toBeGreaterThan(at('uk', 'Ukraine'))
+    expect(at('London', 'London, Heathrow', 'EGLL LHR')).toBe(at('London', 'London', 'CYXU YXU'))
+    expect(at('london', 'London, Heathrow')).toBeGreaterThan(at('london', 'London City Airport'))
+    expect(at('sao paulo', 'São Paulo')).toBeGreaterThan(at('sao paulo', 'Santos', 'São Paulo'))
+    expect(at('gas', 'Natural gas, US')).toBeGreaterThan(at('gas', 'Chevron', 'oil and gas'))
+    expect([at('oslo', 'Bergen'), at('', 'Bergen')]).toEqual([-1, 0])
     expect(otherNames('CYN', '-99')).toBe('CYN')
   })
   it('gives no record to a thermometer that its neighbours contradict', () => {
