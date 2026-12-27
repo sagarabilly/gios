@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, For, Match, on, Show, Switch } from 'solid-js'
 import type { Course, Exchange, Food, Forecast, Money, Months, Outlook, Policy, Quote, Story, Yields } from '../lib/types'
 import { ago, clock, num, short, signed, span, stamp, utcDay } from '../lib/fmt'
-import { amount, bell, change, exchangeOf, exchanges, gained, GROUPS, heat, price, quoteIds, quotes, trading } from '../lib/market'
+import { amount, bell, change, exchangeOf, exchanges, gained, GROUPS, heat, price, priceAge, quoteIds, quotes, trading } from '../lib/market'
 import { exchange, marketView, money, quote, setExchange, setMarketView, setMoney, type MarketView } from '../lib/chosen'
 import { homeIso } from '../lib/home'
 import { pen } from '../lib/theme'
@@ -41,6 +41,7 @@ function Prices() {
   const live = () => quoteIds().filter((id) => quotes[id].live).length
   return (
     <Show when={quoteIds().length} fallback={<p class="empty">{asleep('shares', 'materials', 'dollar') ? 'No prices have arrived lately.' : 'Asking for the first prices. This takes up to a minute.'}</p>}>
+      <Show when={priceAge()}><p class="l2">The newest of these prices is {priceAge()} old.</p></Show>
       <Show when={quotes[quote()] ?? quotes[quoteIds()[0]]}>{(q) => <One q={q()} />}</Show>
       <For each={GROUPS}>{([g, name, about]) => (
         <Show when={quoteIds(g).length}>

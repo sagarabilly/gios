@@ -7,6 +7,7 @@ import { batch, createMemo, createResource, createRoot, createSignal, untrack, t
 import { createStore, reconcile } from 'solid-js/store'
 import type { Analysis, Boot, City, CityNow, Desk, Entry, Ev, Feed, Kind, Land, Level, Relation, Safety, Stats, Theatre } from './lib/types'
 import { setAirView, setMarketView, setMoney, setPlane, setQuote, setSeaView, setStrait } from './lib/chosen'
+import { span } from './lib/fmt'
 import { distance } from './lib/sphere'
 import { isOver } from './lib/spell'
 import { merge } from './lib/journal'
@@ -205,6 +206,10 @@ export const hushed = createRoot(() =>
 )
 /** Whether any of these feeds has kept silent for too long to trust what is missing from its data. One on its very first request has not. */
 export const asleep = (...ids: string[]) => silent().some((f) => ids.includes(f.id) && !early(f))
+/** How old the word of this feed is, such as "11 h", once it has kept silent for too long. Otherwise nothing. */
+export const stale = (id: string) => { const f = asleep(id) && feeds.find((f) => f.id === id); return f && f.last ? span(now() - f.last) : '' }
+/** When something last arrived from outside, or 0. */
+export const newest = createRoot(() => createMemo(() => Math.max(0, ...feeds.filter((f) => !f.own).map((f) => f.last))))
 /** What stands where a list is empty: the calm words only if someone would have told otherwise. */
 export const none = (calm: string, ...of: Kind[]) => {
   const why = of.map((k) => blind().get(k))

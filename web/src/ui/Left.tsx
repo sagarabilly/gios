@@ -9,6 +9,7 @@ import { KIND_ORDER } from '../lib/glyph'
 import {
   none, blind, activeAll, beat, boot, byCountry, chooseCity, chooseEvent, chooseTheatre, city, cityNow, countryName, data, events, fed, feeds, get, inScope, land, live, now, rev, serious, setKinds, setPage, stats, tallies, theatre, theatreInfo, time, warners, watchLand,
 } from '../state'
+import { Aside } from './tile'
 import { CityDeck } from '../city/CityDeck'
 import { NumberLine, Steps } from './safe'
 import { Glyph, Key, kindName } from './bits'
@@ -136,7 +137,7 @@ function World() {
         )}</For>
         <Show when={strongest().every(([, e]) => !e)}><tr><td class="dim" style={{ 'white-space': 'normal', height: 'auto' }}>{none('No earthquake, storm or fire stands out.', 'quake', 'storm', 'fire')}</td></tr></Show>
       </tbody></table>
-      <div class="sub"><h3>Extremes among {cities().length} cities{live() ? '' : ', now'}</h3><span>model</span></div>
+      <div class="sub"><h3>Extremes among {cities().length} cities{live() ? '' : ', now'}</h3><Aside of="openmeteo"><span>model</span></Aside></div>
       <table class="rows"><tbody>
         <For each={records()}>{([name, r, f]) => (
           <Show when={r}>{(x) => <tr class="go" onClick={() => chooseCity(x().c)}><td class="dim fit">{name}</td><td class="cut">{x().c.name} <span class="dim">{x().c.iso3}</span></td><td class="n fit calc">{f(x().v)}</td></tr>}</Show>

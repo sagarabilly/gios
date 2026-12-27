@@ -3,7 +3,7 @@ import type { Crossing, Disruption, PortCall, Straits, Trade, Waterway, WxShips 
 import { harbour, seaView, setHarbour, setSeaView, setShip, setStrait, ship, strait, type SeaView } from '../lib/chosen'
 import { ago, compass, coords, num, plural, short, span, stamp, utcDay } from '../lib/fmt'
 import { change, heat } from '../lib/market'
-import { CARRIES, classOf, empty, goalOf, KINDS, kindOf, lately, lies, NAV, ports, ships } from '../lib/sea'
+import { CARRIES, classOf, empty, goalOf, hush, KINDS, kindOf, lately, lies, NAV, ports, ships } from '../lib/sea'
 import { distance } from '../lib/sphere'
 import { pen } from '../lib/theme'
 import { asleep, city, countryName, data, feeds, now, place, setPage, theatre } from '../state'
@@ -74,7 +74,7 @@ function Fleet() {
       <div class="bars" style={{ height: '9px' }}><For each={KINDS}>{(k, i) => <Show when={count()[i()]}><i title={`${k.name}: ${count()[i()]}`} style={{ flex: count()[i()], background: k.ink, opacity: i() < 3 ? 1 : 0.55 - (i() - 3) * 0.14 }} /></Show>}</For></div>
       <div class="keys"><For each={KINDS}>{(k, i) => <Key on={only() === i()} title={k.about} onPress={() => setOnly(only() === i() ? null : i())}><i class="spot" style={{ background: k.ink, opacity: i() < 3 ? 1 : 0.55 - (i() - 3) * 0.14 }} />{k.name} {ships() ? num(count()[i()]) : '–'}</Key>}</For></div>
       <section>
-        <div class="row"><h3>Ships{q() ? '' : place() ? ` ${city() ? 'near' : 'under the flag of'} ${place()}` : ' on the air'}</h3><span class="dim">{q() ? plural(rows().length, 'match', 'matches') : ''}</span><span class="fill" /><input class="field" style={{ width: '210px' }} type="text" placeholder="Name, number, flag or goal: Maersk" aria-label="Find a ship" spellcheck={false} value={q()} onInput={(e) => { setQ(e.currentTarget.value); setMost(40) }} /></div>
+        <div class="row"><h3>Ships{q() ? '' : place() ? ` ${city() ? 'near' : 'under the flag of'} ${place()}` : ' on the air'}</h3><Show when={hush()}><span class="l2">heard {hush()} ago</span></Show><span class="dim">{q() ? plural(rows().length, 'match', 'matches') : ''}</span><span class="fill" /><input class="field" style={{ width: '210px' }} type="text" placeholder="Name, number, flag or goal: Maersk" aria-label="Find a ship" spellcheck={false} value={q()} onInput={(e) => { setQ(e.currentTarget.value); setMost(40) }} /></div>
         <table class="rows" style={{ 'margin-top': '4px' }}>
           <thead><tr>{head('name', 'Name', 1)}{head('kind', 'Kind', 1)}{head('flag', 'Flag', 1)}{head('dest', 'Goal', 1)}{head('spd', 'Knots', -1, true)}{head('len', 'Length', -1, true)}</tr></thead>
           <tbody><For each={rows().slice(0, most())} fallback={<tr><td colspan="6" class="dim all">{ships() ? (q() ? 'No ship on the air matches.' : 'No ship is heard here. Live ships reach GIOS only from the coasts of Finland, the Baltic and Norway, unless you add a free key.') : asleep('ships-fi', 'ships-no') ? 'No ships have been reported lately.' : 'Waiting for the first ships. This takes up to two minutes.'}</td></tr>}>{(i) => {

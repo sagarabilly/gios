@@ -4,7 +4,7 @@ import { ago, clock, compass, localDay, num, plural, span, stamp, utc, utcDay, x
 import { moon, moonPath, nextMoon, nextPass, timed, type Pass } from '../lib/heavens'
 import { homeCity } from '../lib/home'
 import { AMBER, INK, MAGENTA, RED } from '../lib/theme'
-import { asleep, beat, binary, chooseEvent, data, dataAt, events, fed, get, none, now, rev } from '../state'
+import { asleep, beat, binary, chooseEvent, data, dataAt, events, fed, get, none, now, rev, stale } from '../state'
 import { BarChart, TimeChart, type Pt } from '../ui/chart'
 import { Choice, Out, useWidth } from '../ui/bits'
 import { json2satrec } from 'satellite.js'
@@ -33,6 +33,8 @@ export function Space() {
   const [s] = createResource(() => [days(), fed('swpc-kp', 'swpc-wind', 'swpc-xray', 'swpc-context', 'kp-year')] as const, ([d]) => get<Series>(`/api/series?names=kp,dst,sw.speed,sw.density,sw.bt,sw.bz,xray,proton&from=${now() - d * 86400}&max=420`))
   const pts = (k: string): Pt[] => s.latest?.[k] ?? []
   const last = (k: string) => pts(k).at(-1)?.[1]
+  /** Says since when nothing newer has come, once that is longer than so many hours. Kp covers three hours at a time. */
+  const age = (k: string, h: number) => { const p = pts(k).at(-1); return p && now() - p[0] > h * 3600 ? `${span(now() - p[0])} ago` : '' }
   const from = () => now() - days() * 86400
   const kp = createMemo(() => {
     const seen = pts('kp').filter((p) => p[0] > now() - Math.min(days(), 3) * 86400)
@@ -57,25 +59,25 @@ export function Space() {
           <div style={{ 'min-width': 0 }}>
             <h3>NOAA scales, 0 to 5</h3>
             <table class="rows" style={{ 'margin-top': '3px' }}>
-              <thead><tr><th>Now and next</th><For each={['0', '1', '2', '3']}>{(d) => <th class="n fit">{d === '0' ? 'Now' : solar()?.scales?.[d] ? utcDay(Date.parse(solar()!.scales[d].DateStamp + 'T00:00Z') / 1000) : '–'}</th>}</For></tr></thead>
+              <thead><tr><th>Now and next</th><For each={['0', '1', '2', '3']}>{(d) => <th class="n fit">{d === '0' ? (stale('swpc-context') ? `${stale('swpc-context')} ago` : 'Now') : solar()?.scales?.[d] ? utcDay(Date.parse(solar()!.scales[d].DateStamp + 'T00:00Z') / 1000) : '–'}</th>}</For></tr></thead>
               <tbody><For each={['R', 'S', 'G'] as const}>{(k) => (
                 <tr><td class="cut" title={SCALE[k][0]}>{SCALE[k][0]}</td><For each={['0', '1', '2', '3']}>{(d) => {
                   const x = () => solar()?.scales?.[d]?.[k]
                   const n = () => (x()?.Scale == null ? null : Number(x()!.Scale))
                   const odds = () => (k === 'R' ? (x() as Day['R'])?.MinorProb : k === 'S' ? (x() as Day['S'])?.Prob : null)
-                  return <td class={`n fit ${n() === null ? 'calc' : d === '0' ? tone(n()!) : 'calc'}`} title={n() !== null ? SCALE[k][1][n()!] : `chance of level 1 or more`}>{n() !== null ? `${k}${n()}` : odds() ? `${odds()}%` : '–'}</td>
+                  return <td class={`n fit ${n() === null || d !== '0' ? 'calc' : stale('swpc-context') ? 'dim' : tone(n()!)}`} title={n() !== null ? SCALE[k][1][n()!] : `chance of level 1 or more`}>{n() !== null ? `${k}${n()}` : odds() ? `${odds()}%` : '–'}</td>
                 }}</For></tr>
               )}</For></tbody>
             </table>
             <dl class="pairs" style={{ 'margin-top': '8px' }}>
-              <dt>X-ray level</dt><dd class="mono">{xrayClass(last('xray') ?? 0)}</dd>
-              <dt>Protons over 10 MeV</dt><dd class="mono">{last('proton') === undefined ? '–' : last('proton')!.toFixed(last('proton')! < 10 ? 2 : 0)} pfu</dd>
+              <dt>X-ray level</dt><dd class="mono">{xrayClass(last('xray') ?? 0)} <span class="l2">{age('xray', 2)}</span></dd>
+              <dt>Protons over 10 MeV</dt><dd class="mono">{last('proton') === undefined ? '–' : last('proton')!.toFixed(last('proton')! < 10 ? 2 : 0)} pfu <span class="l2">{age('proton', 2)}</span></dd>
               <dt>Radio flux, 10.7 cm</dt><dd class="mono">{num(flux())} sfu{flux() ? `, ${flux()! < 90 ? 'low' : flux()! < 150 ? 'moderate' : 'high'} activity` : ''}</dd>
               <dt>Sunspot groups</dt><dd class="mono">{solar()?.regions?.length ?? '–'}</dd>
             </dl>
           </div>
         </div>
-        <BarChart title="Planetary index Kp" height={112} max={9} bars={kp()} refs={[{ v: 5, label: 'storm', ink: 'var(--dim)' }]} fmt={(v) => v.toFixed(1)} read={`now ${last('kp')?.toFixed(1) ?? '–'}`}>
+        <BarChart title="Planetary index Kp" height={112} max={9} bars={kp()} refs={[{ v: 5, label: 'storm', ink: 'var(--dim)' }]} fmt={(v) => v.toFixed(1)} read={`${age('kp', 9) || 'now'} ${last('kp')?.toFixed(1) ?? '–'}`}>
           <span class="legend"><span><i style={{ color: INK }} />measured</span><span><i style={{ color: MAGENTA }} />NOAA forecast</span></span>
         </BarChart>
         <div class="two">

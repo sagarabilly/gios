@@ -3,7 +3,7 @@ import type { Airports, Buoys, City, CityNow, Ev, Metar } from '../lib/types'
 import { airportName, inCountry } from '../lib/flying'
 import { compass, coords, km, measure, num, plural, signed, sky, span } from '../lib/fmt'
 import { unheard } from '../lib/spell'
-import { beat, boot, chooseCity, chooseEvent, city, cityNow, countryName, data, events, inScope, layers, none, now, place, rev, selected, setLayer, theatre, warners } from '../state'
+import { beat, boot, chooseCity, chooseEvent, city, cityNow, countryName, data, events, inScope, layers, none, now, place, rev, selected, setLayer, stale, theatre, warners } from '../state'
 import { Badge, Choice, Key } from '../ui/bits'
 import { lookAt } from '../ui/Scope'
 
@@ -104,7 +104,7 @@ function Measured() {
   )
   return (
     <section>
-      <h3>Measured now{metar() ? `, at ${num(here()?.length ?? metar()!.id.length)} airports${!theatre() && buoys() ? ` and ${num(buoys()!.id.length)} buoys` : ''}` : ''}</h3>
+      <h3>Measured {stale('metar') ? `${stale('metar')} ago` : 'now'}{metar() ? `, at ${num(here()?.length ?? metar()!.id.length)} airports${!theatre() && buoys() ? ` and ${num(buoys()!.id.length)} buoys` : ''}` : ''}</h3>
       <div class="three" style={{ 'margin-top': '5px' }}>
         <Col name="Hottest" rows={top(metar()?.hot, metar()?.temp, 1)} v={(i) => `${num(metar()!.temp[i])}°C`} />
         <Col name="Coldest" rows={top(metar()?.cold, metar()?.temp, -1)} v={(i) => `${num(metar()!.temp[i])}°C`} />

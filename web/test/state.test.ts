@@ -177,6 +177,9 @@ describe('silence is not calm', () => {
     // The morning after, without internet: one try has failed so far, and what there is dates from yesterday.
     s.setFeeds([feed('a', 30_000, { state: 'failing', fails: 1 }), feed('b', 30_000, { state: 'failing', fails: 1 }), feed('slow', 30_000, { every: 86_400 }), feed('routes', 60, { own: true })] as never)
     expect(state()).toEqual([2, 2])
+    expect([s.stale('a'), s.stale('slow'), s.stale('b'), s.newest()]).toEqual(['8.3 h', '', '8.3 h', T - 30_000])
+    s.setFeeds([feed('a', 60), feed('b', -1, { state: 'failing', fails: 3 })] as never)
+    expect([s.stale('a'), s.stale('b')]).toEqual(['', '']) // what never came has no age
   })
   it('leaves out feeds that rest on purpose, and says nothing about replays', () => {
     s.setFeeds([feed('opensky', -1, { state: 'idle' }), feed('usgs-year', -1, { every: 0 }), feed('usgs', -1)] as never)

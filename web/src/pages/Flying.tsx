@@ -5,7 +5,7 @@ import { compass, km, num, span, stamp } from '../lib/fmt'
 import { port, setPort } from '../lib/chosen'
 import { sky } from '../lib/sky'
 import { distance } from '../lib/sphere'
-import { asleep, beat, city, countryName, data, get, now, place, theatre } from '../state'
+import { asleep, beat, city, countryName, data, get, now, place, stale, theatre } from '../state'
 import { Choice, Key, lines, Out } from '../ui/bits'
 import { lookAt } from '../ui/Scope'
 
@@ -67,7 +67,7 @@ export function Flying() {
           <div><span>Airports reporting</span><b>{metar() ? num(here().length) : '–'}</b></div>
           <div><span>Fly by sight</span><b>{told() ? `${num(((count().VFR ?? 0) / told()) * 100)}%` : '–'}</b></div>
           <div><span>Instruments only</span><b class={((count().IFR ?? 0) + (count().LIFR ?? 0)) > told() * 0.2 ? 'l2' : ''}>{told() ? num((count().IFR ?? 0) + (count().LIFR ?? 0)) : '–'}</b></div>
-          <div><span>Warnings in the air</span><b>{warn() ? num(warnings().length) : '–'}</b></div>
+          <div><span>Warnings in the air</span><b>{warnings().length || (warn() && !asleep('sigmet') ? 0 : '–')}</b></div>
           <div><span>Aircraft in the air</span><b>{sky() && beat() - sky()!.t < 3600 ? num(sky()!.lat.length) : '–'}</b></div>
         </div>
         <Show when={told()}>
@@ -77,7 +77,7 @@ export function Flying() {
           </div>
         </Show>
         <section>
-          <div class="row"><h3>Airports now, measured</h3><span class="fill" /><input class="field" style={{ width: '210px' }} type="text" placeholder="Find: CGK, Heathrow, Kenya" aria-label="Find an airport" spellcheck={false} value={q()} onInput={(e) => setQ(e.currentTarget.value)} /></div>
+          <div class="row"><h3>{stale('metar') ? `Airports ${stale('metar')} ago, measured` : 'Airports now, measured'}</h3><span class="fill" /><input class="field" style={{ width: '210px' }} type="text" placeholder="Find: CGK, Heathrow, Kenya" aria-label="Find an airport" spellcheck={false} value={q()} onInput={(e) => setQ(e.currentTarget.value)} /></div>
           <table class="rows" style={{ 'margin-top': '4px' }}>
             <thead><tr><th class="fit">Code</th><th>Airport</th><th class="fit">Flying</th><th class="n fit">°C</th><th class="n fit">Wind, kt</th><th class="n fit">Sight</th><th class="n fit">Cloud base</th><th style={{ width: '20%' }}>Weather</th></tr></thead>
             <tbody><For each={rows()} fallback={<tr><td colspan="8" class="dim all">{found() ? 'No reporting airport matches.' : metar() ? `No airport ${place() ? `in ${place()} ` : ''}shares its report.` : asleep('metar') ? 'The airport reports have not arrived lately.' : 'Waiting for the airport reports.'}</td></tr>}>{(i) => {
@@ -103,7 +103,7 @@ export function Flying() {
           <div class="keys" style={{ margin: '4px 0' }}><For each={kinds()}>{([h, n]) => <Key on={only() === h} onPress={() => setOnly(only() === h ? null : h)}>{hazard(h)} {n}</Key>}</For></div>
           <table class="rows">
             <thead><tr><th>Hazard</th><th>Region</th><th class="fit">Between</th><th class="n fit">Until</th></tr></thead>
-            <tbody><For each={warnings().filter((s) => !only() || s.haz === only()).slice(0, only() ? 80 : 26)} fallback={<tr><td colspan="4" class="dim all">{warn() ? 'None in force.' : 'Not received yet.'}</td></tr>}>{(s) => (
+            <tbody><For each={warnings().filter((s) => !only() || s.haz === only()).slice(0, only() ? 80 : 26)} fallback={<tr><td colspan="4" class="dim all">{warn() ? asleep('sigmet') ? 'Not known right now.' : 'None in force.' : 'Not received yet.'}</td></tr>}>{(s) => (
               <tr class="go" title={s.raw} onClick={() => lookAt(...middle(s), 0.6)}><td class="cut"><button class={grave(s) ? 'l2' : 'pick'}>{warning(s)}</button></td><td class="cut dim">{s.fir}</td><td class="fit">{[flightLevel(s.base), flightLevel(s.top)].filter(Boolean).join(' and ') || '–'}</td><td class="n fit dim">{s.from > now() ? `from ${stamp(s.from).split(', ')[1]}` : `${span(s.to - now())} left`}</td></tr>
             )}</For></tbody>
           </table>

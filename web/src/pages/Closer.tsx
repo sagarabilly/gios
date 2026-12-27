@@ -5,7 +5,7 @@ import { compression } from '../lib/fault'
 import { flightLevel } from '../lib/flying'
 import { compass, eruption, km, num, plural, short, span, stamp } from '../lib/fmt'
 import { bearing, distance, sunAltitude } from '../lib/sphere'
-import { data, get, now } from '../state'
+import { asleep, data, get, now } from '../state'
 import { TimeChart, type Pt } from '../ui/chart'
 import { Key, Out, Photo } from '../ui/bits'
 
@@ -119,7 +119,7 @@ export function Crater(p: { e: FullEvent }) {
     <section style={{ 'margin-top': '8px' }}>
       <dl class="pairs">
         <Show when={peak()}>{(v) => <><dt>Volcano</dt><dd>{[v().type, v().elev !== null ? `${num(v().elev)} m` : '', eruption(v().last)].filter(Boolean).join(', ')}</dd></>}</Show>
-        <dt>Ash warnings</dt><dd class={clouds().length ? 'l2' : ''}>{ash() ? clouds().length ? clouds().map((s) => `up to ${flightLevel(s.top)}, until ${stamp(s.to)}`).join('; ') : 'None to aircraft near here' : 'Not received yet'}</dd>
+        <dt>Ash warnings</dt><dd class={clouds().length ? 'l2' : ''}>{clouds().length ? clouds().map((s) => `up to ${flightLevel(s.top)}, until ${stamp(s.to)}`).join('; ') : asleep('sigmet') ? 'Not known right now' : ash() ? 'None to aircraft near here' : 'Not received yet'}</dd>
       </dl>
       <Cams list={views()} />
     </section>

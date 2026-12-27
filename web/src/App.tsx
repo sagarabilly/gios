@@ -1,7 +1,8 @@
 import { createEffect, createMemo, createSignal, ErrorBoundary, For, onCleanup, onMount, Show, type JSX } from 'solid-js'
 import { Dynamic } from 'solid-js/web'
-import { analysis, alerts, boot, chooseEvent, chooseCity, chooseTheatre, city, connect, data, desk, feeds, inTrouble, isAcked, journal, link, page, PAGES, selected, setPage, setPlayhead, setRelation, playhead, relation, rev, stats, theatre, type Page } from './state'
+import { analysis, alerts, asleep, boot, chooseEvent, chooseCity, chooseTheatre, city, connect, cut, data, desk, feeds, hushed, inTrouble, isAcked, journal, link, newest, now, page, PAGES, selected, setPage, setPlayhead, setRelation, playhead, relation, rev, stats, theatre, type Page } from './state'
 import './lib/chime'
+import { span } from './lib/fmt'
 import { PAGE } from './lib/icons'
 import { ailing } from './lib/services'
 import { isOn, station } from './lib/tuner'
@@ -82,10 +83,14 @@ export function App() {
     document.title = n ? `(${n}) GIOS` : 'GIOS'
   })
 
+  /** Without internet, every page needs to be read with that in mind. */
+  const quiet = () => link() === 'live' && (cut() > 0 || hushed() === 'silent')
+
   return (
     <Show when={boot() && rev() > 0} fallback={<Start failed={failed()} />}>
-      <div class="deck" style={{ '--right': width(page()) }}>
+      <div class="deck" classList={{ adrift: quiet() }} style={{ '--right': width(page()) }}>
         <Bar test={test()} onSearch={() => setSearch(true)} />
+        <Show when={quiet()}><p class="adrift-line l2" role="status">Nothing reaches GIOS right now. {newest() ? `The newest figures here are ${span(now() - newest())} old.` : 'Check the internet connection.'} It tries again every minute.</p></Show>
         <Left />
         <main class="main">
           <Scope />
@@ -118,7 +123,7 @@ function Rail(p: { onThemes: () => void; themes: boolean }) {
     log: String(journal().filter((e) => e.lv >= 2 && e.cat !== 'event' && e.t > Date.now() - 3.6e6).length || ''),
     radio: isOn(station()) ? '♪' : '',
     flights: String(alarms()?.ac.length || ''),
-    networks: String(ailing().filter((s) => s.state !== 'minor').length || ''),
+    networks: String((!asleep('services') && ailing().filter((s) => s.state !== 'minor').length) || ''),
   }))
   const amber: Page[] = ['system', 'log', 'flights', 'networks']
   return (

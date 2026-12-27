@@ -1,7 +1,7 @@
 /** The small instruments that make up the overview. */
 import { ErrorBoundary, Show, type JSX } from 'solid-js'
 import { PAGE } from '../lib/icons'
-import { setPage, type Page } from '../state'
+import { setPage, stale, type Page } from '../state'
 import { Icon, Key } from './bits'
 
 /** One small instrument. Its name opens the page that has the rest. */
@@ -13,6 +13,8 @@ export function Tile(p: { name: string; page: Page; side?: JSX.Element; wide?: b
     </section>
   )
 }
+/** What stands beside a title: as a rule how much there is, but how old it is once its feed has kept silent for too long. */
+export const Aside = (p: { of: string; children: JSX.Element }) => <Show when={stale(p.of)} fallback={p.children}>{(t) => <span class="l2">{t()} old</span>}</Show>
 /** Around every instrument: one that cannot be drawn must not take the others with it. */
 export function Guard(p: { children: JSX.Element }) {
   return (

@@ -10,10 +10,10 @@ import { unheard } from '../lib/spell'
 import { AMBER, INK, LEVEL_INK, RED } from '../lib/theme'
 import { isOn, toggle } from '../lib/tuner'
 import {
-  activeAll, alerts, analysis, asleep, awake, beat, blind, boot, chooseCity, chooseEvent, chooseTheatre, cityNow, countryName, data, events, fed, feeds, follow, get, inScope, inTrouble, journal, live, liveFeeds, newsrooms, none, now, place, rev, safety, setPage, settings, stats, theatre, time, warners, watchLand, works,
+  activeAll, alerts, analysis, asleep, awake, beat, blind, boot, chooseCity, chooseEvent, chooseTheatre, cityNow, countryName, data, events, fed, feeds, follow, get, inScope, inTrouble, journal, live, liveFeeds, newsrooms, none, now, place, rev, safety, setPage, settings, stale, stats, theatre, time, warners, watchLand, works,
 } from '../state'
 import { useWidth, Glyph, Icon, Key, Live } from '../ui/bits'
-import { Guard, Kv, Tile } from '../ui/tile'
+import { Aside, Guard, Kv, Tile } from '../ui/tile'
 import { ailing, services } from '../lib/services'
 import { EconomyTile, FlightTile, hasGrid, MarketTile, MoneyTile, PowerTile, ShipTile } from './tiles'
 import { Spark, type Pt } from '../ui/chart'
@@ -100,8 +100,8 @@ function Home() {
         <><p class="dim" style={{ 'white-space': 'normal' }}>Your clock says {countryName(iso())}. Put it on the list to see its weather and air here.</p><Key onPress={() => void watchLand(iso(), true)}>Watch {countryName(iso())}</Key></>
       )}</Show>}>{(c) => (
         <>
-          <div class="big calc">{num(n()?.temp)}°<small>{sky(n()?.code)}</small></div>
-          <Show when={real()}>{(r) => <Kv k={`Measured, ${num(r().km)} km away`} v={`${num(metar()!.temp[r().i])}°`} title={metar()!.raw[r().i]} />}</Show>
+          <div class="big calc">{num(n()?.temp)}°<small>{sky(n()?.code)}{stale('openmeteo') && `, ${stale('openmeteo')} ago`}</small></div>
+          <Show when={real()}>{(r) => <Kv k={stale('metar') ? `Measured ${stale('metar')} ago` : `Measured, ${num(r().km)} km away`} v={`${num(metar()!.temp[r().i])}°`} title={metar()!.raw[r().i]} />}</Show>
           <Kv k="Air quality" v={aqi(n()?.aqi)} ink={airInk(n()?.aqi)} />
           <Show when={close()[0]} fallback={<Kv k={`Within ${num(settings.watch)} km`} v={blind().size ? 'none known' : 'no alert'} ink={blind().size ? 'dim' : 'good'} />}>{(x) => <Kv k={x().e.title} v={`${num(x().km)} km`} ink={`l${x().e.level}`} go={() => chooseEvent(x().e.id)} title={x().e.why} />}</Show>
           <Kv k="SOS" ink="most" v={briefly(safety()?.countries[c().iso3]) || '–'} title={numbersOf(safety()?.countries[c().iso3])} go={() => { chooseTheatre(c().iso3); setPage('guide') }} />
@@ -186,7 +186,7 @@ function Stations() {
   })
   const row = (name: string, i: number | undefined, v: (m: Metar, i: number) => string) => <Show when={i !== undefined}><Kv k={<>{name} <span class="dim">{airportName(ports(), metar()!.id[i!]).split(',')[0]}{theatre() ? '' : ` ${ports()?.[metar()!.id[i!]]?.[2] ?? ''}`}</span></>} v={v(metar()!, i!)} title={metar()!.raw[i!]} go={() => setPage('flying')} /></Show>
   return (
-    <Tile name="Measured now" page="weather" side={x() ? plural(x()!.n, 'station') : ''}>
+    <Tile name={stale('metar') ? 'Measured' : 'Measured now'} page="weather" side={<Aside of="metar">{x() ? plural(x()!.n, 'station') : ''}</Aside>}>
       <Show when={x()?.n} fallback={<p class="dim">{x() ? 'No airport here shares its report.' : asleep('metar') ? 'The airport reports have not arrived lately.' : 'Waiting for the airport reports.'}</p>}>
         {row('Hottest', x()!.hot, (m, i) => `${num(m.temp[i])}°C`)}
         {row('Coldest', x()!.cold, (m, i) => `${num(m.temp[i])}°C`)}
@@ -206,7 +206,7 @@ function Seas(p: { tsunami: Ev[] }) {
   const at = (i: number) => `${Math.abs(buoys()!.lat[i]).toFixed(0)}°${buoys()!.lat[i] >= 0 ? 'N' : 'S'} ${Math.abs(buoys()!.lon[i]).toFixed(0)}°${buoys()!.lon[i] >= 0 ? 'E' : 'W'}`
   const worst = () => [...p.tsunami].sort((a, b) => b.level - a.level || b.t0 - a.t0)[0]
   return (
-    <Tile name="Seas" page="weather" side={buoys() ? plural(buoys()!.id.length, 'buoy') : ''}>
+    <Tile name="Seas" page="weather" side={<Aside of="buoys">{buoys() ? plural(buoys()!.id.length, 'buoy') : ''}</Aside>}>
       <Show when={wave() >= 0} fallback={<p class="dim">{asleep('buoys') ? 'The buoys have not reported lately.' : 'Waiting for the buoys.'}</p>}>
         <div class="big">{num(buoys()!.wave[wave()], 1)}<small title="The highest waves any buoy measures">m waves, {at(wave())}</small></div>
         <Show when={wind() >= 0}><Kv k={`Strongest wind, ${at(wind())}`} v={`${num(buoys()!.wind[wind()])} kt`} /></Show>
@@ -224,7 +224,7 @@ function Volcano(p: { list: Ev[] }) {
   return (
     <Tile name="Volcanoes" page="seismic" side={list().length ? `${list().length} restless` : ''}>
       <For each={list().slice(0, theatre() ? 4 : 3)} fallback={<p class="dim">{none('None restless.', 'volcano')}</p>}>{(e) => <Kv k={e.title.replace(/ volcano\b.*$/, '')} v={/colour (\w+)/i.exec(e.why ?? '')?.[1] ?? (e.open ? 'active' : describeAge(e, now()))} ink={`l${e.level}`} go={() => chooseEvent(e.id)} title={e.why} />}</For>
-      <Show when={!theatre()}><Kv k="Ash warnings to pilots" v={ash() ? clouds().length || 'none' : '–'} ink={clouds().length ? 'l2' : ''} go={() => setPage('flying')} /></Show>
+      <Show when={!theatre()}><Kv k="Ash warnings to pilots" v={clouds().length || (asleep('sigmet') ? 'not known' : ash() ? 'none' : '–')} ink={clouds().length ? 'l2' : ''} go={() => setPage('flying')} /></Show>
     </Tile>
   )
 }
@@ -247,7 +247,7 @@ function Air() {
   const list = createMemo(() => (boot()?.theatres ?? []).filter((t) => !theatre() || t.iso3 === theatre()).flatMap((t) => t.cities).map((c) => ({ c, v: cityNow(c.id)?.aqi })).filter((x): x is { c: City; v: number } => x.v != null).sort((a, b) => b.v - a.v))
   const bands = createMemo(() => list().reduce((n, { v }) => (n[v <= 50 ? 0 : v <= 100 ? 1 : v <= 150 ? 2 : v <= 200 ? 3 : v <= 300 ? 4 : 5]++, n), [0, 0, 0, 0, 0, 0]))
   return (
-    <Tile name="Air quality" page="fire" side={list().length ? plural(list().length, 'city', 'cities') : ''}>
+    <Tile name="Air quality" page="fire" side={<Aside of="openmeteo-air">{list().length ? plural(list().length, 'city', 'cities') : ''}</Aside>}>
       <Show when={list().length} fallback={<p class="dim">{theatre() && !boot()?.theatres.some((t) => t.iso3 === theatre()) ? 'GIOS follows city air only in the countries on the list. Press Watch beside the name of this one to add it.' : 'City air has not arrived yet.'}</p>}>
         <div style={{ margin: '2px 0 4px' }}><Bands n={bands()} bare /></div>
         <For each={list().slice(0, 3)}>{({ c, v }) => <Kv k={c.name} v={aqi(v)} ink={airInk(v)} go={() => chooseCity(c)} />}</For>
@@ -276,14 +276,14 @@ function Flying() {
     return [...m].sort((a, b) => b[1] - a[1])
   })
   return (
-    <Tile name="Flying weather" page="flying" side={sum() ? plural(sum(), 'airport') : ''}>
+    <Tile name="Flying weather" page="flying" side={<Aside of="metar">{sum() ? plural(sum(), 'airport') : ''}</Aside>}>
       <Show when={sum()} fallback={<p class="dim">{metar() ? 'No airport here tells how far one can see.' : 'Waiting for the airport reports.'}</p>}>
         <div class="bars" style={{ margin: '2px 0 3px' }}><For each={CATEGORIES}>{(c) => <Show when={n()![c]}><i title={`${CATEGORY[c].name}: ${n()![c]}`} style={{ flex: n()![c], background: CATEGORY[c].ink, opacity: c === 'VFR' ? 0.55 : 1 }} /></Show>}</For></div>
         <Kv k="Clear enough to fly by sight" v={`${num(((n()!.VFR ?? 0) / sum()) * 100)}%`} />
         <Kv k="Only by instruments" v={num((n()!.IFR ?? 0) + (n()!.LIFR ?? 0))} ink={(n()!.LIFR ?? 0) + (n()!.IFR ?? 0) > sum() * 0.2 ? 'l2' : ''} />
       </Show>
       <Show when={!theatre()} fallback={<Show when={theatre() === 'USA' && faa()?.length}><Kv k="FAA delays and closures" v={faa()!.length} ink="l2" go={() => setPage('flying')} /></Show>}>
-        <Kv k={by().length ? `Warnings: ${by().slice(0, 2).map(([h]) => hazard(h).toLowerCase()).join(', ')}` : 'Warnings to pilots'} v={warn() ? by().reduce((a, b) => a + b[1], 0) || 'none' : '–'} go={() => setPage('flying')} />
+        <Kv k={by().length ? `Warnings: ${by().slice(0, 2).map(([h]) => hazard(h).toLowerCase()).join(', ')}` : 'Warnings to pilots'} v={by().reduce((a, b) => a + b[1], 0) || (asleep('sigmet') ? 'not known' : warn() ? 'none' : '–')} go={() => setPage('flying')} />
       </Show>
     </Tile>
   )
@@ -358,7 +358,8 @@ function Networks(p: { list: Ev[] }) {
     <Tile name="Networks" page="networks" side={open().length ? `${open().length} disrupted` : ''}>
       <For each={open().slice(0, 3)} fallback={<p class="dim">{none(`No internet disruption ${theatre() ? 'here' : 'now'}.`, 'outage')}</p>}>{(e) => <Kv k={countryName(e.iso3) || e.title} v={measure(e) || describeAge(e, now()).replace('for ', '')} ink={`l${Math.max(1, e.level)}`} go={() => chooseEvent(e.id)} title={e.why} />}</For>
       <Show when={!theatre()}><Kv k="Flaws newly exploited" title="Software flaws that attackers were found to use, added by CISA in 7 days" v={kev() ? week() : '–'} go={() => setPage('networks')} /><Show when={kev()?.latest[0]}>{(k) => <Kv k={k().what} v={k().cve.replace('CVE-', '')} title={k().name} go={() => setPage('networks')} />}</Show>
-        <Show when={services()?.length}><Kv k={ailing().length ? `Trouble at ${ailing().slice(0, 2).map((s) => s.name).join(', ')}` : 'Online services'} v={`${services()!.length - ailing().length} of ${services()!.length} fine`} ink={ailing().some((s) => s.state !== 'minor') ? 'l2' : ''} title="What large online services say about themselves" go={() => setPage('networks')} /></Show></Show>
+        <Show when={services()?.length && asleep('services')}><Kv k="Online services" v="not known" go={() => setPage('networks')} /></Show>
+        <Show when={services()?.length && !asleep('services')}><Kv k={ailing().length ? `Trouble at ${ailing().slice(0, 2).map((s) => s.name).join(', ')}` : 'Online services'} v={`${services()!.length - ailing().length} of ${services()!.length} fine`} ink={ailing().some((s) => s.state !== 'minor') ? 'l2' : ''} title="What large online services say about themselves" go={() => setPage('networks')} /></Show></Show>
     </Tile>
   )
 }

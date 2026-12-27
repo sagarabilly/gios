@@ -3,7 +3,7 @@ import { createMemo, For, Show } from 'solid-js'
 import type { Airport, Outlook, Policy, Straits, Trade, Yields } from '../lib/types'
 import { setAirView, setBoardAt, setExchange, setGrid, setHarbour, setMarketView, setMoney, setSeaView, setStrait } from '../lib/chosen'
 import { num, plural, short, signed, span, utcDay } from '../lib/fmt'
-import { amount, bell, change, exchangeOf, exchanges, gained, leading, openNow, pairOf, purse, quotes, trading } from '../lib/market'
+import { amount, bell, change, exchangeOf, exchanges, gained, leading, openNow, pairOf, priceAge, purse, quotes, trading } from '../lib/market'
 import { counts, grids, lowCarbon, parts, recent, size, SOURCES } from '../lib/power'
 import { against, empty, hush, lately, ports, ships } from '../lib/sea'
 import { code, landOf, sky } from '../lib/sky'
@@ -18,7 +18,7 @@ export function MarketTile() {
   const next = createMemo(() => { const t = now(); return (exchanges() ?? []).map((x) => ({ x, h: trading(x, t) })).filter((e) => !e.h.open && e.h.until).sort((a, b) => a.h.until! - b.h.until!)[0] })
   return (
     <Tile name="Markets" page="markets" wide go={() => { setMarketView('prices'); setPage('markets') }}
-      side={<button onClick={() => { setMarketView('hours'); setPage('markets') }}>{openNow().length ? <span class="good">{plural(openNow().length, 'exchange')} open</span> : next() ? `all closed, ${next()!.x.city} ${bell(next()!.x, now())}` : ''}</button>}>
+      side={<button onClick={() => { setMarketView('hours'); setPage('markets') }}>{priceAge() ? <span class="l2">prices {priceAge()} old</span> : openNow().length ? <span class="good">{plural(openNow().length, 'exchange')} open</span> : next() ? `all closed, ${next()!.x.city} ${bell(next()!.x, now())}` : ''}</button>}>
       <Show when={leading().length} fallback={<p class="dim">{asleep('shares', 'materials', 'dollar') ? 'No prices have arrived lately.' : 'Asking for the first prices.'}</p>}>
         <div class="cells"><For each={leading()}>{(id) => <Cell q={quotes[id]} onPick={() => openQuote(id)} />}</For></div>
       </Show>
@@ -128,6 +128,7 @@ export function ShipTile() {
 export const hasGrid = (iso: string | null) => !!iso && (grids() ?? []).some((g) => g.iso3 === iso)
 export function PowerTile() {
   const list = () => (grids() ?? []).filter((g) => !theatre() || g.iso3 === theatre())
+  const fresh = createMemo(() => list().filter(recent))
   const told = createMemo(() => list().filter(counts))
   const mix = createMemo(() => SOURCES.map((_, i) => told().reduce((n, g) => n + parts(g)[i], 0)))
   const all = () => mix().reduce((a, b) => a + b, 0)
@@ -136,10 +137,10 @@ export function PowerTile() {
   const first = () => mix().map((v, i) => [v, i] as const).sort((a, b) => b[0] - a[0])[0]
   const open = (id: string) => () => { setGrid(id); setPage('power') }
   return (
-    <Tile name="Power" page="power" side={list().length ? (theatre() ? list().map((g) => g.name).join(', ') : `${list().length} grids`) : ''}>
-      <Show when={list().length} fallback={<p class="dim">{asleep('power-gb', 'power-fr', 'power-de') ? 'No grid has answered lately.' : 'Asking the grids.'}</p>}>
+    <Tile name="Power" page="power" side={theatre() ? list().map((g) => g.name).join(', ') : fresh().length ? `${fresh().length} grids` : ''}>
+      <Show when={fresh().length} fallback={<p class="dim">{list().length || asleep('power-gb', 'power-fr', 'power-de') ? 'No grid has answered lately.' : 'Asking the grids.'}</p>}>
         <Show when={all()}><div class="bars" style={{ margin: '2px 0 3px' }}><For each={SOURCES}>{(s, i) => <Show when={mix()[i()] > 0}><i title={`${s.name}: ${num((mix()[i()] / all()) * 100)}%`} style={{ flex: mix()[i()], background: s.ink }} /></Show>}</For></div></Show>
-        <Kv k="Used right now" v={`${num(list().filter(recent).reduce((n, g) => n + size(g), 0) / 1000)} GW`} />
+        <Kv k="Used right now" v={`${num(fresh().reduce((n, g) => n + size(g), 0) / 1000)} GW`} />
         <Show when={low() !== null} fallback={<Kv k="Made from" v="not told" />}>
           <Kv k="Without coal, oil, gas" v={`${num(low())}%`} />
           <Show when={!theatre()} fallback={<Kv k={`Most from ${SOURCES[first()[1]].name.toLowerCase()}`} v={`${num((first()[0] / all()) * 100)}%`} />}>

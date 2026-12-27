@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import type { Ev, Kev } from '../lib/types'
 import { ago, measure, plural, span, utcDay } from '../lib/fmt'
-import { asleep, beat, blind, chooseEvent, countryName, data, events, feeds, inScope, none, now, place, rev, selected } from '../state'
+import { asleep, beat, blind, chooseEvent, countryName, data, events, feeds, inScope, none, now, place, rev, selected, stale } from '../state'
 import { BarChart } from '../ui/chart'
 import { Out } from '../ui/bits'
 import { ailing, byTrouble, SAYS, services } from '../lib/services'
@@ -27,7 +27,7 @@ export function Networks() {
           <div><span>Countries disrupted now</span><b class={open().some((e) => e.level >= 2) ? 'l2' : ''}>{blind().has('outage') ? '–' : new Set(open().map((e) => e.iso3)).size}</b></div>
           <div><span>Disruptions, 7 days</span><b>{blind().has('outage') ? '–' : outages().length}</b></div>
           <div><span>Flaws exploited, 7 days</span><b>{kev() ? since(7) : '–'}</b></div>
-          <div><span>Online services in trouble</span><b class={ailing().some((s) => s.state !== 'minor') ? 'l2' : ''}>{services() ? ailing().length : '–'}<small>{services() ? `of ${services()!.length}` : ''}</small></b></div>
+          <div><span>Online services in trouble</span><b class={!asleep('services') && ailing().some((s) => s.state !== 'minor') ? 'l2' : ''}>{services() && !asleep('services') ? ailing().length : '–'}<small>{services() ? `of ${services()!.length}` : ''}</small></b></div>
         </div>
         <section>
           <h3>Internet disruptions, 7 days</h3>
@@ -70,13 +70,13 @@ function Online() {
   const [at, setAt] = createSignal<string | null>(null)
   return (
     <section>
-      <h3>Online services, by their own word</h3>
+      <div class="row"><h3>Online services, by their own word</h3><Show when={stale('services')}><span class="l2">{stale('services')} ago</span></Show></div>
       <Show when={services()?.length} fallback={<p class="note" style={{ 'margin-top': '3px' }}>{asleep('services') ? 'Their status pages have not answered lately.' : 'Asking their status pages.'}</p>}>
         <table class="rows" style={{ 'margin-top': '2px' }}>
           <thead><tr><th>Service</th><th class="fit">State</th><th style={{ width: '50%' }}>What its makers say</th><th class="n fit">Since</th></tr></thead>
           <tbody><For each={byTrouble()}>{(s) => (
             <>
-              <tr class="go" aria-expanded={at() === s.id} onClick={() => setAt(at() === s.id ? null : s.id)}><td class="cut"><button class="pick">{s.name}</button> <span class="dim">{s.about}</span></td><td class={`fit ${SAYS[s.state][1]}`}>{SAYS[s.state][0]}</td><td class="cut dim">{s.open?.[0] ?? s.text}</td><td class="n fit dim">{s.since && s.open?.length ? ago(s.since, now()) : ''}</td></tr>
+              <tr class="go" aria-expanded={at() === s.id} onClick={() => setAt(at() === s.id ? null : s.id)}><td class="cut"><button class="pick">{s.name}</button> <span class="dim">{s.about}</span></td><td class={`fit ${stale('services') ? 'dim' : SAYS[s.state][1]}`}>{SAYS[s.state][0]}</td><td class="cut dim">{s.open?.[0] ?? s.text}</td><td class="n fit dim">{s.since && s.open?.length ? ago(s.since, now()) : ''}</td></tr>
               <Show when={at() === s.id}><tr><td colspan="4" class="all" style={{ background: 'var(--raise)', padding: '6px 9px 8px' }}>
                 <p>{s.about}. {s.text}{/[.!?]$/.test(s.text) ? '' : '.'}</p>
                 <Show when={s.open?.length}><ul style={{ 'margin-top': '3px' }}><For each={s.open}>{(o) => <li>{o}</li>}</For></ul></Show>

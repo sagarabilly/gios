@@ -1,7 +1,7 @@
 /** Prices as they move, whose exchange is open, and what money is worth. */
-import { batch, createEffect, createMemo, createRoot, createSignal, on } from 'solid-js'
+import { batch, createEffect, createMemo, createRoot, createSignal, on, untrack } from 'solid-js'
 import { createStore, reconcile } from 'solid-js/store'
-import { data, now, onTick, theatre } from '../state'
+import { beat, data, now, onTick, theatre } from '../state'
 import { num, span } from './fmt'
 import { homeIso } from './home'
 import { pen } from './theme'
@@ -97,6 +97,12 @@ export function pairOf(iso?: string | null): string | undefined {
 }
 /** The money that matters to the reader: that of the open country, or else of home. */
 export const ownPair = createRoot(() => createMemo(() => pairOf(theatre()) ?? pairOf(homeIso()) ?? 'EURUSD'))
+const told = data<Quote[]>('quotes')
+/** How old the newest price is, once none has come for half an hour. Some of them trade day and night. */
+export const priceAge = createRoot(() => createMemo(() => {
+  const t = beat(), last = Math.max(0, ...(told() ?? []).map((q) => q.t), ...untrack(() => quoteIds().map((id) => quotes[id]?.t ?? 0)))
+  return last && t - last > 1800 ? span(t - last) : ''
+}))
 /** The prices that are always in view. */
 export const leading = createRoot(() => createMemo(() => ['SPY', 'QQQ', 'NVDA', 'GOLD', 'BRENT', 'BTC', 'EURUSD', ownPair() === 'EURUSD' ? 'USDJPY' : ownPair()].filter((id) => quoteIds().includes(id)), [] as string[], { equals: (a, b) => a.join() === b.join() }))
 
