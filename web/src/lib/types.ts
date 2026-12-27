@@ -148,6 +148,8 @@ export interface Course { id: string; span: string; src: string; line: [number, 
 export interface Exchange { code: string; name: string; city: string; iso3: string; lat: number; lon: number; offset: number; open: [number, number][] | null; shut?: string[]; sure?: boolean; note?: string }
 /** Units of a country's money for one US dollar, now and earlier. */
 export interface Money { code: string; name: string; rate: number; date: string; day?: number; week?: number; month?: number; year?: number }
+/** What one US dollar buys, by the code of the currency. */
+export interface Rates { t: number; rates: Record<string, number> }
 export interface Yields { terms: number[]; now: N[]; week: N[]; month: N[]; start: N[]; t: number[]; days: number[]; two: N[]; ten: N[] }
 export interface Policy { rate: number; was?: number; since: number; at: number; line: [number, number][] }
 export type Forecast = Partial<Record<'growth' | 'prices' | 'jobless' | 'debt' | 'gdp' | 'each', [year: number, v: number][]>>

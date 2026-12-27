@@ -118,7 +118,7 @@ var instruments = []instrument{
 	{"USDTRY", "USD/TRY", "one US dollar in Turkish lira", "fx", "TUR", "", 3, "", "", "", "USD_JPY/TRY_JPY"},
 	{"USDZAR", "USD/ZAR", "one US dollar in South African rand", "fx", "ZAF", "", 3, "", "", "", "USD_JPY/ZAR_JPY"},
 	{"EURJPY", "EUR/JPY", "one euro in yen", "fx", "JPN", "", 2, "", "", "", "EUR_JPY"},
-	{"USDIDR", "USD/IDR", "one digital dollar (USDT) in rupiah, on Indodax", "fx", "IDN", "", 0, "", "", "", ""},
+	{"USDTIDR", "USDT/IDR", "one digital dollar (USDT) in rupiah, on Indodax, day and night", "fx", "IDN", "", 0, "", "", "", ""},
 }
 
 func instrumentOf(id string) *instrument {
@@ -775,7 +775,7 @@ func (b *board) fetchRupiah(ctx context.Context, env *Env) (*Result, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.open(env)
-	b.set("USDIDR", func(q *Quote) {
+	b.set("USDTIDR", func(q *Quote) {
 		q.Price, q.At, q.Src = price, cmp.Or(at, now), "Indodax"
 		q.past(h)
 	})
@@ -934,7 +934,7 @@ func marketFeeds() []Source {
 			Fetch: simple(gmo+"/ticker", b.parseGMO)},
 		{ID: "candles", Name: "Currency history", Org: "GMO Coin (Japan)", Class: "open", Home: "https://coin.z.com/jp/", Terms: "Public market data", Every: 4 * time.Hour, Demand: true, Fetch: b.fetchCandles},
 		{ID: "materials", Name: "Gold, silver, oil and gas", Org: "Kraken Futures", Class: "open", Home: "https://www.kraken.com/", Terms: "Public market data", Every: time.Minute, Demand: true, Fetch: b.fetchMaterials},
-		{ID: "rupiah", Name: "Rupiah, live", Org: "Indodax (Indonesia)", Class: "open", Home: "https://indodax.com/", Terms: "Public market data", Every: time.Minute, Demand: true, Fetch: b.fetchRupiah},
+		{ID: "rupiah", Name: "Digital dollar in rupiah", Org: "Indodax (Indonesia)", Class: "open", Home: "https://indodax.com/", Terms: "Public market data", Every: time.Minute, Demand: true, Fetch: b.fetchRupiah},
 		{ID: "peso", Name: "Mexican peso, live", Org: "Bitso (Mexico)", Class: "open", Home: "https://bitso.com/", Terms: "Public market data", Every: time.Minute, Demand: true, Fetch: b.fetchPeso},
 		{ID: "currencies", Name: "Currencies of the world, live", Org: "CoinGecko", Class: "open", Home: "https://www.coingecko.com/", Terms: "Free for personal use; data provided by CoinGecko", Every: 10 * time.Minute, Demand: true,
 			Fetch: simple(gecko+"/exchange_rates", parseRates)},
@@ -994,7 +994,7 @@ func History(ctx context.Context, env *Env, id, span string) (*Chart, error) {
 		out.Src = "Kraken Futures"
 		every := map[string]string{"day": "5m", "week": "1h", "month": "4h", "year": "1d"}[span]
 		h, err = get(fmt.Sprintf("%s%s/%s?from=%d&to=%d", krakenCharts, in.future, every, now-long, now), parseFuturesHistory)
-	case id == "USDIDR":
+	case id == "USDTIDR":
 		out.Src = "Indodax"
 		every := map[string]string{"day": "15", "week": "60", "month": "240", "year": "1D"}[span]
 		h, err = get(fmt.Sprintf("https://indodax.com/tradingview/history_v2?from=%d&symbol=USDTIDR&tf=%s&to=%d", now-long, every, now), parseIndodaxHistory)

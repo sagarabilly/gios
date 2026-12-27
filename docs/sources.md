@@ -32,7 +32,7 @@ This list is written by `tools/sources.mjs` from the running program. The same l
 | [GFZ Potsdam](https://kp.gfz.de/) | Geomagnetic index, past year (once, on the first start) | CC BY 4.0 |
 | [GMO Coin (Japan)](https://coin.z.com/jp/) | Currency market, live (every 20 seconds), Currency history (every 4 hours) | Public market data |
 | [IMF PortWatch](https://portwatch.imf.org/) | Ships through 28 straits and canals (every 12 hours), Ships and goods at 2,000 ports (every day), Sea trade of every country (every day), Disrupted sea routes (every 6 hours) | Free to use, credit IMF PortWatch |
-| [Indodax (Indonesia)](https://indodax.com/) | Rupiah, live (every minute) | Public market data |
+| [Indodax (Indonesia)](https://indodax.com/) | Digital dollar in rupiah (every minute) | Public market data |
 | [International Monetary Fund](https://www.imf.org/en/Publications/WEO) | Economic forecasts for every country (every 7 days) | Free to use, credit IMF |
 | [IOC of UNESCO / Flanders Marine Institute](https://www.ioc-sealevelmonitoring.org/) | Tide gauges (every 7 days) | Credit VLIZ and IOC; not quality checked |
 | [IODA, Georgia Tech](https://ioda.inetintel.cc.gatech.edu/) | Internet outages (every 15 minutes), Internet outages, past month (once, on the first start) | Research and personal use |

@@ -37,7 +37,7 @@ export function Flights() {
           <Switch>
             <Match when={airView() === 'air'}>
               <div class="quad">
-                <div><span>In the air{place() ? ` over ${place()}, or on the way there` : ' and heard'}</span><b><Live v={f() ? num(here().length) : '–'} /></b></div>
+                <div><span>{city() ? `Within 300 km of ${place()}` : place() ? `Over, to or from ${place()}` : 'In the air and heard'}</span><b><Live v={f() ? num(here().length) : '–'} /></b></div>
                 <div><span>With a known route</span><b>{here().length ? `${num((known() / here().length) * 100)}%` : '–'}</b></div>
                 <div><span>World picture</span><b>{f() ? ago(f()!.t, now()) : '–'}<small>{f() && now() - f()!.t > 45 ? 'old' : ''}</small></b></div>
                 <div><span>Where you zoom in</span><b class={isFresh() ? 'good' : ''}>{isFresh() ? 'live' : 'closer'}<small>{isFresh() ? `${isFresh()!.sky.ac.length} heard` : 'for every 10 s'}</small></b></div>

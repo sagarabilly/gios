@@ -46,7 +46,7 @@ func TestEveryInstrumentHasOneSource(t *testing.T) {
 				n++
 			}
 		}
-		if seen[in.id] || n > 1 || n == 0 && in.id != "USDIDR" && in.id != "USDMXN" || in.name == "" || in.what == "" {
+		if seen[in.id] || n > 1 || n == 0 && in.id != "USDTIDR" && in.id != "USDMXN" || in.name == "" || in.what == "" {
 			t.Errorf("%s: twice, or %d sources", in.id, n)
 		}
 		if in.iso3 != "" && world.ByISO3(in.iso3) == nil {

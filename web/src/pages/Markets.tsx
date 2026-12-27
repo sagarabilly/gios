@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, For, Match, on, Show, Switch } from 'solid-js'
-import type { Course, Exchange, Food, Forecast, Money, Months, Outlook, Policy, Quote, Story, Yields } from '../lib/types'
+import type { Course, Exchange, Food, Forecast, Money, Months, Outlook, Policy, Quote, Rates, Story, Yields } from '../lib/types'
 import { ago, clock, num, short, signed, span, stamp, utcDay } from '../lib/fmt'
-import { amount, bell, change, exchangeOf, exchanges, gained, GROUPS, heat, price, priceAge, quoteIds, quotes, trading } from '../lib/market'
+import { amount, bell, change, exchangeOf, exchanges, gained, GROUPS, heat, newest, price, priceAge, quoteIds, quotes, trading } from '../lib/market'
 import { exchange, marketView, money, quote, setExchange, setMarketView, setMoney, type MarketView } from '../lib/chosen'
 import { homeIso } from '../lib/home'
 import { pen } from '../lib/theme'
@@ -151,9 +151,9 @@ interface Coin { code: string; name: string; m: Money; lands: string[]; size: nu
 /** Units of a currency for one US dollar, the newest that is known. */
 export function useRates() {
   const day = data<Record<string, Money>>('fx')
-  const live = data<{ t: number; rates: Record<string, number> }>('fxnow')
+  const live = data<Rates>('fxnow')
   const by = createMemo(() => new Map(Object.values(day() ?? {}).map((m) => [m.code, m])))
-  return { day, live, by, rate: (code: string) => (code === 'USD' ? 1 : (live()?.rates[code] ?? by().get(code)?.rate)) }
+  return { day, live, by, rate: (code: string) => (code === 'USD' ? 1 : newest(by().get(code))) }
 }
 
 function Currencies() {

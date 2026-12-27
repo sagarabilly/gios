@@ -5,7 +5,7 @@ import { beat, data, now, onTick, theatre } from '../state'
 import { num, span } from './fmt'
 import { homeIso } from './home'
 import { pen } from './theme'
-import type { Exchange, Money, Quote } from './types'
+import type { Exchange, Money, Quote, Rates } from './types'
 
 export const GROUPS = [
   ['index', 'Whole markets', 'Funds that follow the shares of a country'],
@@ -95,8 +95,19 @@ export function pairOf(iso?: string | null): string | undefined {
   const c = iso ? purse()?.[iso]?.code : undefined
   return c ? [`USD${c}`, `${c}USD`].find((id) => quotes[id]) : undefined
 }
-/** The money that matters to the reader: that of the open country, or else of home. */
-export const ownPair = createRoot(() => createMemo(() => pairOf(theatre()) ?? pairOf(homeIso()) ?? 'EURUSD'))
+const several = data<Rates>('fxnow')
+/** Units of a currency for one US dollar by the newer of two lists: the one that comes every few minutes, and the reference rates of the day. */
+export function newest(m: Money | undefined): number | undefined {
+  const l = several()
+  return m && l && l.t >= Date.parse(m.date) / 1000 ? (l.rates[m.code] ?? m.rate) : m?.rate
+}
+/** Units of a country's money for one US dollar, as fresh as there is. */
+export function dollar(iso: string): number | undefined {
+  const id = pairOf(iso), q = id ? quotes[id] : undefined
+  return q ? (id!.startsWith('USD') ? q.p : 1 / q.p) : newest(purse()?.[iso])
+}
+/** The country whose money matters to the reader: the open one, or else home. All others are measured in US dollars. */
+export const ownLand = createRoot(() => createMemo(() => [theatre(), homeIso()].find((iso) => iso && (purse()?.[iso]?.code ?? 'USD') !== 'USD') ?? null))
 const told = data<Quote[]>('quotes')
 /** How old the newest price is, once none has come for half an hour. Some of them trade day and night. */
 export const priceAge = createRoot(() => createMemo(() => {
@@ -104,7 +115,7 @@ export const priceAge = createRoot(() => createMemo(() => {
   return last && t - last > 1800 ? span(t - last) : ''
 }))
 /** The prices that are always in view. */
-export const leading = createRoot(() => createMemo(() => ['SPY', 'QQQ', 'NVDA', 'GOLD', 'BRENT', 'BTC', 'EURUSD', ownPair() === 'EURUSD' ? 'USDJPY' : ownPair()].filter((id) => quoteIds().includes(id)), [] as string[], { equals: (a, b) => a.join() === b.join() }))
+export const leading = createRoot(() => createMemo(() => [...new Set(['SPY', 'QQQ', 'NVDA', 'GOLD', 'BRENT', 'BTC', 'EURUSD', pairOf(ownLand()) ?? 'USDJPY', 'USDJPY'])].filter((id) => quoteIds().includes(id)).slice(0, 8), [] as string[], { equals: (a, b) => a.join() === b.join() }))
 
 /**
  * How much a currency gained against the dollar, in percent. The rate counts

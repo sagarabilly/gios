@@ -8,11 +8,11 @@ import { beat, blind, boot, events, fed, feeds, get, live, now, rev, setPage, se
 import { Spark, type Pt } from './chart'
 import { Icon, Live, Out } from './bits'
 import { homeIso } from '../lib/home'
-import { ownPair } from '../lib/market'
+import { ownLand, pairOf } from '../lib/market'
 import { setSeaView } from '../lib/chosen'
 import { hush, ships } from '../lib/sea'
 import { sky as aircraft } from '../lib/sky'
-import { PriceGauge } from './quote'
+import { MoneyGauge, PriceGauge } from './quote'
 
 const NAMES = 'kp,sw.speed'
 
@@ -68,7 +68,7 @@ export function Strip() {
       <PriceGauge id="GOLD" name="Gold" spare />
       <PriceGauge id="BRENT" name="Oil, North Sea" spare />
       <PriceGauge id="BTC" name="Bitcoin" />
-      <PriceGauge id={ownPair()} name={`${ownPair().slice(0, 3)}/${ownPair().slice(3)}`} />
+      <Show when={!pairOf(ownLand()) && ownLand()} fallback={<PriceGauge id={pairOf(ownLand()) ?? 'EURUSD'} name="EUR/USD" />}>{(iso) => <MoneyGauge iso={iso()} />}</Show>
       <div class="gauge long" title="World Bank counts carried forward at current growth rates">
         <span>People, estimated</span><b class="calc">{num(worldPopulation(now()))}</b><span>World Bank</span>
       </div>

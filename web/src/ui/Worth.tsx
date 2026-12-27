@@ -3,17 +3,11 @@ import { For, Show, type JSX } from 'solid-js'
 import type { Outlook, Policy, Trade } from '../lib/types'
 import { setExchange, setGrid, setMarketView, setMoney, setSeaView } from '../lib/chosen'
 import { num, short, utcDay } from '../lib/fmt'
-import { amount, bell, change, exchangeOf, gained, pairOf, purse, quotes, trading } from '../lib/market'
+import { amount, bell, change, dollar, exchangeOf, gained, pairOf, purse, trading } from '../lib/market'
 import { complete, grids, lowCarbon, size } from '../lib/power'
 import { data, now, setPage } from '../state'
 import { openQuote } from './quote'
 import { Live } from './bits'
-
-/** Units of a country's money for one US dollar, as fresh as there is. */
-export function dollar(iso: string): number | undefined {
-  const id = pairOf(iso), q = id ? quotes[id] : undefined
-  return q ? (id!.startsWith('USD') ? q.p : 1 / q.p) : purse()?.[iso]?.rate
-}
 
 export function Worth(p: { iso: string }) {
   const policy = data<Record<string, Policy>>('policy')
@@ -31,7 +25,7 @@ export function Worth(p: { iso: string }) {
     const out: ReturnType<typeof cells> = []
     const rate = dollar(p.iso)
     if (rate && p.iso !== 'USA') {
-      out.push({ k: 'One US dollar', v: <Live v={amount(rate)} />, small: m()?.code, about: `${m()?.name}${pairOf(p.iso) ? ', live' : `, ${m()?.date}`}`, go: () => (pairOf(p.iso) ? openQuote(pairOf(p.iso)!) : (setMoney(m()?.code ?? null), go('money')())) })
+      out.push({ k: 'One US dollar', v: <Live v={amount(rate)} />, small: m()?.code, about: `${m()?.name}${pairOf(p.iso) ? ', live' : rate === m()?.rate ? `, ${m()?.date}` : ', renewed every few minutes on trading days'}`, go: () => (pairOf(p.iso) ? openQuote(pairOf(p.iso)!) : (setMoney(m()?.code ?? null), go('money')())) })
       if (m()?.year) out.push({ k: 'Its money, 1 year', v: change(gained(m(), m()!.year), 1), about: `What the money of this country buys in US dollars, against a year ago. A week: ${change(gained(m(), m()!.week), 1)}, a month: ${change(gained(m(), m()!.month), 1)}`, go: () => (setMoney(m()?.code ?? null), go('money')()) })
     }
     const r = policy()?.[p.iso]

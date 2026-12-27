@@ -1,8 +1,8 @@
 /** Prices in small, wherever they are shown. */
-import { Show } from 'solid-js'
+import { batch, Show } from 'solid-js'
 import type { Quote } from '../lib/types'
-import { quote, setMarketView, setQuote } from '../lib/chosen'
-import { change, heat, price, quotes, wayOf } from '../lib/market'
+import { quote, setMarketView, setMoney, setQuote } from '../lib/chosen'
+import { amount, change, dollar, heat, price, purse, quotes, wayOf } from '../lib/market'
 import { setPage } from '../state'
 import { Live } from './bits'
 import { Spark } from './chart'
@@ -24,6 +24,19 @@ export function Cell(p: { q: Quote; onPick?: () => void }) {
       <b>{p.q.group === 'fx' || !p.q.unit ? '' : <small>{p.q.unit}</small>}<Live v={price(p.q)} /></b>
       <small>{moved() === undefined ? (p.q.shut ? 'closed' : '–') : <><Move v={moved()} />{p.q.d == null ? ' week' : ''}</>}</small>
       <Show when={p.q.live}><i class="beat" classList={{ up: wayOf(p.q.id) === 1, down: wayOf(p.q.id) === -1 }} /></Show>
+    </button>
+  )
+}
+
+/** The money of a country that nobody trades live in public, by the list that comes every few minutes. */
+export function MoneyGauge(p: { iso: string }) {
+  const m = () => purse()?.[p.iso]
+  const month = () => (m()?.month ? (m()!.rate / m()!.month! - 1) * 100 : null)
+  return (
+    <button class="gauge" onClick={() => batch(() => { setMoney(m()?.code ?? null); setMarketView('money'); setPage('markets') })} title={`${m()?.name} for one US dollar. Up means that the dollar costs more than a month ago`}>
+      <span>USD/{m()?.code}</span>
+      <b><Live v={dollar(p.iso) ? amount(dollar(p.iso)!) : '–'} /></b>
+      <span class="pulse"><Move v={month()} digits={1} /> 30 d</span>
     </button>
   )
 }

@@ -101,7 +101,7 @@ var Allow = map[string]Rule{
 	"api.kraken.com":                   {1100 * time.Millisecond, 0, 8, "Kraken", "price charts"},
 	"futures.kraken.com":               {time.Second, 0, 8, "Kraken Futures", "gold, silver, oil and gas"},
 	"forex-api.coin.z.com":             {300 * time.Millisecond, 0, 4, "GMO Coin (Japan)", "the currency market"},
-	"indodax.com":                      {time.Second, 0, 4, "Indodax (Indonesia)", "dollar in rupiah"},
+	"indodax.com":                      {time.Second, 0, 4, "Indodax (Indonesia)", "digital dollar in rupiah"},
 	"api.bitso.com":                    {time.Second, 0, 4, "Bitso (Mexico)", "dollar in pesos"},
 	"home.treasury.gov":                {2 * time.Second, 0, 8, "US Department of the Treasury", "borrowing rates"},
 	"api.fiscaldata.treasury.gov":      {time.Second, 0, 4, "US Department of the Treasury", "government debt"},

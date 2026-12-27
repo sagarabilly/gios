@@ -8,9 +8,10 @@ const port = (icao: string, iata: string, city: string, lat: number, lon: number
 const PORTS = { RJTT: port('RJTT', 'HND', 'Tokyo', 35.55, 139.78, 'JP'), WIII: port('WIII', 'CGK', 'Jakarta', -6.13, 106.66, 'ID') }
 const quote = (id: string, p: number, group: Quote['group'] = 'fx') => ({ id, name: id, what: '', group, dp: 2, p, t: T, src: 'test' }) as Quote
 const SERVED: Record<string, unknown> = {
-  '/api/blob/quotes': [quote('USDIDR', 18509), quote('EURUSD', 1.07), quote('SPY', 738.4, 'index')],
-  '/api/blob/fx': { IDN: { code: 'IDR', rate: 18437, date: '2026-12-24' }, DEU: { code: 'EUR', rate: 0.93, date: '2026-12-24' }, KEN: { code: 'KES', rate: 130, date: '2026-12-24' } },
+  '/api/blob/quotes': [quote('USDTIDR', 18509), quote('USDMXN', 19.85), quote('EURUSD', 1.07), quote('SPY', 738.4, 'index')],
+  '/api/blob/fx': { IDN: { code: 'IDR', rate: 18426, date: '2026-12-24' }, MEX: { code: 'MXN', rate: 19.8, date: '2026-12-24' }, IND: { code: 'INR', rate: 92.8, date: '2026-12-25' }, DEU: { code: 'EUR', rate: 0.93, date: '2026-12-24' }, KEN: { code: 'KES', rate: 130, date: '2026-12-24' } },
 }
+SERVED['/api/blob/fxnow'] = { t: T, rates: { IDR: 18437, INR: 92.9, MXN: 19.9 } }
 vi.stubGlobal('fetch', async (url: string) => (SERVED[url] ? Response.json(SERVED[url]) : new Response(null, { status: 204 })))
 
 let market: typeof import('../src/lib/market'), air: typeof import('../src/lib/sky'), sea: typeof import('../src/lib/sea'), power: typeof import('../src/lib/power'), state: typeof import('../src/state')
@@ -57,10 +58,20 @@ describe('prices', () => {
   })
   it('finds the live pair of a country, whichever way round it is quoted', async () => {
     market.purse()
-    await vi.waitFor(() => expect(market.pairOf('IDN')).toBe('USDIDR'))
+    await vi.waitFor(() => expect(market.pairOf('MEX')).toBe('USDMXN'))
+    expect(market.pairOf('IDN')).toBeUndefined() // a digital dollar is no dollar
     expect(market.pairOf('DEU')).toBe('EURUSD')
     expect(market.pairOf('KEN')).toBeUndefined()
     expect(market.pairOf(null)).toBeUndefined()
+  })
+  it('knows what a dollar buys, by the newest source there is', async () => {
+    market.dollar('IDN')
+    await vi.waitFor(() => expect(market.dollar('IDN')).toBe(18437))
+    expect(market.dollar('MEX')).toBe(19.85) // a pair that is traded live
+    expect(market.dollar('DEU')).toBeCloseTo(1 / 1.07)
+    expect(market.dollar('KEN')).toBe(130) // only the rate of the day knows it
+    expect(market.dollar('IND')).toBe(92.8) // the other list is older than this rate
+    expect(market.dollar('XXX')).toBeUndefined()
   })
   it('gives amounts as many digits as they need', () => {
     expect([1843690.4, 104.567, 1.23456, 0.0123456].map(market.amount)).toEqual(['1,843,690', '104.57', '1.235', '0.01235'])
