@@ -144,6 +144,11 @@ describe('silence is not calm', () => {
     expect(s.asleep('usgs')).toBe(true)
     s.setFeeds([feed('usgs', 30), feed('gdelt', -1, { state: 'failing', fails: 9 })] as never)
     expect([s.hushed(), s.blind().get('unrest'), s.blind().has('quake')]).toEqual([null, 'silent', false])
+    // The morning after: what is known is old, but nobody has failed to answer yet.
+    s.setFeeds([feed('usgs', 30_000, { state: 'waiting' }), feed('emsc', 30_000, { state: 'running' })] as never)
+    expect([s.hushed(), s.blind().get('quake')]).toEqual(['waiting', 'silent'])
+    s.setFeeds([feed('usgs', 30_000, { state: 'failing', fails: 1 }), feed('emsc', 30_000, { state: 'running', fails: 1 })] as never)
+    expect(s.hushed()).toBe('silent')
   })
   it('does not call the woods quiet before it can tell a wildfire from a gas flare', () => {
     const week = (o: object) => { s.setFeeds([feed('firms', 60), feed('firms-week', -1, { every: 0, ...o })] as never); return s.blind().get('fire') }

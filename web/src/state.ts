@@ -196,12 +196,16 @@ export const warners = createRoot(() =>
     { equals: (a, b) => a.size === b.size },
   ),
 )
-/** Set while no feed from outside has delivered lately, as without internet. */
+/**
+ * Set while no feed from outside has delivered lately. Only failures make that
+ * a silence, as without internet: the morning after, all that is known dates
+ * from yesterday, and the first answers are simply on their way.
+ */
 export const hushed = createRoot(() =>
   createMemo<Hush | null>(() => {
     const quiet = silent()
     if (!quiet.length || quiet.length < feeds.filter((f) => f.every > 0 && awake(f) && !f.own).length) return null
-    return quiet.filter(early).length * 2 > quiet.length ? 'waiting' : 'silent'
+    return quiet.filter((f) => f.fails > 0).length * 2 > quiet.length ? 'silent' : 'waiting'
   }),
 )
 /** Whether any of these feeds has kept silent for too long to trust what is missing from its data. One on its very first request has not. */
