@@ -111,7 +111,7 @@ function ticks(all: [number, string][]): [number, string][] {
   return out
 }
 /** A shade as it comes out on the map, over the land's own dark tone. */
-const mixed = (ink: string) => `color-mix(in srgb, ${ink} 62%, #1d2932)`
+const mixed = (ink: string) => `color-mix(in srgb, ${ink} 62%, var(--land))`
 /** "2026-12-24" or "20261225T0030" as the day or time a picture was taken. */
 const taken = (d: string) => (d === 'default' ? '' : utcDay(Date.parse(d.length === 10 ? d : `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${d.slice(9, 11)}:${d.slice(11)}Z`) / 1000, true) + (d.length > 10 ? `, ${d.slice(9, 11)}:${d.slice(11)}` : ''))
 
@@ -125,18 +125,18 @@ export function Legends(p: { date: string; state: 'here' | 'coming' | 'missing';
     <div class="legends readout">
       <Show when={layers.volcanoes || layers.plates}>
         <div class="signs">
-          <Show when={layers.volcanoes}><span><svg width="9" height="9" viewBox="0 0 9 9"><path d="M4.5 1 8.3 8H.7Z" fill="none" stroke="#c8b6a2" stroke-width="1.3" /></svg>volcano, bright if erupted since 1800</span></Show>
-          <Show when={layers.plates}><span><i class="line" style={{ background: '#d8c0a4' }} />plate dives under</span><span><i class="line" style={{ background: '#b09a86', opacity: 0.6 }} />other plate edge</span></Show>
+          <Show when={layers.volcanoes}><span><svg width="9" height="9" viewBox="0 0 9 9"><path d="M4.5 1 8.3 8H.7Z" fill="none" stroke="var(--rock)" stroke-width="1.3" /></svg>volcano, bright if erupted since 1800</span></Show>
+          <Show when={layers.plates}><span><i class="line" style={{ background: 'var(--trench)' }} />plate dives under</span><span><i class="line" style={{ background: 'var(--ridge)', opacity: 0.6 }} />other plate edge</span></Show>
         </div>
       </Show>
       <Show when={layers.sea && live()}>
-        <div class="signs"><span>Waves <For each={[1, 4, 8]}>{(m) => <span><i style={{ width: `${3 + m * 1.4}px`, height: `${3 + m * 1.4}px`, background: '#a9d3e0' }} />{m} m</span>}</For></span><Show when={p.alt < 1.2}><span><svg width="8" height="8" viewBox="0 0 8 8"><path d="M4 .8 7.2 4 4 7.2.8 4Z" fill="none" stroke="#c3d2dc" stroke-width="1.2" /></svg>tide gauge</span></Show><Show when={asleep('buoys')}><span class="l2">no buoy reports lately</span></Show></div>
+        <div class="signs"><span>Waves <For each={[1, 4, 8]}>{(m) => <span><i style={{ width: `${3 + m * 1.4}px`, height: `${3 + m * 1.4}px`, background: 'var(--water)' }} />{m} m</span>}</For></span><Show when={p.alt < 1.2}><span><svg width="8" height="8" viewBox="0 0 8 8"><path d="M4 .8 7.2 4 4 7.2.8 4Z" fill="none" stroke="var(--title)" stroke-width="1.2" /></svg>tide gauge</span></Show><Show when={asleep('buoys')}><span class="l2">no buoy reports lately</span></Show></div>
       </Show>
       <Show when={layers.airports && live()}>
         <div class="signs"><For each={CATEGORIES}>{(c) => <span title={CATEGORY[c].about}><i style={{ background: CATEGORY[c].ink }} />{c === 'LIFR' ? 'Very low' : CATEGORY[c].name}</span>}</For><Show when={asleep('metar')}><span class="l2">no reports lately</span></Show></div>
       </Show>
       <Show when={layers.sigmets && live()}>
-        <div class="signs"><span><i class="line" style={{ background: '#ffb020' }} />ash or cyclone</span><span><i class="line" style={{ background: '#e8f1f8', opacity: 0.5 }} />storms, ice, turbulence</span></div>
+        <div class="signs"><span><i class="line" style={{ background: 'var(--amber)' }} />ash or cyclone</span><span><i class="line" style={{ background: 'var(--ink)', opacity: 0.5 }} />storms, ice, turbulence</span></div>
       </Show>
       <Show when={layers.sats && live() && launches()?.length}><div class="signs"><span class="calc">↑</span><span>next rocket launches</span></div></Show>
       <Show when={p.shade}>{(s) => (

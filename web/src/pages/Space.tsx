@@ -37,7 +37,7 @@ export function Space() {
   const kp = createMemo(() => {
     const seen = pts('kp').filter((p) => p[0] > now() - Math.min(days(), 3) * 86400)
     const end = (seen.at(-1)?.[0] ?? now()) + 1
-    const ink = (v: number) => (v >= 7.5 ? RED : v >= 6.5 ? AMBER : v >= 4.5 ? INK : '#8ba0b0')
+    const ink = (v: number) => (v >= 7.5 ? RED : v >= 6.5 ? AMBER : v >= 4.5 ? INK : 'var(--dim)')
     return [
       ...seen.map(([t, v]) => ({ name: `${stamp(t)}, measured`, label: utcDay(t).split(' ')[0] + ' ' + utc(t).slice(0, 2) + 'h', v, ink: ink(v) })),
       ...(forecast() ?? []).filter((x) => x.t >= end).slice(0, 24).map((x) => ({ name: `${stamp(x.t)}, forecast`, label: utcDay(x.t).split(' ')[0] + ' ' + utc(x.t).slice(0, 2) + 'h', v: x.v, ink: MAGENTA, hollow: true })),
@@ -75,13 +75,13 @@ export function Space() {
             </dl>
           </div>
         </div>
-        <BarChart title="Planetary index Kp" height={112} max={9} bars={kp()} refs={[{ v: 5, label: 'storm', ink: '#8ba0b0' }]} fmt={(v) => v.toFixed(1)} read={`now ${last('kp')?.toFixed(1) ?? '–'}`}>
+        <BarChart title="Planetary index Kp" height={112} max={9} bars={kp()} refs={[{ v: 5, label: 'storm', ink: 'var(--dim)' }]} fmt={(v) => v.toFixed(1)} read={`now ${last('kp')?.toFixed(1) ?? '–'}`}>
           <span class="legend"><span><i style={{ color: INK }} />measured</span><span><i style={{ color: MAGENTA }} />NOAA forecast</span></span>
         </BarChart>
         <div class="two">
           <TimeChart title="Solar wind speed" unit="km/s" from={from()} to={now()} tracks={[{ name: 'Speed', pts: pts('sw.speed') }]} fmt={(v) => num(v)} refs={[{ v: 500, label: 'fast' }]} />
           <TimeChart title="Solar wind density" unit="per cm³" from={from()} to={now()} min={0} tracks={[{ name: 'Density', pts: pts('sw.density') }]} fmt={(v) => v.toFixed(1)} />
-          <TimeChart title="Magnetic field" unit="nT" from={from()} to={now()} tracks={[{ name: 'Bz', pts: pts('sw.bz') }, { name: 'Total', pts: pts('sw.bt'), ink: '#6f8494' }]} fmt={(v) => v.toFixed(1).replace('-', '−')} refs={[{ v: 0, label: '' }]} />
+          <TimeChart title="Magnetic field" unit="nT" from={from()} to={now()} tracks={[{ name: 'Bz', pts: pts('sw.bz') }, { name: 'Total', pts: pts('sw.bt'), ink: 'var(--faint)' }]} fmt={(v) => v.toFixed(1).replace('-', '−')} refs={[{ v: 0, label: '' }]} />
           <TimeChart title="Storm strength Dst" unit="nT" from={from()} to={now()} tracks={[{ name: 'Dst', pts: pts('dst') }]} fmt={(v) => num(v)} refs={[{ v: -50, label: 'moderate storm' }]} />
           <TimeChart title="Solar X-rays" from={from()} to={now()} log min={1e-8} max={1e-3} tracks={[{ name: 'X-rays', pts: pts('xray') }]} fmt={xrayClass} yfmt={(v) => 'ABCMX'[Math.round(Math.log10(v)) + 8] ?? ''} />
           <TimeChart title="Protons over 10 MeV" unit="pfu" from={from()} to={now()} log min={0.1} max={100} tracks={[{ name: 'Protons', pts: pts('proton') }]} fmt={(v) => v.toFixed(2)} yfmt={(v) => String(v)} refs={[{ v: 10, label: 'S1' }]} />
@@ -133,7 +133,7 @@ function Ahead() {
   const storm = () => list().filter((d) => d.kp >= 5)
   return (
     <Show when={list().length}>
-      <BarChart title="The next 27 days, one turn of the sun" height={92} max={9} fmt={(v) => v.toFixed(0)} refs={[{ v: 5, label: 'storm', ink: '#8ba0b0' }]} read={storm().length ? `storm possible ${storm().slice(0, 3).map((d) => utcDay(d.t)).join(', ')}` : 'no storm expected'}
+      <BarChart title="The next 27 days, one turn of the sun" height={92} max={9} fmt={(v) => v.toFixed(0)} refs={[{ v: 5, label: 'storm', ink: 'var(--dim)' }]} read={storm().length ? `storm possible ${storm().slice(0, 3).map((d) => utcDay(d.t)).join(', ')}` : 'no storm expected'}
         bars={list().map((d) => ({ name: `${utcDay(d.t)}, radio flux ${d.flux}`, label: utcDay(d.t).split(' ')[0], v: d.kp, ink: MAGENTA, hollow: true }))}>
         <span class="dim" style={{ 'font-size': '10px' }}>Largest Kp of each day, forecast by NOAA</span>
       </BarChart>
@@ -186,7 +186,7 @@ function Above() {
     <section>
       <h3>Above {h()?.name ?? 'your city'}</h3>
       <div class="row" style={{ gap: '10px', margin: '5px 0' }}>
-        <svg width="34" height="34" viewBox="-17 -17 34 34" aria-hidden="true"><circle r="16" fill="#121b23" stroke="#2a3b49" /><path d={moonPath(m().angle, 16)} fill="#dfe6ea" transform={(h()?.lat ?? 1) < 0 ? 'scale(-1,1)' : undefined} /></svg>
+        <svg width="34" height="34" viewBox="-17 -17 34 34" aria-hidden="true"><circle r="16" fill="var(--moon-night)" stroke="var(--edge)" /><path d={moonPath(m().angle, 16)} fill="var(--moon)" transform={(h()?.lat ?? 1) < 0 ? 'scale(-1,1)' : undefined} /></svg>
         <div><div>{m().name}, {num(m().lit * 100)}% lit</div><div class="dim">Full {utcDay(nextMoon(180, beat()))}, new {utcDay(nextMoon(0, beat()))}</div></div>
       </div>
       <table class="rows"><thead><tr><th>Seen from</th><th class="n fit">Local time</th><th class="n fit">For</th><th class="n fit">Up to</th><th class="n fit">From, to</th></tr></thead>
@@ -251,11 +251,11 @@ function Asteroids(p: { list: Neo[] }) {
         }
         setAt(best)
       }}>
-        <For each={[0.1, 1, 10]}>{(v) => <g><line x1={L} x2={w() - 4} y1={y(v)} y2={y(v)} stroke={v === 1 ? '#6f8494' : '#17222c'} stroke-dasharray={v === 1 ? '3 3' : undefined} /><text x={L - 5} y={y(v) + 3} text-anchor="end">{v}</text></g>}</For>
+        <For each={[0.1, 1, 10]}>{(v) => <g><line x1={L} x2={w() - 4} y1={y(v)} y2={y(v)} stroke={v === 1 ? 'var(--faint)' : 'var(--grid)'} stroke-dasharray={v === 1 ? '3 3' : undefined} /><text x={L - 5} y={y(v) + 3} text-anchor="end">{v}</text></g>}</For>
         <text x={w() - 6} y={y(1) - 4} text-anchor="end">the moon</text>
-        <line x1={x(now())} x2={x(now())} y1={T} y2={H - B} stroke="#8ba0b0" /><text x={x(now()) + 4} y={T + 8}>now</text>
+        <line x1={x(now())} x2={x(now())} y1={T} y2={H - B} stroke="var(--dim)" /><text x={x(now()) + 4} y={T + 8}>now</text>
         <For each={[-5, 5, 10, 15, 20, 25]}>{(d) => <text x={x(now() + d * 86400)} y={H - 4} text-anchor="middle">{utcDay(now() + d * 86400)}</text>}</For>
-        <For each={list()}>{(n) => <circle cx={x(n.t)} cy={y(n.ld)} r={Math.max(2.5, Math.min(11, Math.sqrt(n.m) * 0.75))} fill={n.t > now() ? MAGENTA : INK} opacity={at() === n ? 1 : 0.62} stroke="#070c11" stroke-width="1" />}</For>
+        <For each={list()}>{(n) => <circle cx={x(n.t)} cy={y(n.ld)} r={Math.max(2.5, Math.min(11, Math.sqrt(n.m) * 0.75))} fill={n.t > now() ? MAGENTA : INK} opacity={at() === n ? 1 : 0.62} stroke="var(--glass)" stroke-width="1" />}</For>
       </svg>
       <p class="note" style={{ 'font-size': '11px' }}>Larger circles are larger rocks. None of these is on a course to hit Earth. Sizes are estimated from brightness.</p>
     </figure>

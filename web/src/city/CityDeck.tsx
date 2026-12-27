@@ -75,7 +75,7 @@ export function CityDeck(p: { c: City }) {
         <Show when={f.latest} fallback={<p class="dim">{f.error ? 'The forecast service did not answer.' : 'Loading the forecast'}</p>}>
           <TimeChart title="Temperature" unit="°C" height={92} from={now() - 12 * 3600} to={now() + 59 * 3600} split={now()} tracks={[{ name: 'Temperature', pts: col('temperature_2m'), ink: MAGENTA }]} fmt={(v) => num(v, 1)} />
           <TimeChart title="Rain" unit="mm/h" height={66} from={now() - 12 * 3600} to={now() + 59 * 3600} split={now()} min={0} tracks={[{ name: 'Rain', pts: col('precipitation'), ink: MAGENTA, area: true, step: true }]} fmt={(v) => num(v, 1)} />
-          <TimeChart title="Wind" unit="kt" height={76} from={now() - 12 * 3600} to={now() + 59 * 3600} split={now()} min={0} tracks={[{ name: 'Mean', pts: col('wind_speed_10m'), ink: MAGENTA }, { name: 'Gusts', pts: col('wind_gusts_10m'), ink: '#a77fb0', dash: true }]} fmt={(v) => num(v)} />
+          <TimeChart title="Wind" unit="kt" height={76} from={now() - 12 * 3600} to={now() + 59 * 3600} split={now()} min={0} tracks={[{ name: 'Mean', pts: col('wind_speed_10m'), ink: MAGENTA }, { name: 'Gusts', pts: col('wind_gusts_10m'), ink: 'var(--calc-dim)', dash: true }]} fmt={(v) => num(v)} />
           <table class="rows"><thead><tr><th>Day</th><th>Sky</th><th class="n fit">Low</th><th class="n fit">High</th><th class="n fit">Rain</th></tr></thead><tbody>
             <For each={f.latest!.daily.time}>{(t, i) => (
               <tr><td>{new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', timeZone: p.c.tz }).format(t * 1000)}</td><td class="cut">{sky(f.latest!.daily.weather_code[i()])}</td>

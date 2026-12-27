@@ -4,13 +4,14 @@ import { analysis, alerts, boot, chooseEvent, chooseCity, chooseTheatre, city, c
 import './lib/chime'
 import { PAGE } from './lib/icons'
 import { isOn, station } from './lib/tuner'
-import { calm } from './lib/theme'
+import { calm, theme } from './lib/theme'
 import { Bar, Logo } from './ui/Bar'
 import { Goto } from './ui/Goto'
 import { Left } from './ui/Left'
 import { Icon, Leaving } from './ui/bits'
 import { Scope } from './ui/Scope'
 import { Strip } from './ui/Strip'
+import { Ornament, Rose, ThemeSheet } from './ui/Themes'
 import { Timeline } from './ui/Timeline'
 import { About } from './pages/About'
 import { Alerts } from './pages/Alerts'
@@ -41,6 +42,7 @@ const width = (p: Page) => (p === 'alerts' ? '400px' : p === 'overview' || p ===
 export function App() {
   const [failed, setFailed] = createSignal('')
   const [search, setSearch] = createSignal(false)
+  const [themes, setThemes] = createSignal(false)
   const [test, setTest] = createSignal(!calm.matches)
 
   onMount(() => {
@@ -50,7 +52,7 @@ export function App() {
       if ((e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && e.key === 'k')) {
         e.preventDefault()
         setSearch(true)
-      } else if (e.key === 'Escape' && !search()) {
+      } else if (e.key === 'Escape' && !search() && !themes()) {
         // Step back out, one thing at a time.
         if (relation()) setRelation(null)
         else if (selected()) chooseEvent(null)
@@ -60,6 +62,7 @@ export function App() {
       } else if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey) {
         const p = PAGES.find((x) => PAGE[x].key === e.key.toLowerCase())
         if (p) setPage(p)
+        else if (e.key.toLowerCase() === 't') setThemes(!themes())
       }
     }
     addEventListener('keydown', key)
@@ -88,17 +91,19 @@ export function App() {
             <Dynamic component={SCREENS[p]} />
           </ErrorBoundary>}</Show>
           <Evidence />
+          <Ornament />
         </section>
-        <Rail />
+        <Rail onThemes={() => setThemes(!themes())} themes={themes()} />
         <Strip />
       </div>
       <Show when={search()}><Goto onClose={() => setSearch(false)} /></Show>
+      <Show when={themes()}><ThemeSheet onClose={() => setThemes(false)} /></Show>
       <Leaving />
     </Show>
   )
 }
 
-function Rail() {
+function Rail(p: { onThemes: () => void; themes: boolean }) {
   const badge = createMemo<Partial<Record<Page, string>>>(() => ({
     alerts: String(alerts().filter((e) => e.level >= 2).length || ''),
     links: String(analysis()?.relations.filter((r) => r.grade === 'consistent' || r.grade === 'stated').length || ''),
@@ -112,9 +117,12 @@ function Rail() {
       <For each={PAGES}>{(k) => (
         <button aria-current={page() === k} aria-label={PAGE[k].name} title={`${PAGE[k].about}. Key ${PAGE[k].key.toUpperCase()}`} onClick={() => setPage(k)}><Icon d={PAGE[k].icon} size={17} /><span>{PAGE[k].name}</span><b class={k === 'system' || k === 'log' ? 'l2' : ''}>{badge()[k]}</b></button>
       )}</For>
+      <button data-themes aria-expanded={p.themes} title="Change how GIOS looks. Key T" onClick={p.onThemes}><Icon d={PALETTE} size={17} /><span>Themes</span></button>
     </nav>
   )
 }
+
+const PALETTE = 'M12 3a9 9 0 1 0 0 18c1.300 0 2-.9 2-1.900 0-1.300-1.200-1.600-1.200-2.700 0-.8.7-1.400 1.700-1.400H17a4 4 0 0 0 4-4c0-4.500-4-8-9-8zM7.500 12.500v.1M9.500 8v.1M14.500 7.500v.1M17.500 11v.1'
 
 function Start(p: { failed: string }) {
   const steps = () => [
@@ -125,7 +133,7 @@ function Start(p: { failed: string }) {
   ]
   return (
     <div class="start" role="status">
-      <div class="row" style={{ gap: '16px' }}><Logo size={54} /><div><h1>GIOS</h1><p class="dim">Global Intelligence Overseer System</p></div></div>
+      <div class="row" style={{ gap: '16px' }}><Show when={theme().globe.extra === 'petals'} fallback={<Logo size={54} />}><Rose size={64} /></Show><div><h1>GIOS</h1><p class="dim">Global Intelligence Overseer System</p></div></div>
       <ul class="mono"><For each={steps()}>{([a, b]) => <li><span>{a}</span><span class={b === 'ready' ? 'good' : b === 'no answer' ? 'l2' : ''}>{b}</span></li>}</For></ul>
       <Show when={p.failed}><p class="note">GIOS could not reach its own server on this computer ({p.failed}). Close this window and start GIOS again.</p></Show>
     </div>

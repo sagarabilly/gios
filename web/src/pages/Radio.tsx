@@ -56,7 +56,7 @@ export function Radio() {
 /** The receiver: what is on, how loud, and the sound as bars from low to high. */
 function Deck() {
   return (
-    <div style={{ display: 'grid', 'grid-template-columns': '38px minmax(0, 1fr) 210px', gap: '12px', padding: '10px 12px', 'align-items': 'center', 'border-bottom': '1px solid var(--line)', background: 'linear-gradient(180deg, #0b151c, #070c11)' }}>
+    <div style={{ display: 'grid', 'grid-template-columns': '38px minmax(0, 1fr) 210px', gap: '12px', padding: '10px 12px', 'align-items': 'center', 'border-bottom': '1px solid var(--line)', background: 'linear-gradient(180deg, var(--bar-a), var(--glass))' }}>
       <button class="play" classList={{ on: isOn(station()) }} style={{ width: '38px', height: '38px' }} disabled={!station()} aria-label={isOn(station()) ? 'Stop' : 'Play'} onClick={() => (isOn(station()) ? stop() : station() && toggle(station()!))}><Icon d={isOn(station()) ? STOP : PLAY} size={19} fill /></button>
       <div style={{ 'min-width': 0 }}>
         <div class="cut" style={{ font: '700 14px var(--text)' }}>{station()?.name ?? 'Choose a station'}</div>

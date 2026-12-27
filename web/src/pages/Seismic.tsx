@@ -131,10 +131,10 @@ function Depth(p: { list: Ev[] }) {
           }
           setAt(best)
         }} onClick={() => at() && chooseEvent(at()!.id)}>
-        <For each={[0, 70, 300, 700]}>{(d) => <g><line x1={L} x2={w() - 4} y1={y(d)} y2={y(d)} stroke="#17222c" /><text x={L - 5} y={y(d) + 3} text-anchor="end">{d}</text></g>}</For>
+        <For each={[0, 70, 300, 700]}>{(d) => <g><line x1={L} x2={w() - 4} y1={y(d)} y2={y(d)} stroke="var(--grid)" /><text x={L - 5} y={y(d) + 3} text-anchor="end">{d}</text></g>}</For>
         <For each={[5, 6, 7, 8].filter((m) => m < top())}>{(m) => <text x={x(m)} y={H - 4} text-anchor="middle">M {m}</text>}</For>
         <For each={p.list.slice(0, 2500)}>{(e) => <circle cx={x(e.mag ?? 0)} cy={y(e.depth ?? 0)} r={e.level >= 2 ? 4 : 2.6} fill={e.level >= 2 ? LEVEL_INK[e.level] : INK} opacity={e.level >= 2 ? 0.95 : Math.max(0.16, Math.min(0.6, 60 / p.list.length))} />}</For>
-        <Show when={at()}>{(e) => <circle cx={x(e().mag ?? 0)} cy={y(e().depth ?? 0)} r="6" fill="none" stroke="#4fdcff" stroke-width="1.6" />}</Show>
+        <Show when={at()}>{(e) => <circle cx={x(e().mag ?? 0)} cy={y(e().depth ?? 0)} r="6" fill="none" stroke="var(--cyan)" stroke-width="1.6" />}</Show>
       </svg>
       <p class="note" style={{ 'font-size': '11px' }}>Kilometres below the surface. Shallow quakes, above 70 km, do most of the damage.</p>
     </figure>
@@ -156,7 +156,7 @@ function Frequency(p: { law: Law | null }) {
           const end = () => Math.min(top(), l().a / l().b)
           return (
             <svg height={H} role="img" aria-label={`Number of earthquakes at or above each magnitude. Each full step up is ${(10 ** l().b).toFixed(0)} times rarer.`}>
-              <For each={[1, 10, 100, 1000, 10000].filter((n) => Math.log10(n) <= hi())}>{(n) => <g><line x1={L} x2={w() - 4} y1={y(n)} y2={y(n)} stroke="#17222c" /><text x={L - 5} y={y(n) + 3} text-anchor="end">{n >= 1000 ? `${n / 1000}K` : n}</text></g>}</For>
+              <For each={[1, 10, 100, 1000, 10000].filter((n) => Math.log10(n) <= hi())}>{(n) => <g><line x1={L} x2={w() - 4} y1={y(n)} y2={y(n)} stroke="var(--grid)" /><text x={L - 5} y={y(n) + 3} text-anchor="end">{n >= 1000 ? `${n / 1000}K` : n}</text></g>}</For>
               <For each={[5, 6, 7, 8].filter((m) => m < top())}>{(m) => <text x={x(m)} y={H - 4} text-anchor="middle">M {m}</text>}</For>
               <line x1={x(4.5)} y1={y(l().n)} x2={x(end())} y2={y(10 ** (l().a - l().b * end()))} stroke={MAGENTA} stroke-width="1.5" stroke-dasharray="4 3" />
               <For each={l().steps}>{(s) => <circle cx={x(s.m)} cy={y(s.n)} r="2.6" fill={INK}><title>{`${s.n} at M ${s.m} or more`}</title></circle>}</For>

@@ -5,7 +5,7 @@ import { pictureDate } from '../lib/overlays'
 import { shading, table } from '../lib/shading'
 import { distance, EARTH_KM, vec } from '../lib/sphere'
 import { CityMap } from '../city/CityMap'
-import { calm } from '../lib/theme'
+import { calm, theme } from '../lib/theme'
 import { homeCity } from '../lib/home'
 import { Globe, type Target } from '../globe/globe'
 import { Hud } from '../globe/hud'
@@ -90,6 +90,7 @@ export function Scope() {
       const o = layers.overlay
       g.apply(layerList(), day(), o && boot() ? { source: `${o}/${picture()}`, max: boot()!.layers[o]?.max ?? 5 } : null)
     })
+    createEffect(on(theme, () => g.dye(), { defer: true }))
     createEffect(() => { const s = shade(), b = boot(); if (b) g.setShade(s && table(s, b.ids)) })
     createEffect(() => { const l = layers.volcanoes && data<Peak[]>('volcanoes')(); if (l) g.setPeaks(l) })
     createEffect(() => {

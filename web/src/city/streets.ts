@@ -5,6 +5,7 @@
  */
 import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile'
 import { PbfReader } from 'pbf'
+import { pen, type Tones } from '../lib/theme'
 
 export const TILE = 512
 const DEEPEST = 14
@@ -25,10 +26,10 @@ type Style = 'wood' | 'works' | 'field' | 'water' | 'building' | 'stream' | 'rai
 interface Name { x: number; y: number; text: string; kind: 'city' | 'town' | 'area' | 'water' | 'airport' | 'peak'; rank: number }
 interface Tile { key: string; z: number; x: number; y: number; state: 'loading' | 'ready' | 'empty'; paths: Partial<Record<Style, Path2D>>; names: Name[]; used: number }
 
-const FILL: [Style, string][] = [['wood', '#0a1714'], ['works', '#0f161c'], ['field', '#141d25'], ['water', '#0b2230'], ['building', '#121b23']]
+const FILL: [Style, keyof Tones][] = [['wood', 'wood'], ['works', 'works'], ['field', 'field'], ['water', 'lake'], ['building', 'house']]
 /** Colour, width in pixels at zoom 11, and the zoom from which it shows. */
-const LINE: [Style, string, number, number][] = [
-  ['stream', '#0b2230', 1.1, 10], ['border', '#3b4e5c', 0.9, 0], ['street', '#1d2933', 0.6, 11.4], ['secondary', '#2a3945', 0.8, 9.6], ['rail', '#4a4668', 0.8, 9], ['primary', '#364856', 1, 8.4], ['trunk', '#465c6c', 1.3, 0], ['motorway', '#5f788a', 1.7, 0], ['taxiway', '#3d505e', 0.8, 11], ['runway', '#9fb4c3', 2.4, 0],
+const LINE: [Style, keyof Tones, number, number][] = [
+  ['stream', 'lake', 1.1, 10], ['border', 'shade', 0.9, 0], ['street', 'street', 0.6, 11.4], ['secondary', 'road', 0.8, 9.6], ['rail', 'rail', 0.8, 9], ['primary', 'primary', 1, 8.4], ['trunk', 'trunk', 1.3, 0], ['motorway', 'motorway', 1.7, 0], ['taxiway', 'shade', 0.8, 11], ['runway', 'runway', 2.4, 0],
 ]
 const ROADS: Record<string, Style> = { motorway: 'motorway', trunk: 'trunk', primary: 'primary', secondary: 'secondary', tertiary: 'secondary', minor: 'street', rail: 'rail', transit: 'rail' }
 
@@ -69,7 +70,7 @@ export class Streets {
     const size = TILE * 2 ** (v.zoom - z)
     const left = v.x * n - w / 2 / size, top = v.y * n - h / 2 / size
     c.setTransform(ratio, 0, 0, ratio, 0, 0)
-    c.fillStyle = '#080e13'
+    c.fillStyle = pen.ground
     c.fillRect(0, 0, w, h)
     const now: Tile[] = [], under = new Map<string, Tile>()
     for (let y = Math.floor(top); y < top + h / size; y++) for (let x = Math.floor(left); x < left + w / size; x++) {
@@ -98,15 +99,15 @@ export class Streets {
       c.beginPath()
       c.rect(p.x, p.y, p.s + 0.5, p.s + 0.5)
       c.clip()
-      c.fillStyle = '#080e13'
+      c.fillStyle = pen.ground
       c.fillRect(p.x, p.y, p.s + 0.5, p.s + 0.5)
       c.setTransform(k, 0, 0, k, p.x * ratio, p.y * ratio)
-      for (const [style, ink] of FILL) if (t.paths[style]) (c.fillStyle = ink), c.fill(t.paths[style]!)
+      for (const [style, ink] of FILL) if (t.paths[style]) (c.fillStyle = pen[ink]), c.fill(t.paths[style]!)
       c.lineJoin = 'round'
       for (const [style, ink, width, from] of LINE) {
         const path = t.paths[style]
         if (!path || v.zoom < from) continue
-        c.strokeStyle = ink
+        c.strokeStyle = pen[ink]
         c.lineWidth = Math.max(0.45, width * 1.32 ** (v.zoom - 11)) * (4096 / p.s)
         c.setLineDash(style === 'border' ? [90, 60] : [])
         c.stroke(path)

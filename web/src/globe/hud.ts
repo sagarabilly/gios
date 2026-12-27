@@ -4,7 +4,7 @@ import { hazard } from '../lib/flying'
 import { countdown } from '../lib/heavens'
 import { cover, type Box } from '../lib/cover'
 import { bearing, dot, RAD, subsolar, travel, vec, EARTH_KM, type V3 } from '../lib/sphere'
-import { alpha, AMBER, CYAN, DIM, FAINT, INK, LEVEL_INK, MAGENTA } from '../lib/theme'
+import { alpha, calm, mix, pen } from '../lib/theme'
 import { crewed } from './sats'
 import type { Globe } from './globe'
 
@@ -22,6 +22,8 @@ export class Hud {
   /** Names of countries, with the monitored ones first and then by how large they are on a map. */
   static lands: { iso: string; name: string; at: V3; rank: number }[] = []
   static focus: string | null = null
+  /** Whether petals drift past, which needs a new picture again and again. */
+  adrift = false
 
   constructor(private readonly g: Globe, private readonly canvas: HTMLCanvasElement) {
     this.c = canvas.getContext('2d')!
@@ -40,7 +42,7 @@ export class Hud {
   private text(s: string, x: number, y: number, ink: string, halo = 3) {
     const c = this.c
     c.lineWidth = halo
-    c.strokeStyle = 'rgba(4,8,12,0.82)'
+    c.strokeStyle = alpha(pen.halo, 0.84)
     c.strokeText(s, x, y)
     c.fillStyle = ink
     c.fillText(s, x, y)
@@ -55,6 +57,7 @@ export class Hud {
     c.textBaseline = 'middle'
     this.taken = [...this.covered()]
     const alt = g.view.alt
+    this.petals(alt)
     this.bezel(alt)
 
     const pick = g.chosen ? g.events.findIndex((e) => e.id === g.chosen) : -1
@@ -77,13 +80,45 @@ export class Hud {
     if (g.show.sats && g.pickedSat >= 0) this.satellite()
     if (g.pickedPlane >= 0 && g.fleet && g.show.flights) this.plane()
     const h = g.hovered
-    if (h?.type === 'event' && h.ev.id !== g.chosen) this.ring(vec(h.ev.lat, h.ev.lon), CYAN)
-    else if (h?.type === 'port') this.ring(vec(g.metar!.lat[h.i], g.metar!.lon[h.i]), CYAN, 9)
-    else if (h?.type === 'buoy') this.ring(vec(g.buoys!.lat[h.i], g.buoys!.lon[h.i]), CYAN, 11)
-    else if (h?.type === 'gauge') this.ring(vec(h.gauge.lat, h.gauge.lon), CYAN, 9)
-    else if (h?.type === 'peak') this.ring(vec(h.peak.lat, h.peak.lon), CYAN, 9)
-    else if (h?.type === 'pad') this.ring(vec(h.launch.lat, h.launch.lon), CYAN, 11)
+    if (h?.type === 'event' && h.ev.id !== g.chosen) this.ring(vec(h.ev.lat, h.ev.lon), pen.cyan)
+    else if (h?.type === 'port') this.ring(vec(g.metar!.lat[h.i], g.metar!.lon[h.i]), pen.cyan, 9)
+    else if (h?.type === 'buoy') this.ring(vec(g.buoys!.lat[h.i], g.buoys!.lon[h.i]), pen.cyan, 11)
+    else if (h?.type === 'gauge') this.ring(vec(h.gauge.lat, h.gauge.lon), pen.cyan, 9)
+    else if (h?.type === 'peak') this.ring(vec(h.peak.lat, h.peak.lon), pen.cyan, 9)
+    else if (h?.type === 'pad') this.ring(vec(h.launch.lat, h.launch.lon), pen.cyan, 11)
     else if (h?.type === 'sigmet') this.area(h.sigmet)
+  }
+
+  /** Rose petals adrift in space around the planet, never in front of it. */
+  private petals(alt: number) {
+    this.adrift = false
+    if (pen.globe.extra !== 'petals') return
+    const { g, c } = this, t = calm.matches ? 0 : performance.now() / 1000
+    const cx = g.width / 2, cy = g.height / 2, limb = (Math.tan(Math.asin(1 / (1 + alt))) / Math.tan(15 * RAD)) * cy
+    if (limb > Math.hypot(cx, cy)) return
+    const W = g.width + 60, H = g.height + 60
+    for (let i = 0; i < 26; i++) {
+      const x = ((((i * 0.618 + 0.07) % 1) * W + Math.sin(t * 0.3 + i * 1.7) * 16 + t * (1.5 + (i % 3))) % W) - 30
+      const y = ((((i * 0.414 + 0.13) % 1) * H + t * (4 + (i % 5) * 1.8)) % H) - 30
+      const room = Math.hypot(x - cx, y - cy) - limb - 34
+      if (room < 0) continue
+      const s = 4 + (i % 4) * 1.7
+      c.save()
+      c.translate(x, y)
+      c.rotate(i * 2.4 + t * (0.14 + (i % 4) * 0.05) * (i % 2 ? 1 : -1))
+      c.scale(s, s * (0.62 + 0.38 * Math.abs(Math.cos(t * 0.35 + i)))) // turning over as it falls
+      c.globalAlpha = Math.min(1, room / 26) * (pen.dark ? 0.5 : 0.62)
+      c.fillStyle = mix(pen.trim, i % 3 ? pen.globe.land[1] : pen.redB, 0.32)
+      c.beginPath()
+      c.moveTo(0, -0.8)
+      c.bezierCurveTo(0.5, -1.12, 1.3, -0.5, 0.86, 0.32)
+      c.bezierCurveTo(0.6, 0.78, 0.24, 1.02, 0, 1.2)
+      c.bezierCurveTo(-0.24, 1.02, -0.6, 0.78, -0.86, 0.32)
+      c.bezierCurveTo(-1.3, -0.5, -0.5, -1.12, 0, -0.8)
+      c.fill()
+      c.restore()
+      this.adrift = !calm.matches
+    }
   }
 
   /** A warning area under the pointer, drawn whole and named. */
@@ -94,14 +129,14 @@ export class Hud {
     c.beginPath()
     pts.forEach((p, i) => (i ? c.lineTo(p![0], p![1]) : c.moveTo(p![0], p![1])))
     c.closePath()
-    c.fillStyle = alpha(AMBER, 0.1)
+    c.fillStyle = alpha(pen.amber, 0.1)
     c.fill()
-    c.strokeStyle = AMBER
+    c.strokeStyle = pen.amber
     c.lineWidth = 1.4
     c.stroke()
     c.font = `700 11px ${FONT}`
     c.textAlign = 'center'
-    this.text(hazard(m.haz), pts.reduce((a, p) => a + p![0], 0) / pts.length, Math.min(...pts.map((p) => p![1])) - 9, AMBER)
+    this.text(hazard(m.haz), pts.reduce((a, p) => a + p![0], 0) / pts.length, Math.min(...pts.map((p) => p![1])) - 9, pen.amber)
   }
 
   private ring(p: V3, ink: string, size = 15) {
@@ -118,11 +153,11 @@ export class Hud {
   private end(e: Ev, p: V3) {
     const s = this.g.project(p)
     if (!s) return
-    this.ring(p, MAGENTA)
+    this.ring(p, pen.magenta)
     this.taken.push([s[0] - 14, s[1] - 14, 28, 28])
     this.c.font = `700 12px ${FONT}`
     this.c.textAlign = 'left'
-    this.label(clip(e.title, 44), s, INK, 22)
+    this.label(clip(e.title, 44), s, pen.ink, 22)
   }
 
   /** Letters a point where there is room: right of it, left, above or below. */
@@ -144,7 +179,7 @@ export class Hud {
     const c = this.c
     const [x, y] = s
     const h = 19, l = 7
-    c.strokeStyle = CYAN
+    c.strokeStyle = pen.cyan
     c.lineWidth = 1.6
     c.beginPath()
     for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
@@ -161,9 +196,9 @@ export class Hud {
     const left = x + h + 10 + w > this.g.width
     const tx = left ? x - h - 10 - w : x + h + 10
     this.taken.push([tx - 4, y - 16, w + 8, 34])
-    this.text(lines[0], tx, y - 7, LEVEL_INK[Math.max(1, this.g.levelOf(e))])
+    this.text(lines[0], tx, y - 7, pen.level[Math.max(1, this.g.levelOf(e))])
     c.font = `11px ${NUM}`
-    this.text(lines[1], tx, y + 9, INK)
+    this.text(lines[1], tx, y + 9, pen.ink)
   }
 
   private events(alt: number) {
@@ -183,7 +218,7 @@ export class Hud {
       if (e.id === g.chosen || g.ends.includes(e.id) || !g.shown(e) || !g.scopeOf(e) || e.kind === 'news') continue
       const s = g.project(g.unit(i))
       if (!s || s[0] < 0 || s[1] < 0 || s[0] > g.width || s[1] > g.height) continue
-      if (this.label(clip(tag(e), 34), s, LEVEL_INK[Math.max(1, level)])) n++
+      if (this.label(clip(tag(e), 34), s, pen.level[Math.max(1, level)])) n++
     }
   }
 
@@ -202,7 +237,7 @@ export class Hud {
     c.lineWidth = 1
     for (let i = 0; i < 120; i++) {
       const lit = dot(vec(...travel(lat, lon, i * 3 + 1.5, d * EARTH_KM)), sun)
-      c.strokeStyle = lit > 0 ? 'rgba(143,208,222,0.50)' : 'rgba(90,108,122,0.34)'
+      c.strokeStyle = lit > 0 ? alpha(pen.trim, 0.8) : alpha(pen.shade, 0.6)
       c.beginPath()
       c.arc(cx, cy, R, (i * 3 - 90) * RAD, (i * 3 - 87.4) * RAD)
       c.stroke()
@@ -215,21 +250,21 @@ export class Hud {
       const major = la % 30 === 0
       for (const side of [1, -1]) {
         const b = side * Math.acos(k), x = Math.sin(b), y = -Math.cos(b)
-        c.strokeStyle = major ? alpha(DIM, 0.8) : alpha(FAINT, 0.6)
+        c.strokeStyle = major ? alpha(pen.dim, 0.8) : alpha(pen.faint, 0.6)
         c.beginPath()
         c.moveTo(cx + x * R, cy + y * R)
         c.lineTo(cx + x * (R + (major ? 6 : 3)), cy + y * (R + (major ? 6 : 3)))
         c.stroke()
-        if (major && room > 22) this.text(la ? `${Math.abs(la)}${la > 0 ? 'N' : 'S'}` : '0', cx + x * (R + 16), cy + y * (R + 14), alpha(DIM, 0.85), 2)
+        if (major && room > 22) this.text(la ? `${Math.abs(la)}${la > 0 ? 'N' : 'S'}` : '0', cx + x * (R + 16), cy + y * (R + 14), alpha(pen.dim, 0.85), 2)
       }
     }
     // Where the sun is, seen from above.
     const b = bearing(lat, lon, ...sunAt) * RAD, x = cx + Math.sin(b) * R, y = cy - Math.cos(b) * R
-    c.fillStyle = '#ffe9b8'
+    c.fillStyle = pen.sun
     c.beginPath()
     c.arc(x, y, 3.4, 0, 7)
     c.fill()
-    c.strokeStyle = '#ffe9b8'
+    c.strokeStyle = pen.sun
     c.beginPath()
     for (let i = 0; i < 8; i++) {
       const a = (i * Math.PI) / 4
@@ -247,7 +282,7 @@ export class Hud {
     if (!km) return
     const w = km * px, x = g.width - 12, y = g.height - 43
     if (!this.free([x - w, y - 14, w, 18])) return
-    c.strokeStyle = alpha(INK, 0.8)
+    c.strokeStyle = alpha(pen.ink, 0.8)
     c.lineWidth = 1
     c.beginPath()
     c.moveTo(x - w, y - 4)
@@ -257,7 +292,7 @@ export class Hud {
     c.stroke()
     c.font = `10px ${NUM}`
     c.textAlign = 'center'
-    this.text(`${num(km)} km`, x - w / 2, y - 7, alpha(INK, 0.9))
+    this.text(`${num(km)} km`, x - w / 2, y - 7, alpha(pen.ink, 0.9))
   }
 
   /** Upcoming rocket launches, by the time left. */
@@ -267,7 +302,7 @@ export class Hud {
     c.textAlign = 'left'
     for (const l of g.launches.slice(0, 5)) {
       const s = g.project(vec(l.lat, l.lon))
-      if (s) this.label(`${clip(l.rocket, 22)}  ${countdown(l, g.time)}`, s, MAGENTA, 10)
+      if (s) this.label(`${clip(l.rocket, 22)}  ${countdown(l, g.time)}`, s, pen.magenta, 10)
     }
   }
 
@@ -285,7 +320,7 @@ export class Hud {
       const s = g.project(vec(m.lat[i], m.lon[i]))
       if (!s || s[0] < 0 || s[1] < 0 || s[0] > g.width || s[1] > g.height) continue
       const more = alt < 0.24 ? [m.temp[i] === null ? '' : `${num(m.temp[i])}°`, m.spd[i] ? `${num(m.spd[i])}kt` : ''].filter(Boolean).join(' ') : ''
-      if (this.label(`${g.ports[m.id[i]]?.[1] || m.id[i]}${more ? ' ' + more : ''}`, s, alpha(INK, 0.82), 8) && ++n > 90) return
+      if (this.label(`${g.ports[m.id[i]]?.[1] || m.id[i]}${more ? ' ' + more : ''}`, s, alpha(pen.ink, 0.82), 8) && ++n > 90) return
     }
   }
 
@@ -300,7 +335,7 @@ export class Hud {
       const w = c.measureText(name).width, box: Box = [s[0] - w / 2 - 3, s[1] - 7, w + 6, 14]
       if (!this.free(box)) continue
       this.taken.push(box)
-      this.text(name, s[0], s[1], alpha('#c8b6a2', 0.8))
+      this.text(name, s[0], s[1], alpha(pen.rock, 0.85))
     }
   }
 
@@ -309,16 +344,16 @@ export class Hud {
     const i = g.pickedSat, p = g.sats.where(i, g.time), at = g.sats.below(i, g.time)
     const s = p && g.project(p, 1.000001)
     if (!s || !at) return
-    c.strokeStyle = CYAN
+    c.strokeStyle = pen.cyan
     c.lineWidth = 1.4
     c.beginPath()
     c.arc(s[0], s[1], 8, 0, 7)
     c.stroke()
     c.textAlign = 'left'
     c.font = `700 11.5px ${FONT}`
-    this.text(g.sats.list[i].name, s[0] + 13, s[1] - 6, CYAN)
+    this.text(g.sats.list[i].name, s[0] + 13, s[1] - 6, pen.cyan)
     c.font = `10.5px ${NUM}`
-    this.text(`${num(at[2])} km up, ${span(g.sats.lap(i))} an orbit`, s[0] + 13, s[1] + 8, INK)
+    this.text(`${num(at[2])} km up, ${span(g.sats.lap(i))} an orbit`, s[0] + 13, s[1] + 8, pen.ink)
   }
 
   private countries(alt: number) {
@@ -337,7 +372,7 @@ export class Hud {
       const box: Box = [s[0] - w / 2 - 3, s[1] - 7, w + 6, 14]
       if (!this.free(box)) continue
       this.taken.push(box)
-      this.text(t.name, s[0], s[1], on ? CYAN : alpha(DIM, t.rank ? 0.72 : 0.9))
+      this.text(t.name, s[0], s[1], on ? pen.cyan : alpha(pen.dim, t.rank ? 0.72 : 0.9))
     }
   }
 
@@ -352,8 +387,8 @@ export class Hud {
       const s = g.project(vec(x.lat, x.lon))
       if (!s || s[0] < 0 || s[1] < 0 || s[0] > g.width || s[1] > g.height) continue
       this.dots.push(x)
-      c.fillStyle = 'rgba(4,8,12,0.9)'
-      c.strokeStyle = CYAN
+      c.fillStyle = alpha(pen.halo, 0.92)
+      c.strokeStyle = pen.cyan
       c.lineWidth = 1.2
       c.beginPath()
       if (x.capital) c.rect(s[0] - 3, s[1] - 3, 6, 6)
@@ -365,7 +400,7 @@ export class Hud {
       const box: Box = [s[0] + 7, s[1] - 7, w + 4, 14]
       if (!this.free(box)) continue
       this.taken.push(box)
-      this.text(x.name, s[0] + 8, s[1], alpha(CYAN, 0.88))
+      this.text(x.name, s[0] + 8, s[1], alpha(pen.cyan, 0.88))
     }
   }
 
@@ -379,9 +414,9 @@ export class Hud {
       if (!this.free(box)) continue
       this.taken.push(box)
       c.font = `700 15px ${FONT}`
-      this.text(p.high ? 'H' : 'L', s[0], s[1] - 5, '#e2c4ee')
+      this.text(p.high ? 'H' : 'L', s[0], s[1] - 5, pen.isobar)
       c.font = `10px ${NUM}`
-      this.text(p.p.toFixed(0), s[0], s[1] + 9, alpha('#e2c4ee', 0.85))
+      this.text(p.p.toFixed(0), s[0], s[1] + 9, alpha(pen.isobar, 0.85))
     }
   }
 
@@ -396,7 +431,7 @@ export class Hud {
       if (!s || p[0] * eye[0] + p[1] * eye[1] + p[2] * eye[2] < 0.35 || i === g.pickedSat) return
       const name = g.sats.list[i].name.startsWith('ISS') ? 'International Space Station' : 'Tiangong'
       this.taken.push([s[0] - 6, s[1] - 8, c.measureText(name).width + 18, 16])
-      this.text(name, s[0] + 9, s[1], INK)
+      this.text(name, s[0] + 9, s[1], pen.ink)
     })
   }
 
@@ -408,10 +443,10 @@ export class Hud {
     if (!s) return
     c.textAlign = 'left'
     c.font = `700 12px ${CODE}`
-    this.text(f.call[i] || 'No callsign', s[0] + 13, s[1] - 14, CYAN)
+    this.text(f.call[i] || 'No callsign', s[0] + 13, s[1] - 14, pen.cyan)
     c.font = `11px ${NUM}`
-    this.text(`FL${String(Math.round(f.alt[i] / 30.48)).padStart(3, '0')} ${f.vs[i] > 1.5 ? '↑' : f.vs[i] < -1.5 ? '↓' : ' '} ${num(f.spd[i] * 1.944)} kt`, s[0] + 13, s[1], INK)
-    this.text(`${f.from[i]}, fix ${span(Date.now() / 1000 - f.t + f.age[i])} old`, s[0] + 13, s[1] + 14, alpha(DIM, 1))
+    this.text(`FL${String(Math.round(f.alt[i] / 30.48)).padStart(3, '0')} ${f.vs[i] > 1.5 ? '↑' : f.vs[i] < -1.5 ? '↓' : ' '} ${num(f.spd[i] * 1.944)} kt`, s[0] + 13, s[1], pen.ink)
+    this.text(`${f.from[i]}, fix ${span(Date.now() / 1000 - f.t + f.age[i])} old`, s[0] + 13, s[1] + 14, alpha(pen.dim, 1))
   }
 }
 

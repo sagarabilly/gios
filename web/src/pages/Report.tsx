@@ -60,7 +60,7 @@ export function Report() {
               <h3>Facts used</h3>
               <p class="note">Sentences may only use these. Each comes straight from a source or from a calculation on this computer.</p>
               <ol style={{ 'margin-top': '6px', 'font-size': '12px' }}><For each={d().facts}>{(f) => (
-                <li id={`fact-${f.id}`} style={{ display: 'grid', 'grid-template-columns': '34px 1fr', gap: '6px', padding: '3px 4px', background: open() === f.id ? '#0f2830' : undefined }}>
+                <li id={`fact-${f.id}`} style={{ display: 'grid', 'grid-template-columns': '34px 1fr', gap: '6px', padding: '3px 4px', background: open() === f.id ? 'var(--sel)' : undefined }}>
                   <button class="cite" style={{ 'text-align': 'left' }} onClick={() => show(f.id)}>{f.id}</button><span><span class={`l${Math.max(1, f.level)}`}>{f.text}</span> <span class="dim">{f.srcs?.join(', ')}</span></span>
                 </li>
               )}</For></ol>

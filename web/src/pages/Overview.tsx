@@ -153,8 +153,8 @@ function Quakes(p: { list: Ev[] }) {
     <Tile name="Earthquakes" page="seismic" side="24 h">
       <div class="big">{blind().has('quake') ? '–' : <Live v={big()} />}<small>of M 4.5+, {num(p.list.length)} in all</small></div>
       <div ref={ref} style={{ margin: '3px 0 2px' }}><svg width={w()} height={H} role="img" aria-label="Earthquakes of the past day by time and magnitude" style={{ display: 'block' }}>
-        <line x1="0" x2={w()} y1={H - 0.5} y2={H - 0.5} stroke="#2a3b49" />
-        <For each={list()}>{(e) => { const x = () => ((e.t0 - from()) / 86400) * w(), y = () => H - Math.max(2, (((e.mag ?? 0) - 2) / 6) * H); return <line x1={x()} x2={x()} y1={H} y2={y()} stroke={(e.mag ?? 0) >= 4.5 ? LEVEL_INK[Math.max(1, e.level)] : '#44596a'} stroke-width={(e.mag ?? 0) >= 4.5 ? 1.8 : 1}><title>{e.title}</title></line> }}</For>
+        <line x1="0" x2={w()} y1={H - 0.5} y2={H - 0.5} stroke="var(--edge)" />
+        <For each={list()}>{(e) => { const x = () => ((e.t0 - from()) / 86400) * w(), y = () => H - Math.max(2, (((e.mag ?? 0) - 2) / 6) * H); return <line x1={x()} x2={x()} y1={H} y2={y()} stroke={(e.mag ?? 0) >= 4.5 ? LEVEL_INK[Math.max(1, e.level)] : 'var(--shade)'} stroke-width={(e.mag ?? 0) >= 4.5 ? 1.8 : 1}><title>{e.title}</title></line> }}</For>
       </svg></div>
       <Show when={top()} fallback={<p class="dim">{none('None recorded.', 'quake')}</p>}>{(e) => <Kv k={e().title.replace(/^M [\d.]+, /, '')} v={`M ${e().mag?.toFixed(1)}`} ink={`l${Math.max(1, e().level)}`} go={() => chooseEvent(e().id)} />}</Show>
     </Tile>
@@ -305,7 +305,7 @@ function Sun() {
     <Tile name="Space weather" page="space" side={kp() === undefined ? '' : stormScale(kp()!) ? <span class={kp()! >= 6.6 ? 'l2' : 'l1'}>storm G{stormScale(kp()!)}</span> : <span class="good">quiet</span>}>
       <div class="row" style={{ 'align-items': 'flex-end', gap: '10px' }}>
         <div class="big"><Live v={kp()?.toFixed(1) ?? '–'} /><small>Kp</small></div>
-        <svg width="72" height="17" aria-hidden="true"><For each={(s.latest?.kp ?? []).slice(-8)}>{([, v], i) => <rect x={i() * 9} width="7.500" y={17 - Math.max(1.5, (v / 9) * 17)} height={Math.max(1.5, (v / 9) * 17)} fill={v >= 7.5 ? RED : v >= 6.5 ? AMBER : v >= 4.5 ? INK : '#8ba0b0'} />}</For></svg>
+        <svg width="72" height="17" aria-hidden="true"><For each={(s.latest?.kp ?? []).slice(-8)}>{([, v], i) => <rect x={i() * 9} width="7.500" y={17 - Math.max(1.5, (v / 9) * 17)} height={Math.max(1.5, (v / 9) * 17)} fill={v >= 7.5 ? RED : v >= 6.5 ? AMBER : v >= 4.5 ? INK : 'var(--dim)'} />}</For></svg>
       </div>
       <Kv k="Solar wind" v={`${num(last('sw.speed'))} km/s`} />
       <Kv k="Magnetic field Bz" v={last('sw.bz') === undefined ? '–' : `${signed(last('sw.bz')!, 1).replace('+', '')} nT`} />
@@ -328,7 +328,7 @@ function Sky() {
   return (
     <Tile name="Sky" page="space">
       <div class="row" style={{ gap: '9px', height: '30px' }}>
-        <svg width="26" height="26" viewBox="-13 -13 26 26" aria-hidden="true"><circle r="12" fill="#121b23" stroke="#2a3b49" /><path d={moonPath(m().angle, 12)} fill="#dfe6ea" transform={(homeCity()?.lat ?? 1) < 0 ? 'scale(-1,1)' : undefined} /></svg>
+        <svg width="26" height="26" viewBox="-13 -13 26 26" aria-hidden="true"><circle r="12" fill="var(--moon-night)" stroke="var(--edge)" /><path d={moonPath(m().angle, 12)} fill="var(--moon)" transform={(homeCity()?.lat ?? 1) < 0 ? 'scale(-1,1)' : undefined} /></svg>
         <div class="fill"><div class="cut">{m().name}</div><div class="dim" style={{ 'font-size': '10px' }}>{num(m().lit * 100)}% lit, {full()[0].toLowerCase()} {utcDay(full()[1])}</div></div>
       </div>
       <Show when={next()} fallback={<Kv k="Next launch" v={launches() ? 'none listed' : '–'} />}>{(l) => <Kv k={`${l().rocket}, ${l().load ?? l().who ?? ''}`} v={timed(l()) ? `T${l().t > now() ? '−' : '+'}${span(l().t - now())}` : utcDay(l().t)} go={() => setPage('space')} title={`Next launch: ${l().rocket}, ${l().load ?? ''}, from ${l().place ?? ''}`} />}</Show>

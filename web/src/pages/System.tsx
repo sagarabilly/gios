@@ -5,12 +5,13 @@ import { homeCity } from '../lib/home'
 import { PAGE } from '../lib/icons'
 import { allowed, setNotify } from '../lib/notify'
 import { setVolume } from '../lib/tuner'
-import { beat, boot, events, feeds, get, inTrouble, link, liveFeeds, now, PAGES, rev, setPage, setSetting, settings, type Page } from '../state'
+import { awake, beat, boot, events, feeds, get, inTrouble, link, liveFeeds, now, PAGES, rev, setPage, setSetting, settings, type Page } from '../state'
 import { Choice, Key, Out } from '../ui/bits'
+import { ThemeGrid } from '../ui/Themes'
 import { chime, setSound, sound } from '../lib/chime'
 
 const STATE: Record<Feed['state'], [string, string]> = {
-  ok: ['Working', 'good'], running: ['Fetching', 'good'], waiting: ['Waiting', 'dim'], idle: ['Asleep', 'dim'], done: ['Complete', 'dim'], resting: ['Paused', 'l2'], failing: ['Failing', 'l2'],
+  ok: ['Working', 'good'], running: ['Fetching', 'good'], waiting: ['Waiting', 'dim'], idle: ['Asleep', 'dim'], done: ['Complete', 'dim'], resting: ['Paused', 'l2'], failing: ['Failing', 'l2'], off: ['Needs a key', 'dim'],
 }
 const CLASS: Record<string, string> = { official: 'Government or UN', academic: 'University or institute', open: 'Open data project', media: 'Newsroom' }
 type Source = { feeds: Feed[]; hosts: HostUse[]; since: Record<string, number>; aside: string[] }
@@ -22,7 +23,7 @@ export function System() {
   const [view, setView] = createSignal<View>('feeds')
   const [src] = createResource(() => Math.floor(beat() / 60), () => get<Source>('/api/sources'))
   const past = createMemo(() => feeds.filter((f) => !liveFeeds().includes(f)))
-  const asked = createMemo(() => feeds.filter((f) => f.state !== 'idle').length) // idle ones are read only while needed
+  const asked = createMemo(() => feeds.filter(awake).length)
   const down = createMemo(() => feeds.filter(inTrouble).length)
   const sum = (k: 'requests' | 'bytes') => (src.latest?.hosts ?? []).reduce((a, h) => a + h[k], 0)
   return (
@@ -76,7 +77,7 @@ function FeedTable(p: { list: Feed[]; title: string }) {
         <tbody><For each={p.list}>{(f) => (
           <>
             <tr class="go" aria-expanded={open() === f.id} onClick={() => setOpen(open() === f.id ? null : f.id)}>
-              <td class="cut"><button class="pick">{f.name}</button></td><td class="cut dim">{f.org}</td><td class={`fit ${f.fails === 1 ? '' : STATE[f.state][1]}`}>{f.state === 'failing' && f.fails === 1 ? 'Trying again' : STATE[f.state][0]}</td><td class="n fit dim">{f.count ? num(f.count) : '·'}</td><td class="n fit dim">{f.every ? span(f.every) : f.id === 'emsc-live' ? 'live' : 'once'}</td><td class="n fit">{f.last ? span(now() - f.last) : '–'}</td>
+              <td class="cut"><button class="pick">{f.name}</button></td><td class="cut dim">{f.org}</td><td class={`fit ${f.fails === 1 ? '' : STATE[f.state][1]}`}>{f.state === 'failing' && f.fails === 1 ? 'Trying again' : STATE[f.state][0]}</td><td class="n fit dim">{f.count ? num(f.count) : '·'}</td><td class="n fit dim">{f.live ? 'live' : f.every ? span(f.every) : 'once'}</td><td class="n fit">{f.last ? span(now() - f.last) : '–'}</td>
             </tr>
             <Show when={open() === f.id}>
               <tr><td colspan="6" class="all" style={{ padding: '7px 10px 9px', background: 'var(--raise)' }}>
@@ -105,6 +106,7 @@ function Settings() {
   const auto = createMemo(() => { const named = settings.home; return named ? undefined : homeCity()?.name })
   return (
     <section class="items">
+      <div class="item" style={{ 'grid-template-columns': 'minmax(0, 1fr)' }}><div style={{ 'margin-bottom': '6px' }}><b>Theme</b><p class="note">Also behind the last key of the rail, or T. What the colours mean stays the same in all of them.</p></div><ThemeGrid /></div>
       <Item name="Home city" about={<>The Overview, notes about nearby events and the sky passes use it. {auto() ? `Guessed from your clock: ${auto()}.` : ''}</>}>
         <select class="field" aria-label="Home city" onChange={(e) => setSetting('home', +e.currentTarget.value)}>
           <option value="0" selected={!settings.home}>Guess from my clock</option>

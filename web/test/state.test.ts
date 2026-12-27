@@ -158,8 +158,12 @@ describe('silence is not calm', () => {
     expect([f({}), f({ state: 'failing', fails: 1 }), f({ state: 'failing', fails: 2 }), f({ state: 'running', fails: 2 }), f({ state: 'resting' }), f({ state: 'idle', fails: 3 })]).toEqual([false, false, true, true, true, false])
   })
   it('counts the feeds that keep coming, not the one-off readings', () => {
-    s.setFeeds([feed('usgs', 60), feed('usgs-year', 60, { every: 0, state: 'done' }), feed('emsc-live', 60, { every: 0 }), feed('metar', -1, { state: 'idle' })] as never)
+    s.setFeeds([feed('usgs', 60), feed('usgs-year', 60, { every: 0, state: 'done' }), feed('emsc-live', 60, { every: 0, live: true }), feed('metar', -1, { state: 'idle' })] as never)
     expect(s.liveFeeds().map((f) => f.id)).toEqual(['usgs', 'emsc-live', 'metar'])
+  })
+  it('does not complain about a feed that waits for a key', () => {
+    s.setFeeds([feed('usgs', 60), feed('ships-world', -1, { every: 60, state: 'off', fails: 3 })] as never)
+    expect([s.silent().length, s.hushed(), s.feeds.filter(s.inTrouble).length, s.feeds.filter(s.awake).length]).toEqual([0, null, 0, 1])
   })
   it('leaves out feeds that rest on purpose, and says nothing about replays', () => {
     s.setFeeds([feed('opensky', -1, { state: 'idle' }), feed('usgs-year', -1, { every: 0 }), feed('usgs', -1)] as never)

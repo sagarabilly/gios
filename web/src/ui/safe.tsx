@@ -1,5 +1,6 @@
 import { For } from 'solid-js'
-import { ADVICE_INK, numbersOf } from '../lib/facts'
+import { numbersOf } from '../lib/facts'
+import { pen } from '../lib/theme'
 import { safety } from '../state'
 
 export function NumberLine(p: { iso: string; label?: string; whole?: boolean }) {
@@ -13,5 +14,5 @@ export function NumberLine(p: { iso: string; label?: string; whole?: boolean }) 
 
 /** A level from 1 to 4 as a row of four steps. */
 export const Steps = (p: { level: number }) => (
-  <span class="steps" aria-label={`Level ${p.level} of 4`}><For each={[1, 2, 3, 4]}>{(i) => <i style={{ background: i <= p.level ? ADVICE_INK[p.level] : undefined }} />}</For></span>
+  <span class="steps" aria-label={`Level ${p.level} of 4`}><For each={[1, 2, 3, 4]}>{(i) => <i style={{ background: i <= p.level ? pen.advice[p.level] : undefined }} />}</For></span>
 )

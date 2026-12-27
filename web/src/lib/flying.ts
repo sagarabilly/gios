@@ -1,13 +1,14 @@
 /** Airport weather reports and warnings to pilots, put into plain words. */
 import type { Airports, Metar, Sigmet } from './types'
 import { distance } from './sphere'
+import { pen } from './theme'
 
 /** How far a pilot can see and how low the clouds hang decide the category. */
 export const CATEGORY: Record<string, { name: string; about: string; level: 0 | 1 | 2 | 3; ink: string }> = {
-  VFR: { name: 'Visual', about: 'Clear enough to fly by sight', level: 0, ink: '#3ddc84' },
-  MVFR: { name: 'Marginal', about: 'Cloud under 3,000 ft or less than 8 km to see', level: 1, ink: '#c3d2dc' },
-  IFR: { name: 'Instrument', about: 'Cloud under 1,000 ft or less than 5 km to see', level: 2, ink: '#ffb020' },
-  LIFR: { name: 'Low instrument', about: 'Cloud under 500 ft or less than 1.6 km to see', level: 3, ink: '#ff4a3d' },
+  VFR: { name: 'Visual', about: 'Clear enough to fly by sight', level: 0, get ink() { return pen.green } },
+  MVFR: { name: 'Marginal', about: 'Cloud under 3,000 ft or less than 8 km to see', level: 1, get ink() { return pen.title } },
+  IFR: { name: 'Instrument', about: 'Cloud under 1,000 ft or less than 5 km to see', level: 2, get ink() { return pen.amber } },
+  LIFR: { name: 'Low instrument', about: 'Cloud under 500 ft or less than 1.6 km to see', level: 3, get ink() { return pen.red } },
 }
 export const CATEGORIES = ['VFR', 'MVFR', 'IFR', 'LIFR'] as const
 

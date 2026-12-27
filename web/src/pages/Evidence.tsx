@@ -85,7 +85,7 @@ function Detail(p: { a: Answer }) {
       </dl>
       <Show when={e().note}><p class="note" style={{ 'margin-top': '7px' }}>{e().note!.slice(0, 700)}</p></Show>
       <Show when={e().iso3 && e().kind !== 'news'}>
-        <button style={{ display: 'block', width: '100%', 'margin-top': '7px', padding: '3px 8px', background: '#0a161d', border: '1px solid var(--line)', 'border-radius': '3px' }} title="Open the safety page of this country" onClick={() => { chooseTheatre(e().iso3!); setPage('guide') }}>
+        <button style={{ display: 'block', width: '100%', 'margin-top': '7px', padding: '3px 8px', background: 'var(--bar-a)', border: '1px solid var(--line)', 'border-radius': '3px' }} title="Open the safety page of this country" onClick={() => { chooseTheatre(e().iso3!); setPage('guide') }}>
           <NumberLine iso={e().iso3!} label={`Emergency, ${countryName(e().iso3)}`} />
         </button>
       </Show>

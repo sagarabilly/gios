@@ -47,7 +47,6 @@ export const factOf = (key: string) => FACTS.find((x) => x.key === key)
 
 /** What a US travel advice level means, in the words of the State Department. */
 export const ADVICE = ['', 'Normal precautions', 'Increased caution', 'Reconsider travel', 'Do not travel'] as const
-export const ADVICE_INK = ['#2a3b49', '#5f7687', '#c3d2dc', '#ffb020', '#ff4a3d'] as const
 export const adviceLevel = (l?: number) => (l === 4 ? 3 : l === 3 ? 2 : l === 2 ? 1 : 0)
 
 /** GOV.UK's codes for its strongest warnings. */

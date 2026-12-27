@@ -5,7 +5,7 @@ import { CATEGORY, grave } from '../lib/flying'
 import { distance, dot, EARTH_KM, greatCircle, latlon, RAD, subsolar, travel, vec, within, wrap, type V3 } from '../lib/sphere'
 import { GLYPHS, KIND_ORDER } from '../lib/glyph'
 import { lasts, levelAt } from '../lib/spell'
-import { AMBER, calm, CYAN, DIM, INK, LEVEL_INK, MAGENTA, rgb } from '../lib/theme'
+import { calm, mix, palette, pen, penOf, rgb, THEMES } from '../lib/theme'
 import { Hud } from './hud'
 import { Sats } from './sats'
 import { Tiles } from './tiles'
@@ -124,7 +124,9 @@ export class Globe {
       uEye: u(new T.Vector3(0, 0, 4)), uSun: u(new T.Vector3(1, 0, 0)), uRes: u(new T.Vector2(1, 1)), uRatio: u(this.ratio), uAnim: u(0), uAlt: u(3),
       uNight: u(blank), uCloud: u(blank), uField: u(blank), uAurora: u(blank), uIds: u(blank), uShade: u(blank), uShadeOn: u(0),
       uNightOn: u(0), uCloudOn: u(0), uFieldOn: u(0), uAuroraOn: u(0), uGridOn: u(1), uGrid: u(15), uPick: u(0), uHover: u(0), uPicked: u(0),
-      uLevels: u(LEVEL_INK.map((c) => new T.Vector3(...rgb(c)))),
+      uLevels: u([0, 1, 2, 3].map(() => new T.Vector3())),
+      uPaper: u(0), uShine: u(new T.Vector2()), uDusk: u(0), uStars: u(0), uSweep: u(0),
+      ...Object.fromEntries(['uSky', 'uSea0', 'uSea1', 'uLand0', 'uLand1', 'uLamp', 'uCloudInk', 'uGridInk', 'uAir', 'uGlow', 'uVoid', 'uAuroraInk', 'uHalo', 'uPlane', 'uCyan', 'uInk', 'uSat', 'uWindInk'].map((k) => [k, u(new T.Vector3())])),
     }
     const glass3 = (vertexShader: string, fragmentShader: string, uniforms: Record<string, T.IUniform> = {}, extra: Partial<T.ShaderMaterialParameters> = {}) =>
       new T.ShaderMaterial({ uniforms: { ...this.shared, ...uniforms }, vertexShader, fragmentShader, transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide, ...extra })
@@ -144,8 +146,8 @@ export class Globe {
     this.over.onChange = () => this.poke()
     this.scene.add(this.over.group)
 
-    const line = (color: string, a: number, order: number) => add(new T.LineSegments(new T.BufferGeometry(), glass3(S.LINE_VERT, S.LINE_FRAG, { uColor: u(new T.Vector3(...rgb(color))), uAlpha: u(a), uFull: u(180) })), order)
-    this.lines = { province: line('#7f97a8', 0.18, 2), border: line('#9db4c2', 0.46, 2.1), coast: line('#8fb0c4', 0.62, 2.2), isobar: line('#d9b8e8', 0.34, 2.4), ridge: line('#b09a86', 0.6, 2.3), trench: line('#d8c0a4', 0.95, 2.31) }
+    const line = (a: number, order: number) => add(new T.LineSegments(new T.BufferGeometry(), glass3(S.LINE_VERT, S.LINE_FRAG, { uColor: u(new T.Vector3()), uAlpha: u(a), uFull: u(180) })), order)
+    this.lines = { province: line(0.18, 2), border: line(0.46, 2.1), coast: line(0.62, 2.2), isobar: line(0.34, 2.4), ridge: line(0.6, 2.3), trench: line(0.95, 2.31) }
 
     this.embers = add(new T.Points(new T.BufferGeometry(), glass3(S.EMBER_VERT, S.EMBER_FRAG, { uZoom: u(1) }, { blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor })), 3)
     this.wind = new Wind(this.shared)
@@ -173,11 +175,35 @@ export class Globe {
     this.marks = swarm(glass3(S.MARK_VERT, S.MARK_FRAG, { uAtlas: u(atlas()), uNow: u(0), uHours: u(24), uMinLevel: u(0), uScale: u(1), uKinds: u(0xffff), uEmbers: u(0) }), 7)
 
     this.hud = new Hud(this, glass)
+    this.dye()
     this.listen()
     this.apply(show)
     void this.warm()
     this.raf = requestAnimationFrame(this.frame)
   }
+
+  /** Paints everything in the colours of the theme. What the rest of the program hands over is painted when it arrives. */
+  dye() {
+    const u = this.shared, g = pen.globe
+    const set = (k: string, hex: string) => (u[k].value as T.Vector3).set(...rgb(hex))
+    for (const [k, hex] of Object.entries({
+      uSky: g.space, uSea0: g.sea[0], uSea1: g.sea[1], uLand0: g.land[0], uLand1: g.land[1], uLamp: g.lamp, uCloudInk: g.cloud, uGridInk: g.grid, uAir: g.air, uWindInk: g.wind, uPlane: g.plane,
+      uGlow: pen.glow, uVoid: pen.void, uAuroraInk: pen.aurora, uHalo: pen.halo, uCyan: pen.cyan, uInk: pen.ink, uSat: mix(g.plane, pen.cyan, 0.3),
+    })) set(k, hex)
+    ;(u.uLevels.value as T.Vector3[]).forEach((v, i) => v.set(...rgb(pen.level[i])))
+    ;(u.uShine.value as T.Vector2).set(...g.shine)
+    u.uPaper.value = pen.dark ? 0 : 1
+    u.uDusk.value = g.dusk
+    u.uStars.value = g.stars
+    u.uSweep.value = g.extra === 'sweep' && !calm.matches ? 1 : 0
+    this.painted = ''
+    this.apply(this.show)
+    this.outline(...this.lined)
+    this.choose(this.focus)
+    this.chooseSat(this.pickedSat)
+  }
+  private lined: [id: number, polys: [number, number][][][] | null] = [0, null]
+  private focus: Ev | null = null
 
   dispose() {
     cancelAnimationFrame(this.raf)
@@ -248,9 +274,12 @@ export class Globe {
     u.uCloudOn.value = s.clouds && this.live && s.base !== 'satellite' && filled(u.uCloud) ? 1 : 0
     u.uFieldOn.value = s.field !== 'none' && this.live && this.wind.grid ? 0.78 : 0
     u.uAuroraOn.value = s.aurora && this.live && filled(u.uAurora) ? 1 : 0
-    u.uGridOn.value = s.graticule ? 1 : 0
+    u.uGridOn.value = s.graticule ? pen.globe.mesh : 0
     this.earth.uniforms.uTone.value = s.base === 'tactical' ? 1 : 0
     this.lines.coast.visible = this.lines.border.visible = this.lines.province.visible = s.borders
+    // Photographs are dark in every theme, and so need pale lines.
+    const q = s.base === 'tactical' ? palette() : penOf(pen.dark ? pen.theme : THEMES[0])
+    for (const [k, hex] of Object.entries({ coast: q.globe.coast, border: q.globe.border, province: q.globe.border, isobar: q.isobar, ridge: q.ridge, trench: q.trench })) ((this.lines[k as 'coast'].material as T.ShaderMaterial).uniforms.uColor.value as T.Vector3).set(...rgb(hex))
     if (s.isobars) this.contour()
     this.lines.isobar.visible = s.isobars && this.live
     this.wind.mesh.visible = s.wind && this.live && !!this.wind.grid && !calm.matches
@@ -345,11 +374,11 @@ export class Globe {
     this.painted = this.show.field
     const g = this.wind.grid
     if (!g || this.show.field === 'none') return
-    const ramp = FIELDS[this.show.field]
+    const ramp = FIELDS[this.show.field], colour = ramp.colours()
     const W = 360, H = 181
     const px = new Uint8Array(W * H * 4)
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const [r, gr, b, a] = ramp.at(ramp.read(g, 90 - y, x - 180))
+      const [r, gr, b, a] = colour(ramp.read(g, 90 - y, x - 180))
       px.set([r, gr, b, a], (y * W + x) * 4)
     }
     const t = new T.DataTexture(px, W, H)
@@ -392,35 +421,38 @@ export class Globe {
   private portRows: number[] = []
   setPeaks(l: Peak[]) {
     this.peakList = l
-    this.fill('peaks', l.map((v) => ({ lat: v.lat, lon: v.lon, ink: '#c8b6a2', a: (v.last ?? -1e5) > 1800 ? 0.95 : 0.5, form: 1, size: (v.last ?? -1e5) > 1800 ? 8.5 : 6.5 })))
+    const ink = pen.rock
+    this.fill('peaks', l.map((v) => ({ lat: v.lat, lon: v.lon, ink, a: (v.last ?? -1e5) > 1800 ? 0.95 : 0.5, form: 1, size: (v.last ?? -1e5) > 1800 ? 8.5 : 6.5 })))
   }
   /** Buoys grow with the waves they ride. Tide gauges are all alike. */
   setSea(b: Buoys | undefined, g: Gauge[] | undefined) {
     this.buoys = b ?? null
+    const { water, title } = palette()
     this.buoyRows = (b?.id ?? []).map((_, i) => i).sort((x, y) => (b!.wave[x] ?? 0) - (b!.wave[y] ?? 0))
-    this.fill('buoys', this.buoyRows.map((i) => ({ lat: b!.lat[i], lon: b!.lon[i], ink: '#a9d3e0', a: b!.wave[i] === null ? 0.5 : 0.88, form: 0, size: 2.6 + Math.min(12, b!.wave[i] ?? 0) * 1.5 })))
+    this.fill('buoys', this.buoyRows.map((i) => ({ lat: b!.lat[i], lon: b!.lon[i], ink: water, a: b!.wave[i] === null ? 0.5 : 0.88, form: 0, size: 2.6 + Math.min(12, b!.wave[i] ?? 0) * 1.5 })))
     const t = Date.now() / 1000
     this.gaugeList = (g ?? []).filter((x) => t - x.last < 2 * 86400)
-    this.fill('gauges', this.gaugeList.map((x) => ({ lat: x.lat, lon: x.lon, ink: '#c3d2dc', a: 0.8, form: 2, size: 7 })))
+    this.fill('gauges', this.gaugeList.map((x) => ({ lat: x.lat, lon: x.lon, ink: title, a: 0.8, form: 2, size: 7 })))
   }
   /** Airports by how well one can see there, the worst drawn last. */
   setPorts(m: Metar, ports: Airports) {
     this.metar = m
     this.ports = ports
     const order = (i: number) => ({ '': -1, VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 })[m.cat[i]] ?? -1
+    const inks = Object.fromEntries(Object.entries(CATEGORY).map(([k, c]) => [k, c.ink])), none = pen.dim
     this.portRows = m.id.map((_, i) => i).sort((a, b) => order(a) - order(b))
-    this.fill('ports', this.portRows.map((i) => ({ lat: m.lat[i], lon: m.lon[i], ink: CATEGORY[m.cat[i]]?.ink ?? DIM, a: [0.34, 0.62, 0.8, 0.95, 1][order(i) + 1], form: 0, size: [2.4, 3.1, 3.4, 4.4, 4.8][order(i) + 1] })))
+    this.fill('ports', this.portRows.map((i) => ({ lat: m.lat[i], lon: m.lon[i], ink: inks[m.cat[i]] ?? none, a: [0.34, 0.62, 0.8, 0.95, 1][order(i) + 1], form: 0, size: [2.4, 3.1, 3.4, 4.4, 4.8][order(i) + 1] })))
   }
   setPads(l: Launch[]) {
     const t = Date.now() / 1000
     const seen = new Set<string>()
     // One mark for each pad, for its next launch.
     this.launches = l.filter((x) => x.t > t - 3600).sort((a, b) => a.t - b.t).filter((x) => { const k = `${x.lat.toFixed(1)} ${x.lon.toFixed(1)}`; return !seen.has(k) && seen.add(k) })
-    this.fill('pads', this.launches.map((x, i) => ({ lat: x.lat, lon: x.lon, ink: MAGENTA, a: i < 4 ? 1 : 0.6, form: 3, size: i < 4 ? 12 : 9 })))
+    this.fill('pads', this.launches.map((x, i) => ({ lat: x.lat, lon: x.lon, ink: pen.magenta, a: i < 4 ? 1 : 0.6, form: 3, size: i < 4 ? 12 : 9 })))
   }
   setSigmets(l: Sigmet[]) {
     this.sigmets = l
-    this.stroke(this.ribbons.sigmets, l.map((s) => ({ pts: close(s.area).map(([lo, la]) => vec(la, lo, 1.0006)), color: rgb(s.later ? MAGENTA : grave(s) ? AMBER : INK), a: grave(s) ? 0.95 : 0.42, width: grave(s) ? 1.7 : 1, dash: s.later ? 60 : undefined })))
+    this.stroke(this.ribbons.sigmets, l.map((s) => ({ pts: close(s.area).map(([lo, la]) => vec(la, lo, 1.0006)), color: rgb(s.later ? pen.magenta : grave(s) ? pen.amber : pen.ink), a: grave(s) ? 0.95 : 0.42, width: grave(s) ? 1.7 : 1, dash: s.later ? 60 : undefined })))
     this.ribbons.sigmets.visible = this.show.sigmets && this.live
   }
   pickedSat = -1
@@ -431,8 +463,8 @@ export class Globe {
     if (i >= 0) {
       const lap = this.sats.lap(i), path = (from: number, to: number) => Array.from({ length: 121 }, (_, k) => this.sats.where(i, this.time + from + ((to - from) * k) / 120)).filter((p): p is V3 => !!p)
       const back = path(-lap / 2, 0), ahead = path(0, lap)
-      if (back.length > 1) out.push({ pts: back, color: rgb(DIM), a: 0.6, width: 1.2 })
-      if (ahead.length > 1) out.push({ pts: ahead, color: rgb(MAGENTA), a: 0.85, width: 1.5 })
+      if (back.length > 1) out.push({ pts: back, color: rgb(pen.dim), a: 0.6, width: 1.2 })
+      if (ahead.length > 1) out.push({ pts: ahead, color: rgb(pen.magenta), a: 0.85, width: 1.5 })
     }
     this.stroke(this.ribbons.orbit, out)
     this.ribbons.orbit.visible = this.show.sats
@@ -567,20 +599,20 @@ export class Globe {
     this.instances(this.rings, list.length, { aPos: [pos, 3], aRing: [ring, 4] })
   }
   private setTracks() {
-    const out: Stroke[] = []
+    const out: Stroke[] = [], q = palette()
     for (const e of this.events) {
       if (!e.track || e.track.length < 2 || !this.shown(e)) continue
       const past = e.track.filter((p) => p.t <= this.time), next = e.track.filter((p) => p.t > this.time)
       const path = (l: typeof past) => l.map((p) => vec(p.lat, p.lon, 1.001))
-      if (past.length > 1) out.push({ pts: path(past), color: rgb(LEVEL_INK[this.levelOf(e)]), a: 0.85, width: 1.6 })
-      if (next.length) out.push({ pts: path([...past.slice(-1), ...next]), color: rgb(MAGENTA), a: 0.8, width: 1.6, dash: 60 })
+      if (past.length > 1) out.push({ pts: path(past), color: rgb(q.level[this.levelOf(e)]), a: 0.85, width: 1.6 })
+      if (next.length) out.push({ pts: path([...past.slice(-1), ...next]), color: rgb(q.magenta), a: 0.8, width: 1.6, dash: 60 })
     }
     this.stroke(this.ribbons.tracks, out)
   }
 
   /** Links between events. Their ends are equal: nothing here implies a cause. */
   setLinks(list: Relation[], byId: (id: string) => Ev | undefined, chosen: string | null) {
-    const out: Stroke[] = []
+    const out: Stroke[] = [], q0 = palette()
     for (const r of list) {
       const a = byId(r.a), b = byId(r.b)
       if (!a?.geo || !b?.geo) continue
@@ -596,7 +628,7 @@ export class Globe {
           const h = 1.001 + Math.min(0.3, 0.012 + w * 0.22) * 4 * t * (1 - t) * 0.6
           return [v[0] * h, v[1] * h, v[2] * h] as V3
         }),
-        color: rgb(r.grade === 'stated' ? INK : MAGENTA), a: on ? 1 : strong ? 0.8 : 0.34, width: on ? 2.6 : strong ? 1.7 : 1, dash: strong || on ? undefined : 70,
+        color: rgb(r.grade === 'stated' ? q0.ink : q0.magenta), a: on ? 1 : strong ? 0.8 : 0.34, width: on ? 2.6 : strong ? 1.7 : 1, dash: strong || on ? undefined : 70,
       })
     }
     this.stroke(this.ribbons.links, out)
@@ -611,16 +643,19 @@ export class Globe {
   /** The chosen event's footprint, and its line in the marks buffer. */
   choose(e: Ev | null) {
     this.chosen = e?.id ?? null
+    this.focus = e
     this.light()
     const out: Stroke[] = []
-    if (e?.geo && e.r && e.r > 15) out.push({ pts: circle(e.lat, e.lon, Math.min(4000, e.r)), color: rgb(LEVEL_INK[this.levelOf(e)]), a: 0.7, width: 1.2, dash: 50 })
+    if (e?.geo && e.r && e.r > 15) out.push({ pts: circle(e.lat, e.lon, Math.min(4000, e.r)), color: rgb(pen.level[this.levelOf(e)]), a: 0.7, width: 1.2, dash: 50 })
     this.stroke(this.ribbons.focus, out)
     this.poke()
   }
 
   outline(id: number, polys: [number, number][][][] | null) {
     this.shared.uPick.value = id
-    this.stroke(this.ribbons.outline, (polys ?? []).flatMap((p) => p.map((ring) => ({ pts: ring.map(([lo, la]) => vec(la, lo, 1.0004)), color: rgb(CYAN), a: 0.85, width: 1.1 }))))
+    this.lined = [id, polys]
+    const color = rgb(pen.cyan)
+    this.stroke(this.ribbons.outline, (polys ?? []).flatMap((p) => p.map((ring) => ({ pts: ring.map(([lo, la]) => vec(la, lo, 1.0004)), color, a: 0.85, width: 1.1 }))))
   }
 
   private stroke(m: T.Mesh, list: Stroke[]) {
@@ -932,7 +967,7 @@ export class Globe {
     this.raf = requestAnimationFrame(this.frame)
     if (!this.ready || this.resting || document.hidden || !this.canvas.isConnected || this.canvas.offsetParent === null) return
     const lively = !!this.flight || !!this.drag || ms < this.awake
-    const drifting = (this.wind.mesh.visible && this.view.alt > 0.05) || ((this.rings.geometry as T.InstancedBufferGeometry).instanceCount > 0 && !calm.matches) || this.planes.visible || this.sats.points.visible
+    const drifting = (this.wind.mesh.visible && this.view.alt > 0.05) || ((this.rings.geometry as T.InstancedBufferGeometry).instanceCount > 0 && !calm.matches) || this.planes.visible || this.sats.points.visible || this.shared.uSweep.value > 0 || this.hud.adrift
     const gap = lively ? 0 : drifting ? 33 : this.dirty ? 33 : 1000
     const waited = ms - this.last
     if (waited < gap - 3) return
@@ -1060,25 +1095,34 @@ function atlas(): T.Texture {
 }
 
 type RGBA = [number, number, number, number]
-interface Ramp { name: string; unit: string; stops: [number, string, number][]; read: (g: Grid, lat: number, lon: number) => number; at: (v: number) => RGBA }
-function ramp(name: string, unit: string, stops: [number, string, number][], read: Ramp['read']): Ramp {
-  const c = stops.map(([v, hex, a]) => [v, ...rgb(hex).map((x) => x * 255), a * 255])
+type Stops = [at: number, ink: string, strength: number][]
+interface Ramp { name: string; unit: string; readonly stops: Stops; read: (g: Grid, lat: number, lon: number) => number; colours: () => (v: number) => RGBA }
+/** A scale of colours in two editions: strong means light on a dark map and dark on a pale one. */
+function ramp(name: string, unit: string, dark: Stops, pale: Stops, read: Ramp['read']): Ramp {
   return {
-    name, unit, stops, read,
-    at(v) {
-      if (v <= c[0][0]) return c[0].slice(1) as RGBA
-      for (let i = 1; i < c.length; i++) if (v <= c[i][0]) {
-        const t = (v - c[i - 1][0]) / (c[i][0] - c[i - 1][0])
-        return c[i].slice(1).map((x, k) => x * t + c[i - 1][k + 1] * (1 - t)) as RGBA
+    name, unit, read,
+    get stops() { return pen.dark ? dark : pale },
+    colours() {
+      const c = this.stops.map(([v, hex, a]) => [v, ...rgb(hex).map((x) => x * 255), a * 255])
+      return (v) => {
+        if (v <= c[0][0]) return c[0].slice(1) as RGBA
+        for (let i = 1; i < c.length; i++) if (v <= c[i][0]) {
+          const t = (v - c[i - 1][0]) / (c[i][0] - c[i - 1][0])
+          return c[i].slice(1).map((x, k) => x * t + c[i - 1][k + 1] * (1 - t)) as RGBA
+        }
+        return c[c.length - 1].slice(1) as RGBA
       }
-      return c[c.length - 1].slice(1) as RGBA
     },
   }
 }
 /** Forecast fields. Temperature and pressure diverge around a normal value, wind and rain climb one hue. */
 export const FIELDS: Record<Exclude<Show['field'], 'none'>, Ramp> = {
-  temp: ramp('Temperature', '°C', [[-40, '#2a4fb8', 0.85], [-15, '#4f8fe0', 0.8], [5, '#8fbfd6', 0.62], [15, '#59656d', 0.5], [25, '#d79a63', 0.66], [35, '#e2643b', 0.82], [45, '#c42f2a', 0.9]], (g, a, o) => g.temp(a, o)),
-  rain: ramp('Rainfall', 'mm/h', [[0.05, '#1c4a78', 0], [0.4, '#23649c', 0.5], [2, '#3b8ed0', 0.72], [6, '#7cc0ee', 0.85], [15, '#e3f4ff', 0.95]], (g, a, o) => g.rain(a, o)),
-  wind: ramp('Wind speed', 'kt', [[0, '#123a35', 0.1], [15, '#1d6a5c', 0.42], [30, '#35a58a', 0.66], [50, '#8fe0c0', 0.82], [80, '#f1fff8', 0.94]], (g, a, o) => Math.hypot(...g.wind(a, o)) * 1.944),
-  press: ramp('Sea-level pressure', 'hPa', [[960, '#7c4fd0', 0.85], [990, '#7f7fd2', 0.68], [1013, '#59656d', 0.35], [1030, '#c9a457', 0.62], [1050, '#efc768', 0.85]], (g, a, o) => g.pressure(a, o)),
+  temp: ramp('Temperature', '°C', [[-40, '#2a4fb8', 0.85], [-15, '#4f8fe0', 0.8], [5, '#8fbfd6', 0.62], [15, '#59656d', 0.5], [25, '#d79a63', 0.66], [35, '#e2643b', 0.82], [45, '#c42f2a', 0.9]],
+    [[-40, '#1c3c9c', 0.88], [-15, '#3f82d2', 0.78], [5, '#a3caea', 0.66], [15, '#f1eee6', 0.45], [25, '#efb585', 0.68], [35, '#d95f2e', 0.82], [45, '#a31d1a', 0.92]], (g, a, o) => g.temp(a, o)),
+  rain: ramp('Rainfall', 'mm/h', [[0.05, '#1c4a78', 0], [0.4, '#23649c', 0.5], [2, '#3b8ed0', 0.72], [6, '#7cc0ee', 0.85], [15, '#e3f4ff', 0.95]],
+    [[0.05, '#cde2f5', 0], [0.4, '#93bfe6', 0.66], [2, '#5596d2', 0.8], [6, '#2163a8', 0.9], [15, '#0a3673', 0.96]], (g, a, o) => g.rain(a, o)),
+  wind: ramp('Wind speed', 'kt', [[0, '#123a35', 0.1], [15, '#1d6a5c', 0.42], [30, '#35a58a', 0.66], [50, '#8fe0c0', 0.82], [80, '#f1fff8', 0.94]],
+    [[0, '#e4f2ed', 0.08], [15, '#a3d6c4', 0.55], [30, '#52a98b', 0.74], [50, '#1c7156', 0.88], [80, '#053b2b', 0.96]], (g, a, o) => Math.hypot(...g.wind(a, o)) * 1.944),
+  press: ramp('Sea-level pressure', 'hPa', [[960, '#7c4fd0', 0.85], [990, '#7f7fd2', 0.68], [1013, '#59656d', 0.35], [1030, '#c9a457', 0.62], [1050, '#efc768', 0.85]],
+    [[960, '#5429ab', 0.86], [990, '#968bd9', 0.66], [1013, '#f0ede5', 0.35], [1030, '#d6a746', 0.66], [1050, '#94630a', 0.88]], (g, a, o) => g.pressure(a, o)),
 }

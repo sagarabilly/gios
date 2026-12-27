@@ -143,7 +143,7 @@ export function Cams(p: { list: Camera[]; most?: number }) {
       <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fill, minmax(138px, 1fr))', gap: '6px', 'margin-top': '6px' }}>
         <For each={list().slice(0, p.most ?? 4)}>{({ c, dark }) => (
           <figure style={{ margin: 0 }}>
-            <img loading="lazy" src={`/api/camera/${c.id}/${c.t}`} alt={`Webcam ${c.name}`} onError={() => setGone(new Set([...gone(), c.id]))} style={{ width: '100%', 'aspect-ratio': '4 / 3', 'object-fit': 'cover', display: 'block', 'border-radius': '3px', background: '#0b1218', border: '1px solid var(--line)' }} />
+            <img loading="lazy" src={`/api/camera/${c.id}/${c.t}`} alt={`Webcam ${c.name}`} onError={() => setGone(new Set([...gone(), c.id]))} style={{ width: '100%', 'aspect-ratio': '4 / 3', 'object-fit': 'cover', display: 'block', 'border-radius': '3px', background: 'var(--tile-b)', border: '1px solid var(--line)' }} />
             <figcaption class="dim cut" style={{ 'font-size': '9.5px' }}>{c.volcano}, {c.name}. {span(now() - c.t)} ago{dark ? ', dark there' : ''}</figcaption>
           </figure>
         )}</For>

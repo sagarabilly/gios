@@ -2,7 +2,7 @@ import { createEffect, createMemo, createResource, createSignal, on, onCleanup, 
 import type { Ev, Kind, Level } from '../lib/types'
 import { measure, plural, span, stamp } from '../lib/fmt'
 import { KIND_ORDER } from '../lib/glyph'
-import { AMBER, CYAN, DIM, INK, LEVEL_INK } from '../lib/theme'
+import { alpha, palette, pen } from '../lib/theme'
 import { activeAt, beat, chooseEvent, events, get, inScope, kindCode, kindOn, live, minLevel, now, playhead, rev, selected, setPlayhead, place, theatre, city } from '../state'
 import { Choice, Key } from './bits'
 import { timeTicks } from '../lib/ticks'
@@ -65,7 +65,7 @@ export function Timeline() {
     const { w, h } = size()
     if (!w || !h) return
     ink()
-    const g = prepare(back)
+    const g = prepare(back), q = palette()
     const list = inRange()
     const lh = laneH()
     const [a, b] = [from(), to()]
@@ -74,8 +74,8 @@ export function Timeline() {
     g.translate(0, TOP)
     LANES.forEach((k, i) => {
       const y = i * lh
-      if (i) (g.fillStyle = '#111a22'), g.fillRect(GUTTER, y, w, 1)
-      g.fillStyle = kindOn(k) ? DIM : '#3a4853'
+      if (i) (g.fillStyle = q.hair), g.fillRect(GUTTER, y, w, 1)
+      g.fillStyle = kindOn(k) ? q.dim : q.shade
       g.fillText(kindCode(k), 8, y + lh / 2 + 0.5)
       const start = src.latest?.since[RECORD[k] ?? '']
       if (start && start > a + 3600) { // no record yet: say so instead of showing calm
@@ -83,7 +83,7 @@ export function Timeline() {
         g.beginPath()
         g.rect(GUTTER, y + 1, X(start) - GUTTER, lh - 1)
         g.clip()
-        g.strokeStyle = '#141e27'
+        g.strokeStyle = q.grid
         g.beginPath()
         for (let x = GUTTER - lh; x < X(start); x += 6) g.moveTo(x, y + lh), g.lineTo(x + lh, y)
         g.stroke()
@@ -94,9 +94,9 @@ export function Timeline() {
     g.font = '10.5px "B612"'
     for (const t of timeTicks(a, b, Math.floor(w / 78))) {
       const x = X(t.t)
-      g.fillStyle = '#141e27'
+      g.fillStyle = q.grid
       g.fillRect(x, -TOP, 1, h - FOOT)
-      g.fillStyle = DIM
+      g.fillStyle = q.dim
       if (x > GUTTER + 14 && x < w - g.measureText(t.label).width / 2 - 3) g.fillText(t.label, x, h - TOP - FOOT / 2)
     }
     g.textAlign = 'left'
@@ -107,12 +107,13 @@ export function Timeline() {
       const i = Math.floor((X(e.t0) - GUTTER) / 3)
       if (i >= 0 && i < W) bins[LANES.indexOf(e.kind)][i]++
     }
+    const faded = alpha(q.dim, 0.42)
     bins.forEach((bin, i) => {
       const top = Math.max(3, ...bin)
       bin.forEach((n, x) => {
         if (!n) return
         const tall = (0.25 + 0.75 * (Math.log1p(n) / Math.log1p(top))) * (lh - 3)
-        g.fillStyle = 'rgba(139,160,176,0.42)'
+        g.fillStyle = faded
         g.fillRect(GUTTER + x * 3, (i + 1) * lh - 1 - tall, 2, tall)
       })
     })
@@ -125,20 +126,19 @@ export function Timeline() {
       const a0 = Math.max(0, Math.floor(X(e.t0) - GUTTER)), a1 = Math.min(P - 1, Math.floor(X(e.open ? beat() : Math.max(e.t0, e.t1)) - GUTTER))
       for (let x = a0; x <= a1; x++) if (lane[x] < worst(e)) lane[x] = worst(e)
     }
-    const STATE = ['', '#33434f', '#7a5a1c', '#8a2b23']
     state.forEach((lane, i) => {
       for (let x = 0; x < P; ) {
         const l = lane[x]
         let n = x + 1
         while (n < P && lane[n] === l) n++
-        if (l) (g.fillStyle = STATE[l]), g.fillRect(GUTTER + x, (i + 1) * lh - 3, n - x, 2)
+        if (l) (g.fillStyle = q.past[l]), g.fillRect(GUTTER + x, (i + 1) * lh - 3, n - x, 2)
         x = n
       }
     })
     for (const e of list) {
       if (worst(e) === 0 || X(e.t0) < GUTTER) continue
       const tall = [0, 0.5, 0.72, 0.94][worst(e)] * (lh - 2)
-      g.fillStyle = LEVEL_INK[worst(e)]
+      g.fillStyle = q.level[worst(e)]
       g.globalAlpha = worst(e) === 1 ? 0.7 : 1
       g.fillRect(Math.round(X(e.t0)), (LANES.indexOf(e.kind) + 1) * lh - 1 - tall, 2, tall)
     }
@@ -166,31 +166,31 @@ export function Timeline() {
       g.fillStyle = ink
       g.fillRect(Math.round(X(t)) - wide / 2, 0, wide, h - FOOT)
     }
-    line(beat(), '#4b6070')
+    line(beat(), pen.slate)
     const e = events.get(selected() ?? '')
     if (e && LANES.includes(e.kind) && e.t0 > from()) {
       const y = TOP + LANES.indexOf(e.kind) * laneH()
-      g.strokeStyle = CYAN
+      g.strokeStyle = pen.cyan
       g.lineWidth = 1.5
       g.strokeRect(X(e.t0) - 4, y - 0.5, 9, laneH() + 1)
     }
     const u = under()
     if (u) {
-      g.strokeStyle = INK
+      g.strokeStyle = pen.ink
       g.lineWidth = 1
       g.strokeRect(X(u.t0) - 3.5, TOP + LANES.indexOf(u.kind) * laneH() + 0.5, 8, laneH() - 1)
     }
     const p = playhead()
     if (p !== null && p >= from()) {
-      line(p, AMBER, 2)
+      line(p, pen.amber, 2)
       const x = X(p)
-      g.fillStyle = AMBER
+      g.fillStyle = pen.amber
       g.beginPath()
       g.moveTo(x - 6, 0), g.lineTo(x + 6, 0), g.lineTo(x, 8)
       g.fill()
     }
     const m = hover()
-    if (m && m.x > GUTTER) line(T(m.x), 'rgba(79,220,255,0.4)')
+    if (m && m.x > GUTTER) line(T(m.x), alpha(pen.cyan, 0.4))
   })
 
   const scrub = (x: number) => {

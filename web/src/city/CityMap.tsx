@@ -5,7 +5,7 @@ import { CATEGORY, weatherWords } from '../lib/flying'
 import { cover, type Box } from '../lib/cover'
 import { bearing, distance, subsolar, sunAltitude, travel } from '../lib/sphere'
 import { GLYPHS } from '../lib/glyph'
-import { alpha, CYAN, DIM, INK, LEVEL_INK } from '../lib/theme'
+import { alpha, pen, theme } from '../lib/theme'
 import { activeAll, binary, chooseEvent, cityNow, data, get, kindOn, live, minLevel, now, selected, setCityMap, time } from '../state'
 import { Choice, Glyph, Key } from '../ui/bits'
 import { Rain, RAIN_INK, frames as askFrames, type Frame } from './rain'
@@ -78,11 +78,11 @@ export function CityMap(p: { c: City }) {
     for (let i = 0; i < (m?.id.length ?? 0); i++) {
       if (!close(m!.lat[i], m!.lon[i])) continue
       const x = a?.[m!.id[i]]
-      out.push({ form: 'port', lat: m!.lat[i], lon: m!.lon[i], code: x?.[1] || m!.id[i], name: x?.[0] ?? m!.id[i], ink: CATEGORY[m!.cat[i]]?.ink ?? DIM,
+      out.push({ form: 'port', lat: m!.lat[i], lon: m!.lon[i], code: x?.[1] || m!.id[i], name: x?.[0] ?? m!.id[i], ink: CATEGORY[m!.cat[i]]?.ink ?? pen.dim,
         about: [m!.temp[i] !== null && `${num(m!.temp[i])}°C`, m!.spd[i] !== null && `wind ${num(m!.spd[i])} kt${m!.dir[i] === null || !m!.spd[i] ? '' : ` ${compass(m!.dir[i]!)}`}`, weatherWords(m!.wx[i]), CATEGORY[m!.cat[i]]?.about.toLowerCase(), `measured ${ago(m!.at[i], t)} ago`].filter(Boolean).join(', ') })
     }
-    for (const g of gauges() ?? []) if (close(g.lat, g.lon) && t - g.last < 5 * 86400) out.push({ form: 'gauge', lat: g.lat, lon: g.lon, code: '', name: g.name, ink: '#c3d2dc', about: `Tide gauge, heard ${ago(g.last, t)} ago` })
-    for (const v of peaks() ?? []) if (close(v.lat, v.lon)) out.push({ form: 'peak', lat: v.lat, lon: v.lon, code: v.name, name: v.name, ink: '#c8b6a2', about: [v.type, v.elev !== null && `${num(v.elev)} m`, eruption(v.last)].filter(Boolean).join(', ') })
+    for (const g of gauges() ?? []) if (close(g.lat, g.lon) && t - g.last < 5 * 86400) out.push({ form: 'gauge', lat: g.lat, lon: g.lon, code: '', name: g.name, ink: pen.title, about: `Tide gauge, heard ${ago(g.last, t)} ago` })
+    for (const v of peaks() ?? []) if (close(v.lat, v.lon)) out.push({ form: 'peak', lat: v.lat, lon: v.lon, code: v.name, name: v.name, ink: pen.rock, about: [v.type, v.elev !== null && `${num(v.elev)} m`, eruption(v.last)].filter(Boolean).join(', ') })
     return out
   })
 
@@ -162,7 +162,7 @@ export function CityMap(p: { c: City }) {
   }
   const text = (c: CanvasRenderingContext2D, s: string, x: number, y: number, ink: string) => {
     c.lineWidth = 3
-    c.strokeStyle = 'rgba(4,8,12,0.85)'
+    c.strokeStyle = alpha(pen.halo, 0.86)
     c.strokeText(s, x, y)
     c.fillStyle = ink
     c.fillText(s, x, y)
@@ -193,7 +193,7 @@ export function CityMap(p: { c: City }) {
     raf = requestAnimationFrame(loop)
     onCleanup(() => cancelAnimationFrame(raf))
   })
-  createEffect(() => (near(), embers(), selected(), tip(), view(), size(), craft(), posts(), (dirty = true)))
+  createEffect(() => (near(), embers(), selected(), tip(), view(), size(), craft(), posts(), theme(), (dirty = true)))
 
   function paint() {
     const r = fit(top)
@@ -210,7 +210,7 @@ export function CityMap(p: { c: City }) {
 
     // Rings and compass rose
     const R = range()
-    c.strokeStyle = 'rgba(233,239,243,0.30)'
+    c.strokeStyle = alpha(pen.ink, 0.3)
     c.lineWidth = 1
     c.font = '10.5px "B612"'
     for (const f of [0.25, 0.5, 0.75, 1]) {
@@ -223,12 +223,12 @@ export function CityMap(p: { c: City }) {
     for (const f of [0.5, 1]) {
       const y = cy + R * f * k - 9
       const label = `${num(R * f, R * f < 1 ? 1 : R * f % 1 ? 1 : 0)} km`
-      if (free(cx - 22, y - 8, 44, 15)) (c.textAlign = 'center'), text(c, label, cx, y, DIM)
+      if (free(cx - 22, y - 8, 44, 15)) (c.textAlign = 'center'), text(c, label, cx, y, pen.dim)
     }
     for (let a = 0; a < 360; a += 10) {
       const s = Math.sin((a * Math.PI) / 180), q = -Math.cos((a * Math.PI) / 180), o = R * k
       const len = a % 30 ? 5 : 10
-      c.strokeStyle = 'rgba(233,239,243,0.55)'
+      c.strokeStyle = alpha(pen.ink, 0.55)
       c.beginPath()
       c.moveTo(cx + s * o, cy + q * o)
       c.lineTo(cx + s * (o + len), cy + q * (o + len))
@@ -240,7 +240,7 @@ export function CityMap(p: { c: City }) {
         if (!free(x - 9, y - 9, 18, 18)) continue
         c.textAlign = 'center'
         c.font = a % 90 ? '10.5px "B612"' : '700 12px "B612"'
-        text(c, a % 90 ? String(a / 10) : 'NESW'[a / 90], x, y, a % 90 ? DIM : INK)
+        text(c, a % 90 ? String(a / 10) : 'NESW'[a / 90], x, y, a % 90 ? pen.dim : pen.ink)
         break
       }
     }
@@ -249,7 +249,7 @@ export function CityMap(p: { c: City }) {
       const [sa, so] = subsolar(time())
       const az = (bearing(p.c.lat, p.c.lon, sa, so) * Math.PI) / 180, o = R * k
       const x = cx + Math.sin(az) * o, y = cy - Math.cos(az) * o
-      c.strokeStyle = c.fillStyle = INK
+      c.strokeStyle = c.fillStyle = pen.ink
       c.lineWidth = 1.4
       c.beginPath()
       c.arc(x, y, 5, 0, 7)
@@ -261,13 +261,13 @@ export function CityMap(p: { c: City }) {
     for (const [la, lo, mw] of embers()) {
       const [x, y] = put(la, lo)
       if (x < -5 || y < -5 || x > w + 5 || y > h + 5) continue
-      c.fillStyle = `rgba(255,140,60,${0.35 + Math.min(0.5, mw / 60)})`
+      c.fillStyle = alpha(pen.ember, 0.35 + Math.min(0.5, mw / 60))
       c.beginPath()
       c.arc(x, y, 1.6 + Math.min(4, Math.sqrt(mw) * 0.5), 0, 7)
       c.fill()
     }
     // The city itself
-    c.strokeStyle = CYAN
+    c.strokeStyle = pen.cyan
     c.lineWidth = 1.5
     c.strokeRect(cx - 4, cy - 4, 8, 8)
 
@@ -277,7 +277,7 @@ export function CityMap(p: { c: City }) {
       if (x < 0 || y < 0 || x > w || y > h) continue
       c.lineWidth = 1.4
       c.strokeStyle = q.ink
-      c.fillStyle = 'rgba(4,8,12,0.75)'
+      c.fillStyle = alpha(pen.halo, 0.76)
       c.beginPath()
       if (q.form === 'port') c.arc(x, y, 4, 0, 7)
       else if (q.form === 'gauge') (c.moveTo(x, y - 5), c.lineTo(x + 5, y), c.lineTo(x, y + 5), c.lineTo(x - 5, y), c.closePath())
@@ -287,14 +287,14 @@ export function CityMap(p: { c: City }) {
       if (!q.code) continue
       c.font = q.form === 'port' ? '700 10.5px "B612 Mono"' : 'italic 10.5px "B612"'
       c.textAlign = 'left'
-      if (free(x + 7, y - 7, c.measureText(q.code).width + 5, 14)) text(c, q.code, x + 9, y, q.form === 'port' ? INK : q.ink)
+      if (free(x + 7, y - 7, c.measureText(q.code).width + 5, 14)) text(c, q.code, x + 9, y, q.form === 'port' ? pen.ink : q.ink)
     }
 
     // Hazards
     for (const e of [...near()].sort((a, b) => a.level - b.level)) {
       const [x, y] = put(e.lat, e.lon)
       if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue
-      const ink = LEVEL_INK[e.level]
+      const ink = pen.level[e.level]
       if (e.kind === 'quake' && time() - e.t0 < 86400) {
         c.strokeStyle = alpha(ink, 0.4)
         c.beginPath()
@@ -306,17 +306,17 @@ export function CityMap(p: { c: City }) {
       c.scale(0.75, 0.75)
       const a = new Path2D(GLYPHS[e.kind].s), b = new Path2D(GLYPHS[e.kind].f)
       c.lineWidth = 6
-      c.strokeStyle = 'rgba(4,8,12,0.9)'
+      c.strokeStyle = alpha(pen.halo, 0.9)
       c.stroke(a)
       c.lineWidth = 2
       c.strokeStyle = c.fillStyle = ink
       c.stroke(a)
       c.fill(b)
       c.restore()
-      if (e.id === selected()) (c.strokeStyle = CYAN), (c.lineWidth = 1.6), c.strokeRect(x - 14, y - 14, 28, 28)
+      if (e.id === selected()) (c.strokeStyle = pen.cyan), (c.lineWidth = 1.6), c.strokeRect(x - 14, y - 14, 28, 28)
       const s = e.kind === 'quake' ? `M ${e.mag?.toFixed(1)}` : e.level >= 1 ? e.title.slice(0, 30) : ''
       c.font = '11px "B612"'
-      if (s && free(x + 13, y - 7, c.measureText(s).width + 4, 14)) (c.textAlign = 'left'), text(c, s, x + 14, y, LEVEL_INK[Math.max(1, e.level)])
+      if (s && free(x + 13, y - 7, c.measureText(s).width + 4, 14)) (c.textAlign = 'left'), text(c, s, x + 14, y, pen.level[Math.max(1, e.level)])
     }
 
     // Traffic
@@ -326,7 +326,7 @@ export function CityMap(p: { c: City }) {
       const [x, y] = put(la, lo)
       if (x < -30 || y < -30 || x > w + 30 || y > h + 30) continue
       const trail = trails.get(a.hex) ?? []
-      c.fillStyle = 'rgba(139,160,176,0.75)'
+      c.fillStyle = alpha(pen.dim, 0.75)
       for (const [, tla, tlo] of trail.slice(0, -1)) {
         const [tx, ty] = put(tla, tlo)
         c.fillRect(tx - 0.8, ty - 0.8, 1.6, 1.6)
@@ -338,18 +338,18 @@ export function CityMap(p: { c: City }) {
       for (const [i, q] of [[0, -8], [1.5, -4], [1.5, -1.5], [8, 3], [8, 5], [1.5, 2.6], [1.2, 6], [3.6, 8], [3.6, 9.2], [0, 8.2], [-3.6, 9.2], [-3.6, 8], [-1.2, 6], [-1.5, 2.6], [-8, 5], [-8, 3], [-1.5, -1.5], [-1.5, -4]].entries()) i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])
       c.closePath()
       c.lineWidth = 3
-      c.strokeStyle = 'rgba(4,8,12,0.9)'
+      c.strokeStyle = alpha(pen.halo, 0.9)
       c.stroke()
-      c.fillStyle = INK
+      c.fillStyle = pen.ink
       c.fill()
       c.restore()
       c.textAlign = 'left'
       const fl = a.fl === null || a.fl === undefined ? 'ground' : `${String(Math.max(0, a.fl)).padStart(3, '0')}${a.vs > 250 ? '↑' : a.vs < -250 ? '↓' : ''}`
       if (free(x + 11, y - 14, 58, 26)) {
         c.font = '700 10.5px "B612 Mono"'
-        text(c, a.call || a.reg || a.hex, x + 12, y - 7, INK)
+        text(c, a.call || a.reg || a.hex, x + 12, y - 7, pen.ink)
         c.font = '10.5px "B612"'
-        text(c, fl, x + 12, y + 5, DIM)
+        text(c, fl, x + 12, y + 5, pen.dim)
       }
     }
 
@@ -364,19 +364,19 @@ export function CityMap(p: { c: City }) {
         if (!free(a.px - 14, a.py - 20, 28, 26)) continue
         c.font = '700 10.5px "B612 Mono"'
         c.textAlign = 'center'
-        c.strokeStyle = DIM
+        c.strokeStyle = pen.dim
         c.lineWidth = 1.3
         c.beginPath()
         c.arc(a.px, a.py, 4.5, 0, 7)
         c.stroke()
-        text(c, a.text, a.px, a.py - 13, INK)
+        text(c, a.text, a.px, a.py - 13, pen.ink)
         continue
       }
       c.font = a.kind === 'city' ? '700 12.5px "B612"' : a.kind === 'town' ? '11.5px "B612"' : a.kind === 'water' ? 'italic 11px "B612"' : '10.5px "B612"'
       const tw = c.measureText(a.text).width
       if (!free(a.px - tw / 2 - 7, a.py - 10, tw + 14, 20)) continue
       c.textAlign = 'center'
-      text(c, a.text, a.px, a.py, a.kind === 'city' ? '#c4d2dc' : a.kind === 'town' ? DIM : a.kind === 'water' ? '#5c8ba3' : '#647b8c')
+      text(c, a.text, a.px, a.py, a.kind === 'city' ? pen.hull : a.kind === 'town' ? pen.dim : a.kind === 'water' ? pen.lakeInk : pen.faint)
       n++
     }
   }
@@ -482,7 +482,7 @@ export function CityMap(p: { c: City }) {
           </Show>
         </div>
       </Show>
-      <div class="readout credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, OpenFreeMap. Aircraft: ADSB.lol. Radar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer">RainViewer</a></div>
+      <div class="readout credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, OpenFreeMap. Aircraft: <a href="https://adsb.fi/" target="_blank" rel="noopener noreferrer">adsb.fi</a>. Radar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer">RainViewer</a></div>
       </div>
       <div class="keys" style={{ position: 'absolute', right: '10px', bottom: '10px' }}>
         <Key onPress={() => home()}>Centre</Key><Key class="icon" label="Zoom in" onPress={() => zoomBy(0.6)}>+</Key><Key class="icon" label="Zoom out" onPress={() => zoomBy(-0.6)}>−</Key>

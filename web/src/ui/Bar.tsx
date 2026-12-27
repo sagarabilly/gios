@@ -7,7 +7,7 @@ import { acknowledge, alerts, blind, boot, city, feeds, hushed, inScope, inTroub
 export function Bar(p: { test: boolean; onSearch: () => void }) {
   const lights = createMemo(() => (boot()?.kinds ?? []).filter((k) => k.kind !== 'news'))
   const here = () => city() ?? theatreInfo()?.cities[0]
-  const history = createMemo(() => feeds.filter((f) => !f.every && (f.state === 'waiting' || f.state === 'running')).length)
+  const history = createMemo(() => feeds.filter((f) => !f.every && !f.live && (f.state === 'waiting' || f.state === 'running')).length)
   const failing = createMemo(() => feeds.filter(inTrouble).length)
   const state = createMemo<[word: string, small: string, ink: 'amber' | 'green', why?: string]>(() => {
     if (link() === 'lost') return ['Stopped', 'no program', 'amber', 'This window has lost the GIOS program behind it. It tries again by itself.']
@@ -54,7 +54,7 @@ export function Bar(p: { test: boolean; onSearch: () => void }) {
 }
 
 export const Logo = (p: { size: number }) => (
-  <svg width={p.size} height={p.size} viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke="#e9eff3" stroke-width="4"><circle cx="32" cy="32" r="20" /><ellipse cx="32" cy="32" rx="8" ry="20" /><path d="M12 32h40" /></g><path d="M32 3v9M32 52v9M3 32h9M52 32h9" stroke="#ffb020" stroke-width="5" /></svg>
+  <svg width={p.size} height={p.size} viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke="var(--ink)" stroke-width="4"><circle cx="32" cy="32" r="20" /><ellipse cx="32" cy="32" rx="8" ry="20" /><path d="M12 32h40" /></g><path d="M32 3v9M32 52v9M3 32h9M52 32h9" stroke="var(--amber)" stroke-width="5" /></svg>
 )
 
 /** Lit while anything at this level is unacknowledged. Pressing it acknowledges. */

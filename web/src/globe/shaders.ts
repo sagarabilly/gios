@@ -11,6 +11,9 @@ uniform vec3 uSun;     // unit vector toward the sun
 uniform vec2 uRes;     // drawing buffer size, px
 uniform float uRatio;  // device px per css px
 uniform float uAnim;   // seconds, for animation
+uniform float uPaper;  // 1 on a pale map, where light cannot be added, only mixed in
+
+vec3 lay(vec3 under, vec3 ink, float k) { return mix(under + ink * k, mix(under, ink, clamp(k, 0.0, 1.0)), uPaper); }
 
 vec3 place(vec2 lonlat) {
   vec2 r = radians(lonlat);
@@ -44,6 +47,9 @@ uniform sampler2D uNight, uCloud, uField, uAurora, uIds;
 uniform float uNightOn, uCloudOn, uFieldOn, uAuroraOn, uGridOn, uGrid, uPick, uHover, uPicked, uAlt;
 uniform sampler2D uShade; // one colour per country, looked up by its number
 uniform float uShadeOn;
+uniform vec3 uLamp, uCloudInk, uGridInk, uAir, uGlow, uVoid, uAuroraInk;
+uniform vec2 uShine;  // light at the edge of day, and what full sun adds
+uniform float uDusk;  // the ground's light at night
 
 float same(vec4 t, float id) { return id < 0.5 ? 0.0 : 1.0 - min(1.0, abs(t.r * 255.0 - id)); }
 // Country fill with the raster's stair steps smoothed away.
@@ -79,42 +85,42 @@ vec3 dress(vec3 ground, vec3 n, vec2 uv, vec2 dx, vec2 dy, vec3 view, float phot
     cloud = smoothstep(0.40 + 0.20 * cold, 0.86, v) * uCloudOn * (1.0 - smoothstep(68.0, 73.0, abs(lat)));
   }
   // Fields and clouds sit on the lit surface, and stay readable at night.
-  vec3 lit = ground * (0.34 + 0.72 * pow(max(ndl, 0.0), 0.55));
+  vec3 lit = ground * (uShine.x + uShine.y * pow(max(ndl, 0.0), 0.55));
   lit = mix(lit, ground * (0.80 + 0.24 * max(ndl, 0.0)), photo);
-  vec3 dark = ground * mix(0.42, 0.66, photo);
+  vec3 dark = ground * mix(uDusk, 0.66, photo);
   if (uNightOn > 0.0) {
     vec3 lamp = textureGrad(uNight, uv, dx, dy).rgb;
     float glow = max(0.0, max(lamp.r, lamp.g) - 0.16) * 1.35;
     glow *= mix(0.22, 1.0, smoothstep(0.03, 0.45, uAlt)); // the picture runs out of detail up close
-    dark += vec3(1.0, 0.78, 0.46) * glow * uNightOn * (1.0 - 0.75 * cloud);
+    dark = lay(dark, uLamp, glow * uNightOn * (1.0 - 0.75 * cloud) * mix(1.0, 1.25, uPaper));
   }
   vec3 c = mix(dark, lit, day);
-  c += vec3(0.16, 0.13, 0.16) * exp(-pow((ndl - 0.02) / 0.07, 2.0)) * 0.10;
-  c = mix(c, vec3(0.80, 0.86, 0.92) * (0.13 + 0.62 * day * (0.35 + 0.65 * max(ndl, 0.0))), cloud * mix(0.5, 0.62, day));
+  c += vec3(0.16, 0.13, 0.16) * exp(-pow((ndl - 0.02) / 0.07, 2.0)) * 0.10 * (1.0 - uPaper);
+  c = mix(c, uCloudInk * mix(0.13 + 0.62 * day * (0.35 + 0.65 * max(ndl, 0.0)), mix(min(1.0, uDusk + 0.1), 1.0, day), uPaper), cloud * mix(mix(0.5, 0.62, day), 0.8, uPaper));
   if (uFieldOn > 0.0) {
     vec4 f = texture2D(uField, vec2(uv.x, 1.0 - uv.y));
-    c = mix(c, f.rgb * (0.62 + 0.38 * day), f.a * uFieldOn);
+    c = mix(c, f.rgb * mix(0.62 + 0.38 * day, 0.88 + 0.12 * day, uPaper), f.a * uFieldOn);
   }
   if (uAuroraOn > 0.0) {
     float a = texture2D(uAurora, vec2(fract(uv.x + 0.5), 1.0 - uv.y)).r * 2.55; // chance, 0 to 1
-    c += vec3(0.10, 0.95, 0.50) * smoothstep(0.02, 0.55, a) * uAuroraOn * mix(0.75, 0.16, day);
+    c = lay(c, uAuroraInk, smoothstep(0.02, 0.55, a) * uAuroraOn * mix(0.75, 0.16, day));
   }
   if (uShadeOn > 0.0) {
     vec4 s = shading(uv);
-    c = c * (1.0 - s.a * uShadeOn) + s.rgb * (0.70 + 0.30 * day) * uShadeOn;
+    c = c * (1.0 - s.a * uShadeOn) + s.rgb * mix(0.70 + 0.30 * day, 0.88 + 0.12 * day, uPaper) * uShadeOn;
   }
   float on = inside(uv, uPick);
-  c = mix(c, c * 1.14 + vec3(0.018, 0.062, 0.078), on * uPicked * smoothstep(0.03, 0.22, uAlt));
-  c = mix(c, c * 0.62, (1.0 - on) * uPicked * step(0.5, uPick));
-  if (uHover > 0.5 && abs(uHover - uPick) > 0.5) c += vec3(0.02, 0.05, 0.06) * inside(uv, uHover);
+  c = mix(c, mix(c * 1.14 + uGlow * 0.075, mix(c, uGlow, 0.13), uPaper), on * uPicked * smoothstep(0.03, 0.22, uAlt));
+  c = mix(c, mix(c * 0.62, mix(c, uVoid, 0.42), uPaper), (1.0 - on) * uPicked * step(0.5, uPick));
+  if (uHover > 0.5 && abs(uHover - uPick) > 0.5) c = lay(c, uGlow, 0.06 * (1.0 + uPaper) * inside(uv, uHover));
   if (uGridOn > 0.0) {
     float g = gridline(lat, uGrid, uRatio);
     if (abs(lat) < 89.0 - uGrid * 0.5) g = max(g, gridline(lon, uGrid, uRatio));
-    c += vec3(0.40, 0.55, 0.64) * g * 0.105 * uGridOn;
-    c += vec3(0.55, 0.70, 0.80) * gridline(lat, 180.0, uRatio) * 0.10 * uGridOn;
+    c = lay(c, uGridInk, g * 0.105 * (1.0 + uPaper * 1.3) * uGridOn);
+    c = lay(c, uGridInk, gridline(lat, 180.0, uRatio) * 0.13 * (1.0 + uPaper) * uGridOn);
   }
   float rim = pow(1.0 - max(0.0, dot(n, -view)), 3.6);
-  c += vec3(0.16, 0.40, 0.66) * rim * (0.16 + 0.72 * smoothstep(-0.25, 0.45, ndl)) * smoothstep(0.02, 0.5, uAlt);
+  c = lay(c, uAir, 0.8 * rim * (0.16 + 0.72 * smoothstep(-0.25, 0.45, ndl)) * smoothstep(0.02, 0.5, uAlt));
   return c;
 }
 `
@@ -125,6 +131,8 @@ ${common}
 uniform vec3 uRight, uUp, uFwd;
 uniform sampler2D uDay;
 uniform float uTone; // 0 natural colour, 1 tactical
+uniform vec3 uSky, uSea0, uSea1, uLand0, uLand1;
+uniform float uStars, uSweep;
 ${surface}
 varying vec2 vNdc;
 
@@ -142,13 +150,13 @@ void main() {
   // Space: near black, a few faint stars, and the thin glowing line of air.
   vec3 near = normalize(uEye - ray * b);
   float sunny = smoothstep(-0.45, 0.35, dot(near, uSun));
-  vec3 sky = vec3(0.012, 0.018, 0.026);
+  vec3 sky = uSky;
   vec3 cell = floor(ray * 520.0);
   float star = step(0.99915, hash(cell)) * smoothstep(0.62, 0.1, length(fract(ray * 520.0) - 0.5));
-  sky += vec3(0.75, 0.85, 1.0) * star * (0.12 + 0.55 * hash(cell + 7.0));
+  sky += vec3(0.75, 0.85, 1.0) * star * (0.12 + 0.55 * hash(cell + 7.0)) * uStars;
   float h = max(0.0, gap - 1.0);
   float thin = max(0.35, min(1.0, uAlt * 1.4));
-  sky += vec3(0.20, 0.50, 0.82) * (exp(-h * 62.0 / thin) * 0.62 + exp(-h * 13.0 / thin) * 0.13) * (0.10 + 0.90 * sunny) * step(b, 0.0);
+  sky = lay(sky, uAir, (exp(-h * 62.0 / thin) * 0.62 + exp(-h * 13.0 / thin) * mix(0.13, 0.30, uPaper)) * mix(0.10 + 0.90 * sunny, 0.55 + 0.45 * sunny, uPaper) * step(b, 0.0));
 
   vec3 col = sky;
   if (edge > 0.0) {
@@ -160,10 +168,15 @@ void main() {
     vec3 g = textureGrad(uDay, uv, dx, dy).rgb;
     float lum = dot(g, vec3(0.30, 0.59, 0.11));
     float land = step(0.5, textureLod(uIds, uv, 0.0).r * 255.0);
-    vec3 tact = mix(vec3(0.022, 0.040, 0.058) + lum * vec3(0.10, 0.17, 0.23),
-                    vec3(0.098, 0.122, 0.136) + lum * vec3(0.36, 0.40, 0.40), land);
+    vec3 tact = mix(mix(uSea0, uSea1, lum), mix(uLand0, uLand1, lum), land);
     vec3 ground = mix(g * 0.98, tact, uTone);
     col = mix(sky, dress(ground, n, uv, dx, dy, ray, 1.0 - uTone), edge);
+  }
+  if (uSweep > 0.0) { // a beam going round once in nine seconds, with what it lit fading behind it
+    vec2 q = vNdc * vec2(uRes.x / uRes.y, 1.0);
+    float behind = fract(atan(q.x, q.y) / (2.0 * PI) - uAnim / 9.0);
+    float beam = 1.0 - smoothstep(0.0, 0.0022, 1.0 - behind);
+    col = lay(col, uGlow, uSweep * edge * (pow(behind, 9.0) * 0.17 + beam * 0.30));
   }
   gl_FragColor = vec4(col, 1.0);
 }
@@ -220,7 +233,7 @@ void main() {
   if (g.a < 0.02) discard;
   vec3 c = g.rgb / g.a;
   float a = g.a * 0.84, high = max(c.r, max(c.g, c.b)), low = min(c.r, min(c.g, c.b));
-  if (uMode == 1) { a *= smoothstep(0.10, 0.62, high); c = mix(vec3(1.0, 0.80, 0.50), vec3(1.0, 0.97, 0.90), high); }
+  if (uMode == 1) { a *= smoothstep(0.10, 0.62, high); c = mix(mix(vec3(1.0, 0.80, 0.50), vec3(1.0, 0.97, 0.90), high), vec3(0.72, 0.36, 0.0), uPaper); }
   if (uMode == 2) a *= high < 0.06 ? 0.0 : high - low < 0.06 ? 0.16 : c.b > 0.8 ? 0.22 : 1.0; // rivers and seas stay in the background
   gl_FragColor = vec4(c, a * uFade * smoothstep(0.0, 0.06, f));
 }
@@ -317,7 +330,7 @@ void main() {
 export const MARK_FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D uAtlas;
-uniform vec3 uLevels[4];
+uniform vec3 uLevels[4], uHalo;
 varying vec2 vUv;
 varying vec4 vLook;
 varying float vA, vHalf;
@@ -328,7 +341,7 @@ void main() {
   float shape = t.r, halo = max(t.g - t.r, 0.0) * 0.72;
   float a = (shape * (l == 0 ? 0.74 : 1.0) + halo) * vA;
   if (a < 0.01) discard;
-  gl_FragColor = vec4(c * shape / max(shape + halo, 1e-3), a);
+  gl_FragColor = vec4(mix(uHalo, c, shape / max(shape + halo, 1e-3)), a);
 }
 `
 
@@ -352,11 +365,13 @@ void main() {
 `
 export const EMBER_FRAG = /* glsl */ `
 precision highp float;
+uniform float uPaper;
 varying float vA, vHot;
 void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0;
   float a = smoothstep(1.0, 0.1, d) * vA;
-  gl_FragColor = vec4(mix(vec3(0.95, 0.34, 0.16), vec3(1.0, 0.72, 0.42), vHot * (1.0 - d)) * a, a * 0.35);
+  vec3 glow = mix(vec3(0.95, 0.34, 0.16), vec3(1.0, 0.72, 0.42), vHot * (1.0 - d)), burn = mix(vec3(0.86, 0.30, 0.06), vec3(0.72, 0.10, 0.02), vHot);
+  gl_FragColor = vec4(mix(glow, burn, uPaper) * a, a * mix(0.35, 1.0, uPaper));
 }
 `
 
@@ -475,6 +490,7 @@ void main() {
 export const PLANE_FRAG = /* glsl */ `
 precision highp float;
 uniform float uDim;
+uniform vec3 uPlane, uCyan;
 varying vec2 vP;
 varying float vA, vPick;
 void main() {
@@ -485,7 +501,7 @@ void main() {
   float a = min(smoothstep(-0.10, 0.10, e), smoothstep(0.12, -0.10, notch));
   a *= vA * (vPick > 0.5 ? 1.0 : uDim);
   if (a < 0.02) discard;
-  gl_FragColor = vec4(vPick > 0.5 ? vec3(0.30, 0.86, 1.0) : vec3(0.72, 0.82, 0.88), a);
+  gl_FragColor = vec4(vPick > 0.5 ? uCyan : uPlane, a);
 }
 `
 
@@ -507,12 +523,13 @@ void main() {
 `
 export const SAT_FRAG = /* glsl */ `
 precision highp float;
+uniform vec3 uInk, uSat;
 varying float vA, vG;
 void main() {
   vec2 p = abs(gl_PointCoord - 0.5) * 2.0;
   float a = vG > 1.5 ? step(p.x + p.y, 1.0) * step(0.45, p.x + p.y) : step(min(p.x, p.y), 0.22);
   if (a < 0.1) discard;
-  gl_FragColor = vec4(vG > 1.5 ? vec3(1.0) : vec3(0.62, 0.80, 0.90), vG > 1.5 ? 1.0 : 0.62);
+  gl_FragColor = vec4(vG > 1.5 ? uInk : uSat, vG > 1.5 ? 1.0 : 0.62);
 }
 `
 
@@ -535,5 +552,6 @@ export const WIND_FRAG = /* glsl */ `
 precision highp float;
 varying float vA;
 uniform float uWindDim;
-void main() { if (vA < 0.01) discard; gl_FragColor = vec4(0.66, 0.86, 0.97, vA * uWindDim); }
+uniform vec3 uWindInk;
+void main() { if (vA < 0.01) discard; gl_FragColor = vec4(uWindInk, vA * uWindDim); }
 `

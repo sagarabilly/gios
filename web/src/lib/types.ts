@@ -61,7 +61,11 @@ export interface Boot {
 
 export interface Feed {
   id: string; name: string; org: string; class: string; home: string; terms: string; every: number
-  state: 'waiting' | 'running' | 'ok' | 'failing' | 'idle' | 'resting' | 'done'
+  /** Kept open instead of asked now and then. */
+  live?: boolean
+  /** The name of the free key it needs. */
+  key?: string
+  state: 'waiting' | 'running' | 'ok' | 'failing' | 'idle' | 'resting' | 'done' | 'off'
   last: number; next: number; took: number; count: number; fails: number; err?: string; note?: string
 }
 export interface HostUse { host: string; org: string; for: string; requests: number; cost: number; daily: number; bytes: number; errors: number; lastCode: number; lastAt: number }
@@ -72,7 +76,11 @@ export interface CityNow {
   aqi: N; pm25: N; pm10: N; o3: N; no2: N; so2: N; co: N; dust: N; uv: N; norm: N; aqNorm: N
 }
 export interface Stats { facts: Record<string, { v: number; y: number }>; history?: [number, number][] }
-export interface Fleet { t: number; call: string[]; from: string[]; lat: number[]; lon: number[]; alt: number[]; spd: number[]; trk: number[]; vs: number[]; age: number[] }
+/** Aircraft of the whole world, column by column. */
+export interface Fleet {
+  t: number; hex: string[]; call: string[]; from: string[]; lat: number[]; lon: number[]; alt: number[]; spd: number[]; trk: number[]; vs: number[]; age: number[]; sq: string[]
+  org: string[]; dst: string[]; ports: Record<string, Airport>; lines: Record<string, string>
+}
 export type Series = Record<string, [number, number][]>
 
 // -------------------------------------------------------- reference data sets
@@ -125,3 +133,67 @@ export interface Report {
   kept: number; dropped: { text: string; why: string }[]
 }
 export interface Desk { busy: boolean; phase: string; ai: boolean; model?: string; err?: string }
+
+// ------------------------------------------------------ markets and economies
+
+export interface Quote {
+  id: string; name: string; what: string; group: 'index' | 'share' | 'material' | 'coin' | 'fx'; iso3?: string; unit?: string; dp: number
+  p: number; d?: number; w?: number; m?: number; lo?: number; hi?: number; t: number; live?: boolean; thin?: boolean; shut?: boolean; src: string; s?: number[]
+}
+export interface Course { id: string; span: string; src: string; line: [number, number][] }
+export interface Exchange { code: string; name: string; city: string; iso3: string; lat: number; lon: number; offset: number; open: [number, number][] | null; shut?: string[]; sure?: boolean; note?: string }
+/** Units of a country's money for one US dollar, now and earlier. */
+export interface Money { code: string; name: string; rate: number; date: string; day?: number; week?: number; month?: number; year?: number }
+export interface Yields { terms: number[]; now: N[]; week: N[]; month: N[]; start: N[]; t: number[]; days: number[]; two: N[]; ten: N[] }
+export interface Policy { rate: number; was?: number; since: number; at: number; line: [number, number][] }
+export type Forecast = Partial<Record<'growth' | 'prices' | 'jobless' | 'debt' | 'gdp' | 'each', [year: number, v: number][]>>
+export interface Outlook { issued: number; of: Record<string, Forecast> }
+export type Monthly = Partial<Record<'prices' | 'stocks' | 'exports' | 'imports' | 'industry' | 'reserves' | 'jobless', [number, number][]>>
+export interface Months { of: Record<string, Monthly>; oecd: Record<string, string> }
+export interface Food { t: number[]; v: Record<'all' | 'meat' | 'dairy' | 'cereals' | 'oils' | 'sugar', number[]> }
+export interface Story { t: number; text: string; url: string; from: string; bank?: boolean }
+
+// ------------------------------------------------------------- ships and trade
+
+/** Ships by their own radio reports, column by column. */
+export interface Ships {
+  t: number; src: string[]; id: number[]; name: string[]; call: string[]; imo: number[]; flag: string[]; kind: number[]; lat: number[]; lon: number[]; spd: number[]; trk: number[]; hdg: number[]
+  nav: number[]; dest: string[]; eta: string[]; len: number[]; wid: number[]; dr: number[]; age: number[]; from: number[]
+}
+export interface WxShips { t: number; lat: number[]; lon: number[]; wind: N[]; dir: N[]; wave: N[]; hpa: N[]; air: N[]; sea: N[] }
+export interface Strait { id: string; name: string; lat: number; lon: number; n: number[]; tank: number[]; box: number[]; cap: number[]; then: number; thencap: number; usual: number; goods: string[] | null }
+export interface Straits { t0: number; t1: number; of: Strait[] }
+export interface PortList {
+  t0: number; t1: number; id: string[]; name: string[]; iso3: string[]; code: string[]; lat: number[]; lon: number[]; year: number[]; mix: number[][]; goods: (string[] | null)[]
+  in: number[]; out: number[]; week: number[]; usual: number[]; tin: number[]; tout: number[]
+}
+export interface SeaTrade { calls: number; in: number; out: number; then: { calls: number; in: number; out: number }; days?: number[]; tin?: number[]; tout?: number[] }
+export interface Trade { t0: number; t1: number; of: Record<string, SeaTrade> }
+export interface Disruption { id: number; kind: string; name: string; text: string; level: string; from: number; to: number; lat: number; lon: number; ports: string[] | null }
+export interface PortCall { port: string; iso3: string; ship: string; mmsi?: number; call?: string; kind?: string; from?: string; to?: string; berth?: string; state: 'due' | 'in' | 'left'; t: number; until?: number }
+export interface Crossing { name: string; bridge?: string; iso3: string; open: boolean; truck: N; lanes: N; car: N; cars: N; foot: N }
+export interface Waterway { id: string; name: string; iso3: string; lat: number; lon: number; unit: string; org: string; about: string; mean?: number; low?: number; line: [number, number][] }
+
+// -------------------------------------------------------------------- flights
+
+export interface Airport { icao: string; iata?: string; name: string; city?: string; iso2?: string; lat: number; lon: number; ft?: number }
+export interface Airline { icao: string; iata?: string; name: string }
+export interface Seen { hex: string; call: string; type?: string; reg?: string; fl: N; gs: number; trk: number; vs: number; lat: number; lon: number; age: number; emerg?: string; mil?: boolean; sq?: string; org?: string; dst?: string }
+export interface Sky { t: number; ac: Seen[]; ports: Record<string, Airport> }
+export interface Plane {
+  t: number; hex: string; heard: number; call: string; type?: string; about?: string; reg?: string; year?: number; ground?: boolean; ft: N; set?: N; gs: N; mach?: N; trk: N; vs: N; wind?: N; dir?: N; out?: N
+  lat: number; lon: number; age: number; sq?: string; alarm?: string; mil?: boolean; airline?: Airline; route?: Airport[]; org?: string; dst?: string
+}
+export interface Path { hex: string; call: string; line: [t: number, lat: number, lon: number, m: number, ground: number][] }
+export interface FlightOf { call: string; airline?: Airline; route: Airport[]; plane?: Plane }
+export interface Slot { t: number; e?: number; no: string[]; call?: string; line?: string; place: string[]; city?: string; state: 'due' | 'expected' | 'late' | 'boarding' | 'left' | 'landed' | 'arrived' | 'cancelled'; gate?: string; hall?: string; belt?: string; type?: string }
+export interface Board { code: string; org: string; home: string; t: number; in: Slot[]; out: Slot[] }
+export interface Hubs { icao: string[]; iata: string[]; name: string[]; city: string[]; iso3: string[]; lat: number[]; lon: number[]; n: number[]; boards: string[] }
+
+// --------------------------------------------------------- power and services
+
+export type Fuel = 'coal' | 'gas' | 'oil' | 'fuel' | 'nuclear' | 'hydro' | 'wind' | 'solar' | 'bio' | 'geo' | 'other' | 'storage'
+export interface PowerGrid { id: string; name: string; iso3: string; org: string; home: string; t: number; mw: Partial<Record<Fuel, number>>; make: number; load: number; net?: number; co2?: number; note?: string }
+export interface Service { id: string; name: string; about: string; home: string; state: 'ok' | 'minor' | 'major' | 'critical' | 'silent'; text: string; open: string[] | null; since?: number }
+export interface Craft { name: string; up?: boolean; down?: boolean; rate?: number; band?: string; km?: number; rtlt?: number }
+export interface Dsn { t: number; dishes: { name: string; site: string; lat: number; lon: number; az: number; el: number; wind?: number; doing?: string; with: Craft[] | null }[] }

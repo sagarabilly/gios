@@ -1,11 +1,9 @@
 /** Countries shaded by one figure or by travel advice. */
 import type { Advice, Stats } from './types'
-import { ADVICE, ADVICE_INK, factOf, type Fact } from './facts'
-import { rgb } from './theme'
+import { ADVICE, factOf, type Fact } from './facts'
+import { pen, rgb } from './theme'
 
-const RISING = ['#1757ac', '#2370cd', '#338ced', '#6aabf1', '#9dc8f7', '#cce3fd']
-/** For figures that can be below zero: brown below, blue above, stronger the further from zero. */
-const AROUND = ['#efb684', '#b87a48', '#7a5233', '#2b5a94', '#4f8fd6', '#a9cff8']
+const CLASSES = 6
 
 export interface Step { ink: string; name: string }
 export interface Shading { name: string; about: string; by: string; steps: Step[]; ink: Map<string, string>; from?: number; to?: number }
@@ -15,7 +13,7 @@ export interface Shading { name: string; about: string; by: string; steps: Step[
  * about as many countries as the others, because most figures are so uneven
  * that equal steps would paint all but a few countries alike.
  */
-export function borders(values: number[], classes = RISING.length): number[] {
+export function borders(values: number[], classes = CLASSES): number[] {
   const v = [...values].sort((a, b) => a - b)
   const out: number[] = []
   for (let i = 1; i < classes; i++) {
@@ -31,7 +29,7 @@ export function byFact(fact: Fact, stats: Record<string, Stats>): Shading {
   const sizes = borders(v.map(Math.abs), 3)
   const signed = sizes.length === 2 && v.some((x) => x < 0) && v.some((x) => x > 0)
   const cuts = signed ? [-sizes[1], -sizes[0], 0, ...sizes] : borders(v)
-  const inks = signed ? AROUND : [...cuts, 0].map((_, i) => RISING[cuts.length ? Math.round((i * (RISING.length - 1)) / cuts.length) : 3])
+  const inks = signed ? pen.around : [...cuts, 0].map((_, i) => pen.rising[cuts.length ? Math.round((i * (CLASSES - 1)) / cuts.length) : 3])
   // A loss of exactly the size of a border counts as the greater one, as a gain does.
   const classOf = (x: number) => cuts.filter((c) => (c < 0 ? x > c : x >= c)).length
   return {
@@ -45,8 +43,8 @@ export function byFact(fact: Fact, stats: Record<string, Stats>): Shading {
 export function byAdvice(advice: Record<string, Advice>): Shading {
   return {
     name: 'Travel advice', about: 'What the US State Department tells its own citizens', by: 'US State Department',
-    steps: [1, 2, 3, 4].map((l) => ({ ink: ADVICE_INK[l], name: ADVICE[l] })),
-    ink: new Map(Object.entries(advice).filter(([, a]) => a.level > 0).map(([iso, a]) => [iso, ADVICE_INK[a.level]])),
+    steps: [1, 2, 3, 4].map((l) => ({ ink: pen.advice[l], name: ADVICE[l] })),
+    ink: new Map(Object.entries(advice).filter(([, a]) => a.level > 0).map(([iso, a]) => [iso, pen.advice[a.level]])),
   }
 }
 

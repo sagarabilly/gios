@@ -82,7 +82,7 @@ function KindTable(p: { silent?: Partial<Record<Kind, string>> }) {
             <tr class="go" onClick={() => { setKinds(new Set([k])); setPage('alerts') }}>
               <td><span style={{ display: 'flex', gap: '7px', 'align-items': 'center' }}><span class={`l${t()?.top ?? 0}`}><Glyph kind={k} size={13} /></span><span class="cut">{kindName(k)}</span></span></td>
               <Show when={t() || !why()} fallback={<td colspan="4" class="n dim" style={{ 'max-width': 'none' }}>{why()}</td>}>
-                <For each={[0, 1, 2, 3]}>{(l) => <td class={`n fit ${t()?.by[l] ? `l${l}` : ''}`} style={{ color: t()?.by[l] ? undefined : '#33434f' }}>{t()?.by[l] || '·'}</td>}</For>
+                <For each={[0, 1, 2, 3]}>{(l) => <td class={`n fit ${t()?.by[l] ? `l${l}` : ''}`} style={{ color: t()?.by[l] ? undefined : 'var(--off)' }}>{t()?.by[l] || '·'}</td>}</For>
               </Show>
             </tr>
           )
@@ -175,7 +175,7 @@ function Country(p: { iso: string }) {
           <div class="row" style={{ 'margin-top': '5px', 'align-items': 'baseline' }}><span class="hero calc">{num(people())}</span><span class="dim cut">people, {signed(daily(p.iso, beat()), 0).replace(/\B(?=(\d{3})+$)/g, ',')} a day</span></div>
         </Show>
       </div>
-      <button style={{ display: 'grid', gap: '3px', width: '100%', padding: '5px 10px 6px', 'border-top': '1px solid var(--line)', background: '#0a141b' }} title="Emergency numbers, travel advice and holidays" onClick={() => setPage('guide')}>
+      <button style={{ display: 'grid', gap: '3px', width: '100%', padding: '5px 10px 6px', 'border-top': '1px solid var(--line)', background: 'var(--bar-a)' }} title="Emergency numbers, travel advice and holidays" onClick={() => setPage('guide')}>
         <NumberLine iso={p.iso} whole />
         <Show when={advice()?.[p.iso]}>{(a) => <span class="row" style={{ gap: '6px' }}><span class="dim">US advice</span><Steps level={a().level} /><span class={`cut l${adviceLevel(a().level)}`}>{ADVICE[a().level]}</span></span>}</Show>
       </button>
@@ -192,7 +192,7 @@ function Country(p: { iso: string }) {
       <Facts rows={PEOPLE} facts={facts()} />
       <Show when={ages()[1]}>
         <div class="pad" style={{ 'padding-block': '6px' }}>
-          <div class="bars"><For each={ages()}>{(v, i) => <i style={{ flex: v, background: ['#9fd8e6', '#4f8ea3', '#2b5566'][i()] }} />}</For></div>
+          <div class="bars"><For each={ages()}>{(v, i) => <i style={{ flex: v, background: `color-mix(in srgb, var(--glow) ${[80, 50, 26][i()]}%, var(--glass))` }} />}</For></div>
           <div class="dim" style={{ display: 'flex', 'justify-content': 'space-between', 'font-size': '9.5px', 'margin-top': '3px' }}>
             <span>Under 15: {num(ages()[0])}%</span><span>15 to 64: {num(ages()[1])}%</span><span>65+: {num(ages()[2])}%</span>
           </div>
@@ -270,7 +270,7 @@ function Ports(p: { iso: string }) {
           const m = () => metar()!
           return (
             <tr title={m().raw[i]}>
-              <td class="cut"><i style={{ display: 'inline-block', width: '6px', height: '6px', 'border-radius': '50%', 'margin-right': '5px', background: CATEGORY[m().cat[i]]?.ink ?? '#33434f' }} />{airportName(ports(), m().id[i])}</td>
+              <td class="cut"><i style={{ display: 'inline-block', width: '6px', height: '6px', 'border-radius': '50%', 'margin-right': '5px', background: CATEGORY[m().cat[i]]?.ink ?? 'var(--off)' }} />{airportName(ports(), m().id[i])}</td>
               <td class="cut dim">{weatherWords(m().wx[i]) || (CATEGORY[m().cat[i]]?.name ?? '')}</td><td class="n fit">{num(m().spd[i])}<span class="dim"> {m().dir[i] === null ? '' : compass(m().dir[i]!)}</span></td><td class="n fit">{num(m().temp[i])}</td>
             </tr>
           )

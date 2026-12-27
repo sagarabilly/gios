@@ -3,6 +3,7 @@ import type { Airports, Ev, Metar, Station } from '../lib/types'
 import { describeAge } from '../lib/fmt'
 import { airportName } from '../lib/flying'
 import { PAGE } from '../lib/icons'
+import { AUTO, setTheme, THEMES } from '../lib/theme'
 import { play, where } from '../lib/tuner'
 import { alerts, boot, chooseCity, chooseEvent, chooseTheatre, data, events, get, now, PAGES, serious, setPage } from '../state'
 import { Glyph } from './bits'
@@ -49,6 +50,7 @@ export function Goto(p: { onClose: () => void }) {
       for (const e of alerts().filter((x) => x.level >= 2).sort(serious).slice(0, 6)) add(e.title, '', describeAge(e, now()), 1, () => chooseEvent(e.id), e)
       return out.sort((a, b) => b.score - a.score)
     }
+    for (const t of [...THEMES, { id: AUTO, name: 'As the computer', about: 'light or dark' }]) add(t.name, `theme colour color look ${t.about}`, 'Theme', 1, () => setTheme(t.id))
     for (const [iso, name] of lands()) add(name, iso, 'Country', 4, () => chooseTheatre(iso))
     if (words[0].length > 2) {
       let n = 0

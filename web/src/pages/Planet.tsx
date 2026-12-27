@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import type { Ice, Nino, Warming } from '../lib/types'
 import { coords, num, signed, stamp, utc, utcDay } from '../lib/fmt'
-import { CYAN, INK } from '../lib/theme'
+import { CYAN, INK, mix, pen } from '../lib/theme'
 import { data, layers, now, setLayer } from '../state'
 import { Key, Out, useWidth } from '../ui/bits'
 import { TimeChart, type Pt } from '../ui/chart'
@@ -89,14 +89,14 @@ function Stripes(p: { w?: Warming }) {
   const y = (v: number) => T + (1 - (v - lo()) / (hi() - lo())) * (H - T - B)
   const slot = () => (w() - L) / Math.max(1, years().length)
   // Two hues with a neutral middle: how far a year lies from the start of industry.
-  const ink = (v: number) => mix(v < 0 ? '#4f8fe0' : '#e2583b', Math.min(1, 0.25 + Math.abs(v) / 1.2))
+  const ink = (v: number) => mix(pen.dark ? '#5a6874' : '#c3ccd2', v < 0 ? '#4f8fe0' : '#e2583b', Math.min(1, 0.25 + Math.abs(v) / 1.2))
   const one = () => years()[at() ?? years().length - 1]
   return (
     <Show when={years().length}>
       <figure class="chart" ref={ref}>
         <figcaption class="cap"><h3>Global temperature by year, against 1850 to 1900</h3><span class="read">{one()?.y}{one() === years().at(-1) ? ' so far' : ''} {signed(one()?.v ?? 0, 2)} °C</span></figcaption>
         <svg height={H} role="img" aria-label="Global temperature difference for every year since 1850" onPointerLeave={() => setAt(null)} onPointerMove={(e) => setAt(Math.max(0, Math.min(years().length - 1, Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / slot()))))}>
-          <For each={[0, 0.5, 1, 1.5]}>{(v) => <g><line x1={L} x2={w()} y1={y(v)} y2={y(v)} stroke={v === 1.5 ? '#6f8494' : '#17222c'} stroke-dasharray={v === 1.5 ? '3 3' : undefined} /><text x={L - 5} y={y(v) + 3} text-anchor="end">{v ? `+${v}` : 0}</text></g>}</For>
+          <For each={[0, 0.5, 1, 1.5]}>{(v) => <g><line x1={L} x2={w()} y1={y(v)} y2={y(v)} stroke={v === 1.5 ? 'var(--faint)' : 'var(--grid)'} stroke-dasharray={v === 1.5 ? '3 3' : undefined} /><text x={L - 5} y={y(v) + 3} text-anchor="end">{v ? `+${v}` : 0}</text></g>}</For>
           <For each={years()}>{(r, i) => <rect x={L + i() * slot()} width={Math.max(1, slot() - 0.7)} y={Math.min(y(0), y(r.v))} height={Math.max(1, Math.abs(y(0) - y(r.v)))} fill={ink(r.v)} opacity={at() === null || at() === i() ? 1 : 0.55} />}</For>
           <For each={[1850, 1880, 1910, 1940, 1970, 2000]}>{(v) => <text x={L + (v - (years()[0]?.y ?? 1850) + 0.5) * slot()} y={H - 3} text-anchor="middle">{v}</text>}</For>
           <text x={w()} y={H - 3} text-anchor="end">{years().at(-1)?.y}</text>
@@ -105,10 +105,6 @@ function Stripes(p: { w?: Warming }) {
       </figure>
     </Show>
   )
-}
-const mix = (hex: string, k: number) => {
-  const [a, b] = [[90, 104, 116], [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))]
-  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k)).join()})`
 }
 
 /** This year's ice against the usual course of a year. */
@@ -128,15 +124,15 @@ function Season(p: { ice: Ice; title: string }) {
     <figure class="chart" ref={ref}>
       <figcaption class="cap"><h3>{p.title}</h3><span class="read">{at() === null ? `${num(p.ice.now, 2)} M km², ${utcDay(p.ice.t)}` : `${day(at()!)}: ${num(p.ice.this[at()!], 1)}, usual ${num(p.ice.mid[at()!], 1)}`}</span></figcaption>
       <svg height={H} role="img" aria-label={`${p.title}: ${num(p.ice.now, 2)} million square kilometres`} onPointerLeave={() => setAt(null)} onPointerMove={(e) => setAt(Math.max(0, Math.min(365, Math.round(((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / (w() - L - 2)) * 365))))}>
-        <For each={[0, 1, 2, 3, 4].map((k) => k * step()).filter((v) => v < top())}>{(v) => <g><line x1={L} x2={w()} y1={y(v)} y2={y(v)} stroke="#17222c" /><text x={L - 5} y={y(v) + 3} text-anchor="end">{v}</text></g>}</For>
-        <path d={band()} fill="#8ba0b0" opacity="0.16" />
-        <path d={path(p.ice.mid)} fill="none" stroke="#6f8494" stroke-width="1.1" stroke-dasharray="3 3" />
-        <path d={path(p.ice.last)} fill="none" stroke="#8fd0de" stroke-width="1" opacity="0.6" />
+        <For each={[0, 1, 2, 3, 4].map((k) => k * step()).filter((v) => v < top())}>{(v) => <g><line x1={L} x2={w()} y1={y(v)} y2={y(v)} stroke="var(--grid)" /><text x={L - 5} y={y(v) + 3} text-anchor="end">{v}</text></g>}</For>
+        <path d={band()} fill="var(--dim)" opacity="0.16" />
+        <path d={path(p.ice.mid)} fill="none" stroke="var(--faint)" stroke-width="1.1" stroke-dasharray="3 3" />
+        <path d={path(p.ice.last)} fill="none" stroke="var(--water)" stroke-width="1" opacity="0.6" />
         <path d={path(p.ice.this)} fill="none" stroke={INK} stroke-width="1.8" />
         <For each={[0, 90, 181, 273]}>{(d) => <text x={x(d)} y={H - 3} text-anchor={d ? 'middle' : 'start'}>{day(d).split(' ')[1]}</text>}</For>
         <Show when={at() !== null}><line x1={x(at()!)} x2={x(at()!)} y1={T} y2={H - B} stroke={CYAN} opacity="0.7" /></Show>
       </svg>
-      <div class="legend dim" style={{ 'font-size': '10px', 'flex-wrap': 'wrap' }}><span><i style={{ color: INK }} />{p.ice.year}</span><span><i style={{ color: '#8fd0de' }} />{p.ice.year - 1}</span><span><i style={{ color: '#6f8494' }} />median and usual range, 1981 to 2010</span></div>
+      <div class="legend dim" style={{ 'font-size': '10px', 'flex-wrap': 'wrap' }}><span><i style={{ color: INK }} />{p.ice.year}</span><span><i style={{ color: 'var(--water)' }} />{p.ice.year - 1}</span><span><i style={{ color: 'var(--faint)' }} />median and usual range, 1981 to 2010</span></div>
       <p class="note">{nth(p.ice.rank) ? `The ${nth(p.ice.rank)} lowest` : 'The lowest'} of {p.ice.of} years for this date.</p>
     </figure>
   )

@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from 'solid-js'
 import type { Ev, Fleet, Ice, Nino, Series, Station, Warming } from '../lib/types'
 import { num, short, signed, stormScale, utcDay, xrayClass } from '../lib/fmt'
-import { calm } from '../lib/theme'
+import { calm, pen } from '../lib/theme'
 import { worldPopulation } from '../lib/people'
 import { bands, isOn, nowOn, setVolume, station, toggle, trouble, tuned, where } from '../lib/tuner'
 import { beat, blind, boot, data, events, fed, feeds, get, live, now, rev, setPage, settings, silent, theatre } from '../state'
@@ -92,7 +92,7 @@ export const nth = (n: number) => (n === 1 ? '' : `${n}${n % 100 > 10 && n % 100
 function KpBars(p: { pts: Pt[] }) {
   return (
     <svg width="84" height="12" aria-hidden="true">
-      <For each={p.pts}>{([, v], i) => <rect x={i() * 10.5} width="8.5" y={12 - Math.max(1.5, (v / 9) * 12)} height={Math.max(1.5, (v / 9) * 12)} fill={v >= 7.5 ? '#ff4a3d' : v >= 6.5 ? '#ffb020' : v >= 4.5 ? '#e9eff3' : '#8ba0b0'} />}</For>
+      <For each={p.pts}>{([, v], i) => <rect x={i() * 10.5} width="8.5" y={12 - Math.max(1.5, (v / 9) * 12)} height={Math.max(1.5, (v / 9) * 12)} fill={v >= 7.5 ? 'var(--red)' : v >= 6.5 ? 'var(--amber)' : v >= 4.5 ? 'var(--ink)' : 'var(--dim)'} />}</For>
     </svg>
   )
 }
@@ -141,7 +141,7 @@ export function Meter(p: { n: number; width: number; height: number }) {
     const w = p.width / p.n
     bands(p.n).forEach((v, i) => {
       const h = Math.max(1, v * (p.height - 1))
-      g.fillStyle = tuned() === 'playing' ? '#8fd8e8' : '#33434f'
+      g.fillStyle = tuned() === 'playing' ? pen.water : pen.off
       g.fillRect(i * w, p.height - h, Math.max(1, w - 1.4), h)
     })
   }

@@ -37,7 +37,7 @@ export function Alerts() {
         <Show when={tab() === 'alerts' && fresh().length}><Key onPress={() => acknowledge(urgent())}>Acknowledge {fresh().length}</Key></Show>
       </div>
       <Show when={place() || kinds()}>
-        <div class="head" style={{ background: '#0b1f27' }}>
+        <div class="head" style={{ background: 'var(--cur-b)' }}>
           <span class="cut fill">Showing {kinds() ? [...kinds()!].slice(0, 3).map((k) => kindName(k).toLowerCase()).join(', ') + (kinds()!.size > 3 ? ` and ${kinds()!.size - 3} more` : '') : 'everything'} {place() ? `in ${place()}` : 'worldwide'}</span>
           <Key onPress={() => { chooseTheatre(null); setKinds(null) }}>Clear</Key>
         </div>

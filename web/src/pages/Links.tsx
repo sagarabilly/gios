@@ -67,8 +67,8 @@ function Curve() {
   return (
     <figure class="chart" style={{ width: `${S}px` }}>
       <svg width={S} height={S} role="img" aria-label="Share of random dates flagged at each threshold. It stays below the diagonal, so the engine is cautious." style={{ width: `${S}px` }}>
-        <line x1={x(0)} y1={y(0)} x2={x(1)} y2={y(1)} stroke="#6f8494" stroke-dasharray="3 3" />
-        <line x1={L} x2={S - 4} y1={y(0)} y2={y(0)} stroke="#2a3b49" /><line x1={L} x2={L} y1={4} y2={y(0)} stroke="#2a3b49" />
+        <line x1={x(0)} y1={y(0)} x2={x(1)} y2={y(1)} stroke="var(--faint)" stroke-dasharray="3 3" />
+        <line x1={L} x2={S - 4} y1={y(0)} y2={y(0)} stroke="var(--edge)" /><line x1={L} x2={L} y1={4} y2={y(0)} stroke="var(--edge)" />
         <path d={line()} fill="none" stroke={MAGENTA} stroke-width="1.8" />
         <text x={L - 4} y={y(1) + 7} text-anchor="end">1</text><text x={L - 4} y={y(0)} text-anchor="end">0</text>
         <text x={S - 4} y={S - 9} text-anchor="end">threshold</text><text x={x(0.5) + 3} y={y(0.5) - 6} text-anchor="end">honest</text>
@@ -175,7 +175,7 @@ function Matrix() {
   const ink = (c: Cell) => {
     if (c.lift < 0) return 'transparent'
     const s = Math.max(-1, Math.min(1, Math.log2(Math.max(c.lift, 0.12)) / 2.5))
-    return s >= 0 ? `rgba(240,124,255,${0.08 + s * 0.75})` : `rgba(139,160,176,${0.08 + -s * 0.35})`
+    return s >= 0 ? `color-mix(in srgb, var(--magenta) ${8 + s * 75}%, transparent)` : `color-mix(in srgb, var(--dim) ${8 - s * 35}%, transparent)`
   }
   return (
     <section>

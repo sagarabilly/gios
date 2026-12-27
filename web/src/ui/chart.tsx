@@ -101,20 +101,20 @@ export function TimeChart(p: {
         <svg height={H()} onPointerMove={move} onPointerLeave={() => setAt(null)} role="img" aria-label={`${p.title}: ${readout()}`}>
           <For each={yt()}>{(v) => (
             <g>
-              <line x1={L} x2={w() - R} y1={y(v)} y2={y(v)} stroke="#17222c" />
+              <line x1={L} x2={w() - R} y1={y(v)} y2={y(v)} stroke="var(--grid)" />
               <text x={L - 5} y={y(v) + 3} text-anchor="end">{(p.yfmt ?? short)(v)}</text>
             </g>
           )}</For>
           <For each={timeTicks(from(), to(), Math.max(2, Math.floor(w() / 74)))}>{(t) => (
             <g>
-              <line x1={x(t.t)} x2={x(t.t)} y1={H() - B} y2={H() - B + 3} stroke="#2a3b49" />
+              <line x1={x(t.t)} x2={x(t.t)} y1={H() - B} y2={H() - B + 3} stroke="var(--edge)" />
               <text x={x(t.t)} y={H() - 3} text-anchor={x(t.t) > w() - 24 ? 'end' : x(t.t) < L + 14 ? 'start' : 'middle'}>{t.label}</text>
             </g>
           )}</For>
           <Show when={empty()}><text x={(L + w() - R) / 2} y={(H() - B + TOP) / 2 + 3} text-anchor="middle">no data for this time</text></Show>
           <For each={empty() ? [] : p.refs}>{(r) => (
             <Show when={y(r.v) >= TOP - 1 && y(r.v) <= H() - B + 1}>
-              <line x1={L} x2={w() - R} y1={y(r.v)} y2={y(r.v)} stroke={r.ink ?? '#6f8494'} stroke-dasharray="3 3" opacity="0.7" />
+              <line x1={L} x2={w() - R} y1={y(r.v)} y2={y(r.v)} stroke={r.ink ?? 'var(--faint)'} stroke-dasharray="3 3" opacity="0.7" />
               <text x={crowded(r.v) ? L + 3 : w() - R} y={y(r.v) - 3} text-anchor={crowded(r.v) ? 'start' : 'end'}>{r.label}</text>
             </Show>
           )}</For>
@@ -125,12 +125,12 @@ export function TimeChart(p: {
             </g>
           )}</For>
           <Show when={p.split !== undefined && p.split > from() && p.split < to()}>
-            <line x1={x(p.split!)} x2={x(p.split!)} y1={TOP} y2={H() - B} stroke="#8ba0b0" />
+            <line x1={x(p.split!)} x2={x(p.split!)} y1={TOP} y2={H() - B} stroke="var(--dim)" />
             <text x={x(p.split!) + 4} y={TOP + 8}>now</text>
           </Show>
           <Show when={at() !== null}>
             <line x1={x(at()!)} x2={x(at()!)} y1={TOP} y2={H() - B} stroke={CYAN} opacity="0.7" />
-            <For each={p.tracks}>{(t) => <Show when={nearest(t, at()!)}>{(q) => <circle cx={x(q()[0])} cy={y(q()[1])} r="3.5" fill={t.ink ?? INK} stroke="#070c11" stroke-width="1.5" />}</Show>}</For>
+            <For each={p.tracks}>{(t) => <Show when={nearest(t, at()!)}>{(q) => <circle cx={x(q()[0])} cy={y(q()[1])} r="3.5" fill={t.ink ?? INK} stroke="var(--glass)" stroke-width="1.5" />}</Show>}</For>
           </Show>
           <rect x={L} y="0" width={Math.max(0, w() - L)} height={H()} fill="transparent" />
         </svg>
@@ -194,16 +194,16 @@ export function BarChart(p: {
           onPointerMove={(e) => setAt(Math.max(0, Math.min(bars().length - 1, Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / slot()))))}
           onClick={() => at() !== null && p.onPick?.(at()!)}>
           <For each={niceTicks(0, max(), 3)}>{(v) => (
-            <g><line x1={L} x2={w()} y1={y(v)} y2={y(v)} stroke="#17222c" /><text x={L - 5} y={y(v) + 3} text-anchor="end">{short(v)}</text></g>
+            <g><line x1={L} x2={w()} y1={y(v)} y2={y(v)} stroke="var(--grid)" /><text x={L - 5} y={y(v) + 3} text-anchor="end">{short(v)}</text></g>
           )}</For>
           <For each={bars()}>{(b, i) => (
             <g opacity={at() === null || at() === i() ? 1 : 0.55}>
               <rect x={L + (i() + 0.5) * slot() - wide() / 2} width={wide()} y={y(b.v)} height={Math.max(b.v > 0 ? 1.5 : 0, H() - B - y(b.v))} rx={slot() > 8 ? 1.5 : 0}
-                fill={b.hollow ? 'none' : (b.ink ?? '#8ba0b0')} stroke={b.hollow ? (b.ink ?? '#8ba0b0') : 'none'} stroke-dasharray={b.hollow ? '2 2' : undefined} />
+                fill={b.hollow ? 'none' : (b.ink ?? 'var(--dim)')} stroke={b.hollow ? (b.ink ?? 'var(--dim)') : 'none'} stroke-dasharray={b.hollow ? '2 2' : undefined} />
               <Show when={i() % every() === 0}><text x={L + (i() + 0.5) * slot()} y={H() - 3} text-anchor="middle">{b.label ?? b.name}</text></Show>
             </g>
           )}</For>
-          <For each={p.refs}>{(r) => <g><line x1={L} x2={w()} y1={y(r.v)} y2={y(r.v)} stroke={r.ink ?? '#6f8494'} stroke-dasharray="3 3" /><text x={w()} y={y(r.v) - 3} text-anchor="end">{r.label}</text></g>}</For>
+          <For each={p.refs}>{(r) => <g><line x1={L} x2={w()} y1={y(r.v)} y2={y(r.v)} stroke={r.ink ?? 'var(--faint)'} stroke-dasharray="3 3" /><text x={w()} y={y(r.v) - 3} text-anchor="end">{r.label}</text></g>}</For>
           <rect x={L} width={Math.max(0, w() - L)} height={H()} fill="transparent" />
         </svg>
       </Show>
@@ -225,8 +225,8 @@ export function Spark(p: { pts: Pt[]; width: number; height: number; ink?: strin
   })
   return (
     <svg width={p.width} height={p.height} aria-hidden="true">
-      <Show when={d().zero !== null}><line x1="0" x2={p.width} y1={d().zero!} y2={d().zero!} stroke="#2a3b49" /></Show>
-      <path d={d().line} fill="none" stroke={p.ink ?? '#8ba0b0'} stroke-width="1.3" stroke-linejoin="round" />
+      <Show when={d().zero !== null}><line x1="0" x2={p.width} y1={d().zero!} y2={d().zero!} stroke="var(--edge)" /></Show>
+      <path d={d().line} fill="none" stroke={p.ink ?? 'var(--dim)'} stroke-width="1.3" stroke-linejoin="round" />
     </svg>
   )
 }

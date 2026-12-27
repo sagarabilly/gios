@@ -121,7 +121,7 @@ function apply(d: { seq: number; up?: Ev[]; gone?: string[] }) {
 
 export const [feeds, setFeeds] = createStore<Feed[]>([])
 /** The feeds that keep coming, without the one-off readings of the past. Every page counts these. */
-export const liveFeeds = createRoot(() => createMemo(() => feeds.filter((f) => f.every > 0 || f.id === 'emsc-live')))
+export const liveFeeds = createRoot(() => createMemo(() => feeds.filter((f) => f.every > 0 || f.live)))
 /** Changes whenever one of these feeds delivers, so charts refresh with their data. */
 export const fed = (...ids: string[]) => feeds.filter((f) => ids.includes(f.id)).map((f) => f.last).join()
 
@@ -142,10 +142,12 @@ const SPEAKS: Record<Kind, string[][]> = {
  */
 const LEARNS: Record<string, string> = { firms: 'firms-week', 'openmeteo-air': 'city-month' }
 /** A feed that rests, or that failed more than once in a row. A single broken answer is asked for again at once. */
-export const inTrouble = (f: Feed) => f.state === 'resting' || (f.fails > 1 && f.state !== 'idle')
+export const inTrouble = (f: Feed) => f.state === 'resting' || (f.fails > 1 && awake(f))
+/** Meant to be asked now: not one that is only read while needed, or that waits for a key. */
+export const awake = (f: Feed) => f.state !== 'idle' && f.state !== 'off'
 const fresh = (f: Feed, t: number) => f.last > 0 && t - f.last <= Math.max(4 * f.every, 3600)
 /** Live feeds that have not delivered lately. */
-export const silent = createRoot(() => createMemo(() => feeds.filter((f) => f.every > 0 && f.state !== 'idle' && !fresh(f, beat()))))
+export const silent = createRoot(() => createMemo(() => feeds.filter((f) => f.every > 0 && awake(f) && !fresh(f, beat()))))
 /** Still on its very first request, which is normal in the first minute. */
 const early = (f: Feed) => !f.last && !f.fails && (f.state === 'waiting' || f.state === 'running')
 export type Hush = 'waiting' | 'silent'
@@ -169,7 +171,7 @@ export const blind = createRoot(() =>
 export const hushed = createRoot(() =>
   createMemo<Hush | null>(() => {
     const quiet = silent()
-    if (!quiet.length || quiet.length < feeds.filter((f) => f.every > 0 && f.state !== 'idle').length) return null
+    if (!quiet.length || quiet.length < feeds.filter((f) => f.every > 0 && awake(f)).length) return null
     return quiet.filter(early).length * 2 > quiet.length ? 'waiting' : 'silent'
   }),
 )

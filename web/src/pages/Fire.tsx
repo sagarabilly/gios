@@ -3,7 +3,7 @@ import type { Ev, Series } from '../lib/types'
 import { countryAt } from '../lib/countries'
 import { airInk, aqi, aqiBand, num, plural, span } from '../lib/fmt'
 import { distance } from '../lib/sphere'
-import { MAGENTA } from '../lib/theme'
+import { MAGENTA, pen } from '../lib/theme'
 import { beat, binary, boot, chooseCity, chooseEvent, city, cityNow, countryName, events, get, inScope, none, now, place, rev, selected, theatre } from '../state'
 import { BarChart, TimeChart } from '../ui/chart'
 import { Choice, Key } from '../ui/bits'
@@ -92,7 +92,7 @@ export function Fire() {
           <section>
             <h3>Heat from fire clusters, by country</h3>
             <ul style={{ 'margin-top': '4px' }}><For each={countries()}>{([iso, v]) => (
-              <li style={{ display: 'grid', 'grid-template-columns': '150px 1fr 76px', gap: '8px', height: '20px', 'align-items': 'center' }}><span class="cut">{countryName(iso)}</span><i style={{ height: '7px', width: `${(v / countries()[0][1]) * 100}%`, background: '#8ba0b0' }} /><span class="n">{num(v)} MW</span></li>
+              <li style={{ display: 'grid', 'grid-template-columns': '150px 1fr 76px', gap: '8px', height: '20px', 'align-items': 'center' }}><span class="cut">{countryName(iso)}</span><i style={{ height: '7px', width: `${(v / countries()[0][1]) * 100}%`, background: 'var(--dim)' }} /><span class="n">{num(v)} MW</span></li>
             )}</For></ul>
           </section>
         </Show>
@@ -133,13 +133,12 @@ function FireRow(p: { e: Ev; unit: string }) {
 }
 
 const BAND = ['Good', 'Moderate', 'Sensitive groups', 'Unhealthy', 'Very unhealthy', 'Hazardous']
-const BAND_INK = ['#2f4a45', '#3f5561', '#8ba0b0', '#8f6a1f', '#ffb020', '#ff4a3d']
 export function Bands(p: { n: number[]; bare?: boolean }) {
   const sum = () => p.n.reduce((a, b) => a + b, 0) || 1
   return (
     <div style={{ 'margin-top': p.bare ? 0 : '6px' }}>
-      <div class="bars" style={{ height: p.bare ? '7px' : '9px' }}><For each={p.n}>{(n, i) => <Show when={n}><i title={`${BAND[i()]}: ${n}`} style={{ flex: n / sum(), background: BAND_INK[i()] }} /></Show>}</For></div>
-      <Show when={!p.bare}><div class="legend" style={{ 'flex-wrap': 'wrap', 'margin-top': '4px', color: 'var(--dim)', 'font-size': '10px', gap: '2px 12px' }}><For each={p.n}>{(n, i) => <span><i style={{ width: '8px', height: '8px', background: BAND_INK[i()] }} />{BAND[i()]} {n}</span>}</For></div></Show>
+      <div class="bars" style={{ height: p.bare ? '7px' : '9px' }}><For each={p.n}>{(n, i) => <Show when={n}><i title={`${BAND[i()]}: ${n}`} style={{ flex: n / sum(), background: pen.air[i()] }} /></Show>}</For></div>
+      <Show when={!p.bare}><div class="legend" style={{ 'flex-wrap': 'wrap', 'margin-top': '4px', color: 'var(--dim)', 'font-size': '10px', gap: '2px 12px' }}><For each={p.n}>{(n, i) => <span><i style={{ width: '8px', height: '8px', background: pen.air[i()] }} />{BAND[i()]} {n}</span>}</For></div></Show>
     </div>
   )
 }

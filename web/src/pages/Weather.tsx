@@ -61,7 +61,7 @@ export function Weather() {
               <For each={by()}>{([iso, [n, hard]]) => (
                 <div style={{ display: 'grid', 'grid-template-columns': '1fr 70px 26px', gap: '7px', height: '17px', 'align-items': 'center' }}>
                   <span class="cut">{countryName(iso)}</span>
-                  <span style={{ display: 'flex', height: '7px', gap: '1px' }}><i style={{ width: `${(hard / by()[0][1][0]) * 100}%`, background: 'var(--amber)' }} /><i style={{ width: `${((n - hard) / Math.max(...by().map((x) => x[1][0]))) * 100}%`, background: '#5f7687' }} /></span>
+                  <span style={{ display: 'flex', height: '7px', gap: '1px' }}><i style={{ width: `${(hard / by()[0][1][0]) * 100}%`, background: 'var(--amber)' }} /><i style={{ width: `${((n - hard) / Math.max(...by().map((x) => x[1][0]))) * 100}%`, background: 'var(--slate)' }} /></span>
                   <span class="n">{n}</span>
                 </div>
               )}</For>
