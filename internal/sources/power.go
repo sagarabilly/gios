@@ -47,6 +47,7 @@ type operator struct {
 	day                              func(now time.Time) string                       // the address that also holds the past 24 hours, if that is another
 	parse                            func([]byte, time.Time) ([]PowerGrid, error)     // the present first, then what else the answer holds
 	fetch                            func(context.Context, *Env) ([]PowerGrid, error) // when one address is not enough
+	late                             bool                                             // the figure is a sum, and the power stations report one after the other during the hour
 	note                             string
 }
 
@@ -495,6 +496,11 @@ func parseMexico(body []byte, _ time.Time) ([]PowerGrid, error) {
 	return []PowerGrid{{T: t.Unix(), MW: map[string]float64{}, Load: load}}, nil
 }
 
+var stationRe = regexp.MustCompile(`(?s)lblSN_\d+".*?</span>.*?<font[^>]*>([^<]*)</font>.*?<font[^>]*>([^<]*)</font>`)
+
+// parseNigeria reads what the power stations have told the Nigerian operator
+// for the last full hour. Those that have not reported yet stand there with a
+// zero, like those that are switched off.
 func parseNigeria(body []byte, now time.Time) ([]PowerGrid, error) {
 	lagos := time.FixedZone("WAT", 3600)
 	v, clock := megawatts(span(body, "MainContent_lblRealtimeGeneration")), span(body, "MainContent_lblTime")
@@ -505,7 +511,26 @@ func parseNigeria(body []byte, now time.Time) ([]PowerGrid, error) {
 	if t.Sub(now) > 20*time.Minute {
 		t = t.AddDate(0, 0, -1)
 	}
-	return []PowerGrid{{T: t.Unix(), MW: map[string]float64{}, Make: v}}, nil
+	g := PowerGrid{T: t.Unix(), MW: map[string]float64{}, Make: v}
+	for _, m := range stationRe.FindAllSubmatch(body, -1) {
+		name, mw, kind := strings.ToUpper(string(m[1])), numOr(strings.ReplaceAll(string(m[2]), ",", ""), 0), "other"
+		if mw <= 0 {
+			continue
+		}
+		is := func(words ...string) bool {
+			return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(name, w) })
+		}
+		if is("HYDRO", "ZUNGERU", "DADIN", "KASHIMBILA") {
+			kind = "hydro"
+		} else if is("GAS", "STEAM", "NIPP", "AFAM") { // about the emergency plant of Maiduguri nobody agrees
+			kind = "gas"
+		}
+		g.MW[kind] += mw
+	}
+	if math.Abs(total(g.MW)-v) > v/100 { // not the stations that the sum is made of
+		clear(g.MW)
+	}
+	return []PowerGrid{g}, nil
 }
 
 // parseTokyo reads five-minute figures in units of ten megawatts.
@@ -548,7 +573,7 @@ var operators = []operator{
 	{id: "bd", name: "Bangladesh", iso3: "BGD", org: "Power Grid Bangladesh", home: "https://erp.powergrid.gov.bd/w/generations/view_generations", terms: "Public data", every: 30 * time.Minute, url: at("https://erp.powergrid.gov.bd/w/generations/view_generations"), parse: parseBangladesh},
 	{id: "mx", name: "Mexico", iso3: "MEX", org: "CENACE", home: "https://www.cenace.gob.mx/GraficaDemanda.aspx", terms: "Public data", every: 10 * time.Minute, url: at("https://www.cenace.gob.mx/GraficaDemanda.aspx"), parse: parseMexico, note: "The operator tells how much is used, not how it is made."},
 	{id: "jp", name: "Tokyo region", iso3: "JPN", org: "TEPCO Power Grid", home: "https://www.tepco.co.jp/en/forecast/html/index-e.html", terms: "Public data, credit TEPCO", every: 10 * time.Minute, url: at("https://www.tepco.co.jp/forecast/html/images/juyo-d1-j.csv"), parse: parseTokyo, note: "The operator tells how much is used and what the sun adds."},
-	{id: "ng", name: "Nigeria", iso3: "NGA", org: "Nigerian Independent System Operator", home: "https://niggrid.org/Dashboard", terms: "Public data", every: 30 * time.Minute, url: at("https://niggrid.org/Dashboard"), parse: parseNigeria, note: "The operator tells how much is made, not from what."},
+	{id: "ng", name: "Nigeria", iso3: "NGA", org: "Nigerian Independent System Operator", home: "https://niggrid.org/Dashboard", terms: "Public data", every: 30 * time.Minute, url: at("https://niggrid.org/Dashboard"), parse: parseNigeria, late: true, note: "The sum of what its power stations report, once an hour."},
 }
 
 type grids struct {
@@ -571,23 +596,45 @@ func (g *grids) gap(ctx context.Context, env *Env, id string) bool {
 	return err == nil && len(p) < 40
 }
 
+// remember brings back what was known before a restart.
+func (g *grids) remember(env *Env) {
+	if len(g.of) > 0 || env.Store == nil {
+		return
+	}
+	if b, _, err := env.Store.GetKV("blob:power"); err == nil && b != nil {
+		_, data, _ := bytes.Cut(b, []byte("\n"))
+		var old []PowerGrid
+		if json.Unmarshal(data, &old) == nil {
+			for _, x := range old {
+				g.of[x.ID] = x
+			}
+		}
+	}
+}
+
+// counting tells how long to wait for a sum that is still being added up, or 0
+// if it can be believed. In the first minutes of an hour it would look as if
+// half of the country had gone dark. A sum near the last one is whole. Any
+// other counts only when its hour is nearly over.
+func (g *grids) counting(env *Env, id string, x PowerGrid) time.Duration {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.remember(env)
+	end := time.Unix(x.T, 0).Add(56 * time.Minute).Sub(env.Now())
+	last, ok := g.of[id]
+	if end <= 0 || ok && x.T-last.T <= 6*3600 && x.Make >= last.Make*0.95 {
+		return 0
+	}
+	return min(10*time.Minute, max(time.Minute, end))
+}
+
 // add puts new figures beside those of the other operators. The first of each
 // grid is its present, and what follows only goes into its history.
 func (g *grids) add(env *Env, o operator, l []PowerGrid) (*Result, error) {
 	now := env.Now().Unix()
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if len(g.of) == 0 && env.Store != nil { // the first after a start: keep what the others said before
-		if b, _, err := env.Store.GetKV("blob:power"); err == nil && b != nil {
-			_, data, _ := bytes.Cut(b, []byte("\n"))
-			var old []PowerGrid
-			if json.Unmarshal(data, &old) == nil {
-				for _, x := range old {
-					g.of[x.ID] = x
-				}
-			}
-		}
-	}
+	g.remember(env) // after a start, keep what the others said before
 	var past []model.Sample
 	seen, kept := map[string]bool{}, map[string]bool{}
 	for _, x := range l {
@@ -678,6 +725,11 @@ func powerFeeds() []Source {
 			l, err := o.parse(r.Body, env.Now())
 			if err != nil {
 				return nil, err
+			}
+			if o.late {
+				if wait := g.counting(env, o.id, l[0]); wait > 0 {
+					return &Result{Same: true, Retry: wait}, nil // the figure before stays
+				}
 			}
 			return g.add(env, o, l)
 		}})

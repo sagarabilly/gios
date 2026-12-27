@@ -55,7 +55,7 @@ export function Power() {
             </table>
           </section>
         </Show>
-        <p class="note">Each operator publishes its own figures, some every five minutes and some every half hour, and each leaves out different things, such as small solar roofs. A grid also uses what its neighbours send, so what is made in a country is not exactly what comes out of its sockets.{off().length ? ` No answer lately from ${off().join(', ')}.` : ''}</p>
+        <p class="note">Each operator publishes its own figures, some every five minutes and some once an hour, and each leaves out different things, such as small solar roofs. A grid also uses what its neighbours send, so what is made in a country is not exactly what comes out of its sockets.{off().length ? ` No answer lately from ${off().join(', ')}.` : ''}</p>
       </div></div>
     </>
   )
@@ -73,7 +73,7 @@ function Row(p: { g: PowerGrid; day: Pt[] }) {
   return (
     <div classList={{ open: on() }}>
       <button class="gridrow" aria-expanded={on()} onClick={() => { setGrid(grid() === p.g.id ? '' : p.g.id); const at = PLACE[p.g.id]; if (grid() && at) lookAt(at[0], at[1], 0.7) }}>
-        <span class="cut">{p.g.name}<Show when={now() - p.g.t > 5400}><small class={recent(p.g) ? 'dim' : 'l2'}> {span(now() - p.g.t)} old</small></Show><Show when={p.g.lack}><small class="dim" title={`The operator has not told the share of ${lacks(p.g)} yet`}> no {lacks(p.g)}</small></Show></span>
+        <span class="cut">{p.g.name}<Show when={now() - p.g.t > 5400}><small class={recent(p.g) ? 'dim' : 'l2'}> {span(now() - p.g.t)} old</small></Show><Show when={p.g.lack}><small class="dim" title={`The operator has not told the share of ${lacks(p.g)} yet`}>{now() - p.g.t > 5400 ? ',' : ''} {lacks(p.g)} ?</small></Show></span>
         <Show when={complete(p.g)} fallback={<span class="dim cut" style={{ 'font-size': '10px' }}>{v()[3] > 0 ? `Sun ${gw(v()[3])} GW. ` : ''}{p.g.note}</span>}>
           <Bars v={v()} />
         </Show>

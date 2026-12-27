@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"math"
@@ -32,7 +33,7 @@ func TestGridOperators(t *testing.T) {
 		{"taipower.json", parseTaiwan, "2026-12-26T23:40:00Z", "coal", 2632, 0, 0, math.NaN()},
 		{"pgcb.html", parseBangladesh, "2026-12-26T17:00:00Z", "coal", 3618, 8395, 10256, 1861},
 		{"cenace.html", parseMexico, "2026-12-26T23:45:28Z", "", 0, 0, 34057, math.NaN()},
-		{"niggrid.html", parseNigeria, "2026-12-27T00:00:00Z", "", 0, 3114, 0, math.NaN()},
+		{"niggrid.html", parseNigeria, "2026-12-26T09:00:00Z", "hydro", 1149, 4191, 0, math.NaN()},
 		{"tepco.csv", parseTokyo, "2026-12-26T23:45:00Z", "solar", 6010, 0, 36670, math.NaN()},
 	} {
 		l, err := c.parse(fixture(t, c.file), now)
@@ -46,6 +47,48 @@ func TestGridOperators(t *testing.T) {
 		if g.T != unix(c.at) || !near(g.MW[c.kind], c.mw) || !near(made, c.made) || !near(g.Load, c.load) || !math.IsNaN(c.net) && (g.Net == nil || !near(*g.Net, c.net)) {
 			t.Errorf("%s: at %s it makes %.0f and uses %.0f, %+v", c.file, time.Unix(g.T, 0).UTC().Format(time.RFC3339), made, g.Load, g.MW)
 		}
+	}
+}
+
+// TestNigeriaIsNotCountedTooEarly: at 24 minutes past nine its operator had
+// heard from all power stations, but at 45 minutes past ten two of the largest
+// were still missing.
+func TestNigeriaIsNotCountedTooEarly(t *testing.T) {
+	body, hour := fixture(t, "niggrid.html"), time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+	l, err := parseNigeria(body, hour.Add(26*time.Minute))
+	if err != nil || l[0].T != hour.Unix() || l[0].Make != 4190.86 || math.Abs(l[0].MW["gas"]-3042) > 1 || len(l[0].MW) != 2 {
+		t.Fatalf("%+v, %v", l, err)
+	}
+	const minute = time.Minute
+	for _, c := range []struct {
+		before, now float64
+		age         time.Duration // of the sum before, then how far the hour has gone
+		past, wait  time.Duration
+	}{
+		{4275, 4190.86, time.Hour, 24 * minute, 0},
+		{4190.86, 1092.94, time.Hour, 6 * minute, 10 * minute},
+		{4190.86, 3472.85, time.Hour, 45 * minute, 10 * minute},
+		{4190.86, 3472.85, time.Hour, 53 * minute, 3 * minute}, // or the end of the hour would be missed
+		{4190.86, 3472.85, time.Hour, 57 * minute, 0},          // less is made indeed
+		{4190.86, 3900, 9 * time.Hour, 45 * minute, 10 * minute},
+		{0, 4100, 0, 30 * minute, 10 * minute}, // nothing to compare it with
+		{0, 4100, 0, 58 * minute, 0},
+	} {
+		g := &grids{of: map[string]PowerGrid{}}
+		if c.before > 0 {
+			g.of["ng"] = PowerGrid{T: hour.Add(-c.age).Unix(), Make: c.before}
+		}
+		env := &Env{Now: func() time.Time { return hour.Add(c.past) }}
+		if got := g.counting(env, "ng", PowerGrid{T: hour.Unix(), Make: c.now}); got != c.wait {
+			t.Errorf("%v MW after %v, %v past the hour: wait %v, want %v", c.now, c.before, c.past, got, c.wait)
+		}
+	}
+	// A station of an unknown kind is not called anything, and a list that does not fit the sum is left out.
+	if l, _ = parseNigeria(bytes.Replace(body, []byte("KAINJI (HYDRO)"), []byte("KATSINA"), 1), hour.Add(time.Hour)); l[0].MW["other"] != 235 {
+		t.Errorf("%+v", l[0].MW)
+	}
+	if l, _ = parseNigeria(bytes.Replace(body, []byte("4,190.86 MW"), []byte("5,190.86 MW"), 1), hour.Add(time.Hour)); len(l[0].MW) != 0 || l[0].Make != 5190.86 {
+		t.Errorf("%+v", l[0])
 	}
 }
 
