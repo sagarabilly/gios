@@ -95,7 +95,6 @@ func (h *Hub) Load(ctx context.Context) error {
 		return err
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	for _, e := range events {
 		if k := keep[e.Kind]; k == 0 || max(e.T1, e.T0) > h.now()-k {
 			h.put(e)
@@ -113,6 +112,8 @@ func (h *Hub) Load(ctx context.Context) error {
 	if b, ok := h.blobs["gfs"]; ok {
 		h.grid = sources.UnpackGrid(b.Data)
 	}
+	h.mu.Unlock()
+	h.fold()
 	return nil
 }
 
@@ -243,11 +244,14 @@ func (h *Hub) adopt(e *event, taken map[string]bool) (keep, archive *event) {
 // news for so long that it must be over. NASA's EONET, for one, still lists
 // wildfires from last spring as open.
 func lapsed(e *event, now int64) bool {
-	quiet := int64(14 * day)
-	if e.Kind == model.Drought {
+	quiet, heard := int64(14*day), max(e.T0, e.T1, e.Upd)
+	switch e.Kind {
+	case model.Drought:
 		quiet = 45 * day
+	case model.Storm: // while one lasts, its place is told every 6 to 12 hours
+		quiet, heard = 2*day, max(e.T0, e.T1)
 	}
-	return e.Open && max(e.T0, e.T1, e.Upd) < now-quiet
+	return e.Open && heard < now-quiet
 }
 
 // ingest folds one fetch result into the picture and onto disk, and counts the
@@ -718,7 +722,6 @@ func (h *Hub) push(kind string, v any) {
 
 // Run starts every feed and blocks until the context ends.
 func (h *Hub) Run(ctx context.Context) {
-	h.fold()
 	h.analyse()
 	var wg sync.WaitGroup
 	h.start(ctx, &wg)

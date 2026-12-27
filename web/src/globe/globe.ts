@@ -49,7 +49,8 @@ interface Spot { lat: number; lon: number; ink: string; a: number; form: 0 | 1 |
 interface Flight { from: [number, number, number]; to: [number, number, number]; start: number; time: number; hop: number }
 interface Stroke { pts: V3[]; color: [number, number, number]; a: number; width: number; dash?: number }
 /** The way of the chosen aircraft: what it has flown, and between which places. */
-export interface Route { line: [lat: number, lon: number][]; at: [number, number] | null; from: { lat: number; lon: number; name: string } | null; to: { lat: number; lon: number; name: string } | null }
+/** The way of an aircraft: the stretches on which it was heard, where it is, and the airports at both ends. */
+export interface Route { heard: [lat: number, lon: number][][]; at: [number, number] | null; from: { lat: number; lon: number; name: string } | null; to: { lat: number; lon: number; name: string } | null }
 
 const FOV = 30
 const TAN = Math.tan((FOV / 2) * RAD)
@@ -556,10 +557,16 @@ export class Globe {
     }
     const add = (pts: V3[], ink: string, a: number, width: number, dash?: number) => { if (pts.length > 1) out.push({ pts, color: rgb(ink), a, width, dash }) }
     if (r?.at) {
-      const start = r.line[0] ?? r.at
-      if (r.from && distance(...start, r.from.lat, r.from.lon) > 15) add(arc([r.from.lat, r.from.lon], start), q.dim, 0.7, 1.3, 70)
-      // Twice the same place has no direction, and would tear the ribbon.
-      add([...r.line, r.at].filter((p, i, l) => !i || distance(...p, ...l[i - 1]) > 0.05).map((p) => vec(...p, 1.0012)), q.ink, 0.92, 1.8)
+      // Where nobody heard it, faint dashes show the shortest way.
+      let last: [number, number] | null = r.from && [r.from.lat, r.from.lon]
+      const leap = (to: [number, number]) => { if (last && distance(...last, ...to) > 15) add(arc(last, to), q.dim, 0.7, 1.3, 70) }
+      for (const run of r.heard) {
+        leap(run[0])
+        // Twice the same place has no direction, and would tear the ribbon.
+        add(run.filter((p, i, l) => !i || distance(...p, ...l[i - 1]) > 0.05).map((p) => vec(...p, 1.0012)), q.ink, 0.92, 1.8)
+        last = run[run.length - 1]
+      }
+      leap(r.at)
       if (r.to && distance(...r.at, r.to.lat, r.to.lon) > 2) add(arc(r.at, [r.to.lat, r.to.lon]), q.magenta, 0.95, 1.8, 60)
     }
     this.stroke(this.ribbons.route, out)

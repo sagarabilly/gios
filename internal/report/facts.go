@@ -281,14 +281,15 @@ func winds(e *event) string {
 }
 
 func (p *pack) storms() {
-	cyc := p.events(model.Storm, p.from, func(e *event) bool { return e.Open || e.T1 > p.from })
+	// What is still open counts, even if the last bulletin is more than a day old.
+	cyc := p.events(model.Storm, p.now-2*86400, func(e *event) bool { return e.Open || e.T1 > p.from })
 	for _, e := range cyc[:min(5, len(cyc))] {
 		p.add("storms", e.Level, true, e.ID, srcsOf(e), "%s %s. It was last reported at %s, %s.", e.Title, winds(e), p.at(min(p.now, max(e.T1, e.T0))), p.env.Geo.Whereabouts(e.Lat, e.Lon))
 	}
 	if len(cyc) == 0 && p.heard("gdacs") {
 		p.add("storms", model.Info, false, "", []string{"GDACS", "NOAA NHC"}, "No active tropical cyclone is listed.")
 	}
-	fl := p.events(model.Flood, p.from, func(e *event) bool { return e.Src == "gdacs" && e.Level >= model.Caution })
+	fl := p.events(model.Flood, p.now-14*86400, func(e *event) bool { return e.Src == "gdacs" && e.Level >= model.Caution && (e.Open || e.T1 > p.from) })
 	for _, e := range fl[:min(4, len(fl))] {
 		p.add("storms", e.Level, true, e.ID, []string{"GDACS"}, "%s since %s. %s.", e.Title, time.Unix(e.T0, 0).UTC().Format("2 Jan"), e.Why)
 	}

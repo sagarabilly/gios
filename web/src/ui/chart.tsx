@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show, type JSX } from 'solid-js'
 import { num, stamp, utcDay } from '../lib/fmt'
 import { CYAN, INK } from '../lib/theme'
-import { niceTicks, timeTicks } from '../lib/ticks'
+import { niceTicks, stretches, timeTicks } from '../lib/ticks'
 import { useWidth } from './bits'
 
 export type Pt = [number, number]
@@ -53,18 +53,15 @@ export function TimeChart(p: {
     if (p.log) return Array.from({ length: Math.floor(hi) - Math.ceil(lo) + 1 }, (_, i) => 10 ** (Math.ceil(lo) + i))
     return niceTicks(lo, hi, H() > 130 ? 5 : H() > 80 ? 4 : 3)
   })
-  const path = (t: Track) => {
-    let d = ''
-    let prev: Pt | null = null
-    const gap = p.gap ?? Math.max(3 * HOUR, (to() - from()) / 40)
-    for (const q of t.pts) {
-      if (q[0] < from() || q[0] > to() || !Number.isFinite(q[1])) continue
-      const X = x(q[0]).toFixed(1), Y = y(q[1]).toFixed(1)
-      d += !prev || q[0] - prev[0] > gap ? `M${X} ${Y}` : t.step ? `H${X}V${Y}` : `L${X} ${Y}`
-      prev = q
-    }
-    return d
-  }
+  /** One path for every unbroken stretch, down to the floor and closed if it is to be shaded. A lone measurement becomes a dot. */
+  const path = (t: Track, shade = false) => stretches(
+    t.pts.filter((q) => q[0] >= from() && q[0] <= to() && Number.isFinite(q[1])),
+    p.gap ?? Math.max(3 * HOUR, (to() - from()) / 40),
+  ).map((run) => {
+    const at = run.map((q) => [x(q[0]).toFixed(1), y(q[1]).toFixed(1)])
+    const line = at.map(([X, Y], i) => (!i ? `M${X} ${Y}` : t.step ? `H${X}V${Y}` : `L${X} ${Y}`)).join('')
+    return shade ? `${line}V${H() - B}H${at[0][0]}Z` : run.length > 1 ? line : `${line}h0`
+  }).join('')
   /** Whether data runs through the spot where a reference line's label would sit. */
   const crowded = (v: number) => p.tracks.some((t) => t.pts.some((q) => q[0] > to() - (to() - from()) * 0.3 && q[0] <= to() && Math.abs(y(q[1]) - y(v) + 6) < 9))
   const nearest = (t: Track, when: number): Pt | null => {
@@ -124,8 +121,8 @@ export function TimeChart(p: {
           )}</For>
           <For each={p.tracks}>{(t) => (
             <g>
-              <Show when={t.area}><path d={`${path(t)}V${H() - B}H${x(t.pts.find((q) => q[0] >= from())?.[0] ?? from())}Z`} fill={t.ink ?? INK} opacity="0.12" /></Show>
-              <path d={path(t)} fill="none" stroke={t.ink ?? INK} stroke-width={1.6} stroke-dasharray={t.dash ? '4 3' : undefined} stroke-linejoin="round" />
+              <Show when={t.area}><path d={path(t, true)} fill={t.ink ?? INK} opacity="0.12" /></Show>
+              <path d={path(t)} fill="none" stroke={t.ink ?? INK} stroke-width={1.6} stroke-dasharray={t.dash ? '4 3' : undefined} stroke-linecap={t.dash ? undefined : 'round'} stroke-linejoin="round" />
             </g>
           )}</For>
           <Show when={p.split !== undefined && p.split > from() && p.split < to()}>
@@ -217,8 +214,7 @@ export function BarChart(p: {
   )
 }
 
-/** A bare trend line for tight places. Its numbers are always shown beside it. */
-/** A small line without axes. Where more than `gap` seconds are missing it breaks off, for nobody knows how it went there. */
+/** A bare trend line for tight places, with its numbers beside it. Where more than `gap` seconds are missing it breaks off. */
 export function Spark(p: { pts: Pt[]; width: number; height: number; ink?: string; zero?: boolean; log?: boolean; gap?: number }) {
   const d = createMemo(() => {
     const v = p.pts.map((q) => (p.log ? Math.log10(Math.max(q[1], 1e-9)) : q[1]))

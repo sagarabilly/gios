@@ -27,6 +27,8 @@ export const REACH = 463 // km, 250 nautical miles, the widest circle one may as
 /** The chosen aircraft as last heard, the way it has flown, and why nothing is heard, if so. */
 export const [craft, setCraft] = createSignal<Plane | null>(null)
 export const [trail, setTrail] = createSignal<Path['line']>([])
+/** The way flown has a point every 15 minutes at least. A longer hole, in seconds, means that nobody heard the aircraft. */
+export const HOLE = 1500
 export const [lost, setLost] = createSignal('')
 /** Whether the globe stays with it. */
 export const [tailing, setTailing] = createSignal(false)

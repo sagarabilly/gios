@@ -17,7 +17,8 @@ import { exchange, harbour, marketView, plane, seaView, setExchange, setGrid, se
 import { exchanges, openNow } from '../lib/market'
 import { grids } from '../lib/power'
 import { goalOf, ports, ships } from '../lib/sea'
-import { closeUp, code, course, setCloseUp, setTailing, sky, tailing, trail } from '../lib/sky'
+import { closeUp, code, course, HOLE, setCloseUp, setTailing, sky, tailing, trail } from '../lib/sky'
+import { stretches } from '../lib/ticks'
 import { Choice, Key } from './bits'
 import { FilterSheet, Legends, LayerSheet } from './Layers'
 import { Pinned, Tip } from './Tip'
@@ -211,7 +212,9 @@ export function Scope() {
     createEffect(() => {
       if (!plane() || !live()) return g.setRoute(null)
       const w = course(), end = (a: Airport | null) => a && { lat: a.lat, lon: a.lon, name: `${code(a)} ${a.city || a.name}` }
-      g.setRoute({ at: w.at, from: end(w.from), to: end(w.to), line: trail().filter((p) => !p[4]).map((p) => [p[1], p[2]]) })
+      const flown: (readonly [t: number, lat: number, lon: number])[] = trail().filter((p) => !p[4]).map((p) => [p[0], p[1], p[2]])
+      if (w.at) flown.push([Date.now() / 1000, ...w.at])
+      g.setRoute({ at: w.at, from: end(w.from), to: end(w.to), heard: stretches(flown, HOLE).map((run) => run.map((p) => [p[1], p[2]])) })
     })
     createEffect(() => (g.tail = tailing() ? () => { const i = g.fleet?.hex.indexOf(plane()!) ?? -1; return i >= 0 ? g.planeAt(i) : course().at } : null))
     // From near, the aircraft in view are asked for again and again. The view has to rest first.

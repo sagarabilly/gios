@@ -5,8 +5,9 @@ import { ago, clock, compass, num, plural, span, utc } from '../lib/fmt'
 import { countryAt } from '../lib/countries'
 import { CATEGORY, weatherWords } from '../lib/flying'
 import { homeIso } from '../lib/home'
-import { ALARM, code, course, craft, dimmed, feetOf, hubRow, hubs, isFresh, knots, lost, reckon, rowOf, setTailing, sky, tailing, ticket, trail, untilLanding, type Craft } from '../lib/sky'
+import { ALARM, code, course, craft, dimmed, feetOf, HOLE, hubRow, hubs, isFresh, knots, lost, reckon, rowOf, setTailing, sky, tailing, ticket, trail, untilLanding, type Craft } from '../lib/sky'
 import { distance } from '../lib/sphere'
+import { stretches } from '../lib/ticks'
 import { asleep, beat, boot, city, countryName, data, fed, get, live, now, place, setPage, theatre } from '../state'
 import { TimeChart, type Pt } from '../ui/chart'
 import { Choice, Key, Live, Out, sorted, Th, type Order } from '../ui/bits'
@@ -157,7 +158,7 @@ function Card(p: { hex: string }) {
       <div class="dim cut">{[c()?.about || c()?.type || (i() >= 0 && f()!.type[i()]), c()?.reg || (i() >= 0 && f()!.reg[i()]), c()?.year && `built ${c()!.year}`, i() >= 0 && f()!.from[i()] && `registered in ${f()!.from[i()]}`].filter(Boolean).join(', ')}</div>
       <Show when={way().from || way().to} fallback={<p class="note" style={{ margin: '5px 0' }}>{call() ? 'No usual route is known for this call sign. Private, military and charter flights rarely have one.' : 'Without a call sign nobody can tell where it goes.'}</p>}>
         <div class="journey">
-          <End a={way().from} name={begun() ? `left at ${clock(begun()!)}` : 'from'} />
+          <End a={way().from} name={begun() ? `left ${span(now() - begun()!)} ago` : 'from'} />
           <div class="leg">
             <div class="track"><i style={{ width: `${(share() ?? 0) * 100}%` }} /><svg width="16" height="16" viewBox="0 0 24 24" style={{ left: `calc(${(share() ?? 0) * 100}% - 8px)` }} aria-hidden="true"><path d="M12 2.800c.8 0 1.300.8 1.300 2V9l7.900 4.800v2l-7.900-2.300V18l2.400 1.800v1.500L12 20.300l-3.700 1V19.800L10.700 18v-4.500l-7.900 2.300v-2L10.700 9V4.800c0-1.200.5-2 1.300-2z" fill="currentColor" /></svg></div>
             <div class="row mono" style={{ 'justify-content': 'space-between', 'font-size': '10px' }}><span class="dim">{gone() === null ? '' : `${num(gone())} km flown`}</span><span class="calc">{togo() === null ? '' : `${num(togo())} km to go`}</span></div>
@@ -166,7 +167,7 @@ function Card(p: { hex: string }) {
         </div>
         <Show when={lands()}><p class="calc" style={{ 'text-align': 'center' }}>Lands in about {span(mins()! * 60)}, near {clock(lands()!)} on your clock, {utc(lands()!)} UTC</p></Show>
       </Show>
-      <div class="quad" style={{ 'margin-top': '6px' }}>
+      <div class="quad loose" style={{ 'margin-top': '6px' }}>
         <div><span>Height</span><b><Live v={c()?.ground ? 'ground' : feet() === null ? '–' : num(feet())} /><small>{c()?.ground ? '' : 'ft'}</small></b></div>
         <div><span>Over ground</span><b><Live v={num(speed())} /><small>kt{speed() ? `, ${num(speed()! * 1.852)} km/h` : ''}</small></b></div>
         <div><span>Climbs</span><b>{rate() === null ? '–' : Math.abs(rate()!) < 100 ? 'level' : `${rate()! > 0 ? '↑' : '↓'} ${num(Math.abs(rate()!))}`}<small>{rate() !== null && Math.abs(rate()!) >= 100 ? 'ft/min' : ''}</small></b></div>
@@ -175,9 +176,9 @@ function Card(p: { hex: string }) {
         <Show when={c()?.out != null}><div><span>Outside</span><b>{num(c()!.out)}<small>°C</small></b></div></Show>
       </div>
       <Show when={trail().length > 3}>
-        <div style={{ 'margin-top': '6px' }}><TimeChart title="Height since take-off" unit="ft" height={74} min={0} gap={1500} from={trail()[0][0]} to={Math.max(trail().at(-1)![0], trail()[0][0] + 600)} tracks={[{ name: 'Height', pts: trail().map((x): Pt => [x[0], x[3] / 0.3048]), area: true }]} fmt={(v) => num(Math.round(v / 100) * 100)} /></div>
+        <div style={{ 'margin-top': '6px' }}><TimeChart title="Height since take-off" unit="ft" height={74} min={0} gap={HOLE} from={trail()[0][0]} to={Math.max(trail().at(-1)![0], trail()[0][0] + 600)} tracks={[{ name: 'Height', pts: trail().map((x): Pt => [x[0], x[3] / 0.3048]), area: true }]} fmt={(v) => num(Math.round(v / 100) * 100)} /></div>
       </Show>
-      <p class="dim" style={{ 'margin-top': '4px', 'font-size': '10px' }}>{lost() && <span class="l2">{lost()} </span>}{c() ? `Heard ${ago(c()!.t - c()!.age, now())}${now() - c()!.t + c()!.age < 45 ? '' : ' ago'}, asked for again every 6 seconds.` : i() >= 0 ? `Last heard ${ago(f()!.t - f()!.age[i()], now())} ago. ${lost() ? '' : 'Asking for its place now.'}` : lost() ? '' : 'Asking for its place now.'}</p>
+      <p class="dim" style={{ 'margin-top': '4px', 'font-size': '10px' }}>{lost() && <span class="l2">{lost()} </span>}{c() ? `Heard ${ago(c()!.t - c()!.age, now())}${now() - c()!.t + c()!.age < 45 ? '' : ' ago'}, asked for again every 6 seconds.` : i() >= 0 ? `Last heard ${ago(f()!.t - f()!.age[i()], now())} ago. ${lost() ? '' : 'Asking for its place now.'}` : lost() ? '' : 'Asking for its place now.'}{stretches(trail(), HOLE).length > 1 ? ' Where the line is faint and dashed, no receiver heard it.' : ''}</p>
     </section>
   )
 }

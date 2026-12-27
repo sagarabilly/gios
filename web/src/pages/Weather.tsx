@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, Show } from 'solid-js'
 import type { Airports, Buoys, City, CityNow, Ev, Metar } from '../lib/types'
 import { airportName, inCountry } from '../lib/flying'
 import { compass, coords, km, measure, num, plural, signed, sky, span } from '../lib/fmt'
+import { unheard } from '../lib/spell'
 import { beat, boot, chooseCity, chooseEvent, city, cityNow, countryName, data, events, inScope, layers, none, now, place, rev, selected, setLayer, theatre, warners } from '../state'
 import { Badge, Choice, Key } from '../ui/bits'
 import { lookAt } from '../ui/Scope'
@@ -130,7 +131,7 @@ function Storm(p: { e: Ev }) {
   return (
     <button class="rel" style={{ display: 'grid', 'grid-template-columns': '1fr auto', gap: '2px 10px', width: '100%' }} aria-current={selected() === p.e.id} onClick={() => chooseEvent(p.e.id)}>
       <b class={`l${Math.max(1, p.e.level)}`} style={{ 'font-weight': 400, 'font-size': '14px' }}>{p.e.title}</b><b class="mono" style={{ 'font-size': '14px' }}>{measure(p.e)}</b>
-      <span class="dim">{p.e.why ?? 'No alert level'}{p.e.iso3 ? `. Nearest land ${countryName(p.e.iso3)}` : ''}</span><span class="dim mono">{span(now() - p.e.t0)} old</span>
+      <span class="dim">{p.e.why ?? 'No alert level'}{p.e.iso3 ? `. Nearest land ${countryName(p.e.iso3)}` : ''}</span><span class="dim mono">{unheard(p.e, now()) ? `last told ${span(unheard(p.e, now()))} ago` : `${span(now() - p.e.t0)} old`}</span>
       <Show when={next().length}><span class="calc" style={{ 'grid-column': '1 / -1' }}>Forecast track to {span(next()[next().length - 1].t - now())} ahead is drawn in magenta.</span></Show>
     </button>
   )

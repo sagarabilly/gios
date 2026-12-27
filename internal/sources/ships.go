@@ -1319,6 +1319,6 @@ func shipFeeds() []Source {
 		{ID: "portcalls", Name: "Arrivals at ports of Finland and Hong Kong", Org: "Fintraffic and Hong Kong Marine Department", Class: "official", Home: "https://www.mardep.gov.hk/en/public-services/enquiry-services/arrival-departure/index.html", Terms: "CC BY 4.0 and DATA.GOV.HK terms", Every: 10 * time.Minute, Demand: true, Fetch: fetchPortCalls},
 		{ID: "borders", Name: "Waits at US land borders", Org: "US Customs and Border Protection", Class: "official", Home: "https://bwt.cbp.gov/", Terms: "Public domain", Every: 15 * time.Minute, Demand: true,
 			Fetch: simple("https://bwt.cbp.gov/api/waittimes", parseBorders)},
-		{ID: "waterways", Name: "Water levels that freight depends on", Org: "Panama, German and US agencies", Class: "official", Home: "https://pancanal.com/en/", Terms: "Public data", Every: 3 * time.Hour, Fetch: fetchWaterways},
+		{ID: "waterways", Name: "Water levels that freight depends on", Org: "Panama Canal Authority, German Waterways Administration, US Geological Survey", Class: "official", Home: "https://pancanal.com/en/", Terms: "Public data", Every: 3 * time.Hour, Fetch: fetchWaterways},
 	}
 }

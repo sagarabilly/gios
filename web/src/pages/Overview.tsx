@@ -6,6 +6,7 @@ import { ago, airInk, aqi, clock, compass, describeAge, isoDay, localDay, measur
 import { moon, moonPath, nextMoon, nextPass, timed } from '../lib/heavens'
 import { homeCity, homeLand, nearHome } from '../lib/home'
 import { population, worldPopulation } from '../lib/people'
+import { unheard } from '../lib/spell'
 import { AMBER, INK, LEVEL_INK, RED } from '../lib/theme'
 import { isOn, toggle } from '../lib/tuner'
 import {
@@ -163,7 +164,7 @@ function Weather(p: { storm: Ev[]; flood: Ev[]; warn: Ev[]; drought: Ev[] }) {
   const ink = (l: Ev[]) => (l.some((e) => e.level === 3) ? 'l3' : bad(l) ? 'l2' : '')
   return (
     <Tile name="Storms and floods" page="weather">
-      <Show when={top()} fallback={<Kv k="Tropical cyclones" v={count(p.storm, 'storm')} />}>{(e) => <><button class={`big l${Math.max(1, e().level)} cut`} style={{ display: 'block', width: '100%', 'font-size': '14px' }} onClick={() => chooseEvent(e().id)}>{e().title.replace(/^(Tropical (Cyclone|Storm|Depression)|Typhoon|Hurricane) /, '')}</button><Kv k={`${plural(p.storm.length, 'cyclone')}, strongest`} v={measure(e())} /></>}</Show>
+      <Show when={top()} fallback={<Kv k="Tropical cyclones" v={count(p.storm, 'storm')} />}>{(e) => <><button class={`big l${Math.max(1, e().level)} cut`} style={{ display: 'block', width: '100%', 'font-size': '14px' }} onClick={() => chooseEvent(e().id)}>{e().title.replace(/^(Tropical (Cyclone|Storm|Depression)|Typhoon|Hurricane) /, '')}</button><Kv k={`${plural(p.storm.length, 'cyclone')}, ${unheard(e(), now()) ? `told ${span(unheard(e(), now()))} ago` : 'strongest'}`} v={measure(e())} /></>}</Show>
       <Kv k="Official warnings" v={theatre() && !warners().has(theatre()!) ? 'none received' : count(p.warn, 'weather')} title={theatre() && !warners().has(theatre()!) ? 'Nor ever before from this country, which may not share them' : undefined} ink={ink(p.warn)} go={() => setPage('weather')} />
       <Kv k="Floods" v={count(p.flood, 'flood')} ink={ink(p.flood)} go={() => setPage('weather')} />
       <Kv k="Droughts" v={count(p.drought, 'drought')} ink={ink(p.drought)} go={() => setPage('weather')} />

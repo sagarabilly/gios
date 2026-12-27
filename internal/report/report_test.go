@@ -393,6 +393,52 @@ func TestTheDayIsClosed(t *testing.T) {
 	}
 }
 
+// TestOpenEventsStayInTheReport: the last bulletin about a storm or a flood may
+// be older than the day the report tells of. While it is open, it goes on.
+func TestOpenEventsStayInTheReport(t *testing.T) {
+	const now = 1798149600
+	world, err := geo.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "gios.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var events []*model.Event
+	for _, e := range []struct {
+		name   string
+		kind   model.Kind
+		silent int64 // hours
+		open   bool
+	}{
+		{"Tropical Cyclone Ana", model.Storm, 30, true}, {"Tropical Cyclone Bob", model.Storm, 30, false}, {"Tropical Cyclone Cid", model.Storm, 10, false},
+		{"Flood in Peru", model.Flood, 90, true}, {"Flood in Chile", model.Flood, 90, false},
+	} {
+		events = append(events, &model.Event{ID: "gdacs:" + e.name, Src: "gdacs", Kind: e.kind, Title: e.name, T0: now - 6*86400, T1: now - e.silent*3600, Open: e.open, Geo: true, Lat: -15, Lon: -75, Mag: 65, Unit: "kts", Props: map[string]any{"alert": "orange"}})
+	}
+	if err := st.PutEvents(events); err != nil {
+		t.Fatal(err)
+	}
+	env := &sources.Env{HTTP: egress.New(), Geo: world, Store: st, Now: func() time.Time { return time.Unix(now, 0) }}
+	h := hub.New(env, t.Logf)
+	if err := h.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	p := &pack{h: h, env: env, now: now, from: now - 86400, n: map[string]int{}}
+	p.storms()
+	said := ""
+	for _, f := range p.facts {
+		said += f.Text + "\n"
+	}
+	for name, want := range map[string]bool{"Ana": true, "Bob": false, "Cid": true, "Peru": true, "Chile": false} {
+		if strings.Contains(said, name) != want {
+			t.Errorf("%s told: %v\n%s", name, !want, said)
+		}
+	}
+}
+
 // TestSilenceProvesNothing: GIOS may say that something did not happen only if
 // the feed that would have told it has answered lately.
 func TestSilenceProvesNothing(t *testing.T) {

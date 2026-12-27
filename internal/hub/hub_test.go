@@ -205,8 +205,8 @@ func TestLongSilentEventsAreOver(t *testing.T) {
 		return &event{ID: "eonet:" + id, Src: "eonet", Kind: kind, Title: id, Geo: true, Lat: 40, Lon: -100, T0: t0 - 90*day, T1: t0 - silent*day, Open: true}
 	}
 	for range 2 { // and each new delivery says so again
-		r.feed("eonet", false, e("old fire", model.Fire, 20), e("fire", model.Fire, 3), e("drought", model.Drought, 20))
-		for id, open := range map[string]bool{"old fire": false, "fire": true, "drought": true} {
+		r.feed("eonet", false, e("old fire", model.Fire, 20), e("fire", model.Fire, 3), e("drought", model.Drought, 20), e("storm", model.Storm, 1), e("old storm", model.Storm, 3))
+		for id, open := range map[string]bool{"old fire": false, "fire": true, "drought": true, "storm": true, "old storm": false} {
 			if got, _ := r.Event("eonet:" + id); got == nil || got.Open != open {
 				t.Errorf("%s: %+v", id, got)
 			}

@@ -9,7 +9,7 @@ import { merge } from '../src/lib/journal'
 import { pictureDate } from '../src/lib/overlays'
 import { borders, byFact, table } from '../src/lib/shading'
 import { sunAltitude, within } from '../src/lib/sphere'
-import { timeTicks } from '../src/lib/ticks'
+import { stretches, timeTicks } from '../src/lib/ticks'
 
 vi.hoisted(() => ((globalThis as any).matchMedia = () => ({ matches: false, addEventListener() {} })))
 const at = (iso: string) => Date.parse(iso) / 1000
@@ -128,6 +128,16 @@ describe('a time axis', () => {
   it('still counts in months and hours when there are few', () => {
     expect(timeTicks(at('2026-01-01T00:00Z'), at('2026-12-25T00:00Z'), 6).map((x) => x.label)).toEqual(['Feb', 'Apr', 'Jun', 'Aug', 'Oct', 'Dec'])
     expect(timeTicks(at('2026-12-25T01:00Z'), at('2026-12-25T07:00Z'), 6).map((x) => x.label)).toEqual(['01:00', '02:00', '03:00', '04:00', '05:00', '06:00', '07:00'].slice(0, 7))
+  })
+})
+
+describe('a line with holes in its record', () => {
+  it('is cut where nobody measured', () => {
+    expect(stretches([[0, 1], [10, 2], [20, 3], [90, 4], [100, 5], [500, 6]], 30)).toEqual([[[0, 1], [10, 2], [20, 3]], [[90, 4], [100, 5]], [[500, 6]]])
+  })
+  it('stays whole while the measurements come often enough', () => {
+    expect(stretches([[0, 1], [30, 2], [60, 3]], 30)).toHaveLength(1)
+    expect(stretches([], 30)).toEqual([])
   })
 })
 

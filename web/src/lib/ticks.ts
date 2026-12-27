@@ -30,6 +30,16 @@ export function timeTicks(from: number, to: number, most: number): { t: number; 
   for (let t = Math.ceil(from / step) * step; t <= to; t += step) out.push({ t, label: t % DAY === 0 ? utcDay(t) : utc(t) })
   return out
 }
+/** The stretches of a record without a hole of more than `gap` seconds. What happened in a hole nobody knows, so nothing is drawn there. */
+export function stretches<P extends readonly [t: number, ...rest: unknown[]]>(pts: readonly P[], gap: number): P[][] {
+  const out: P[][] = []
+  for (const q of pts) {
+    const run = out[out.length - 1]
+    if (run && q[0] - run[run.length - 1][0] <= gap) run.push(q)
+    else out.push([q])
+  }
+  return out
+}
 export function niceTicks(lo: number, hi: number, most: number): number[] {
   const raw = (hi - lo) / most || 1
   const mag = 10 ** Math.floor(Math.log10(raw))
