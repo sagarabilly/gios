@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -606,12 +607,13 @@ type Holiday struct {
 
 func ParseHolidays(b []byte) ([]Holiday, error) {
 	var in []struct {
-		Date    string
-		Local   string `json:"localName"`
-		Name    string
-		Country string `json:"countryCode"`
-		Global  bool
-		Types   []string
+		Date     string
+		Local    string `json:"localName"`
+		Name     string
+		Country  string `json:"countryCode"`
+		Global   bool
+		Counties []string
+		Types    []string
 	}
 	if err := json.Unmarshal(b, &in); err != nil {
 		return nil, fmt.Errorf("unexpected format: %w", err)
@@ -626,15 +628,20 @@ func ParseHolidays(b []byte) ([]Holiday, error) {
 		if strings.Contains("AU CA GB JM NZ US", cmp.Or(h.Country, "-")) && !strings.ContainsFunc(h.Local, func(r rune) bool { return r > 126 }) {
 			h.Name = cmp.Or(h.Local, h.Name)
 		}
-		if public && unix(h.Date) > 0 {
-			out = append(out, Holiday{h.Date, plain(h.Name, 80), plain(h.Local, 80), !h.Global})
+		x := Holiday{h.Date, plain(h.Name, 80), plain(h.Local, 80), !h.Global}
+		if h.Country == "GB" && len(h.Counties) == 4 { // England, Scotland, Wales and Northern Ireland
+			x.Parts = false
+		}
+		again := slices.ContainsFunc(out, func(o Holiday) bool { return o.Date == x.Date && o.Name == x.Name }) // for other states
+		if public && unix(h.Date) > 0 && !again {
+			out = append(out, x)
 		}
 	}
 	return out, nil
 }
 
 // FetchHolidays asks for one country's public holidays this year and next. The
-// service covers about half the world; an empty answer means it does not know.
+// service covers most of the world; an empty answer means it does not know.
 func FetchHolidays(ctx context.Context, env *Env, iso2 string) ([]Holiday, error) {
 	if len(iso2) != 2 || strings.ToUpper(iso2) != iso2 {
 		return nil, errors.New("not a country code")

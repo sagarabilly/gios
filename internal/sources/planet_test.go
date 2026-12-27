@@ -512,6 +512,12 @@ func TestHolidays(t *testing.T) {
 			t.Errorf("%s: %+v, %v", c[0], h, err)
 		}
 	}
+	h, err = ParseHolidays([]byte(`[{"date":"2027-01-01","name":"New Year's Day","countryCode":"GB","counties":["GB-ENG","GB-NIR","GB-SCT","GB-WLS"],"types":["Public"]},
+		{"date":"2027-01-02","name":"2 January","countryCode":"GB","counties":["GB-SCT"],"types":["Public"]},
+		{"date":"2027-04-26","name":"Anzac Day","countryCode":"AU","counties":["AU-NSW"],"types":["Public"]},{"date":"2027-04-26","name":"Anzac Day","countryCode":"AU","counties":["AU-ACT"],"types":["Public"]}]`))
+	if err != nil || len(h) != 3 || h[0].Parts || !h[1].Parts || !h[2].Parts {
+		t.Errorf("%+v, %v", h, err)
+	}
 }
 
 func TestVolcanoCameras(t *testing.T) {
