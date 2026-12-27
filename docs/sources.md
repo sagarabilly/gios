@@ -19,7 +19,7 @@ This list is written by `tools/sources.mjs` from the running program. The same l
 | [California ISO](https://www.caiso.com/todays-outlook/supply) | Electricity: California (every 10 minutes) | Public data |
 | [CelesTrak](https://celestrak.org/) | Satellite orbits (every 8 hours) | Free to use |
 | [CENACE](https://www.cenace.gob.mx/GraficaDemanda.aspx) | Electricity: Mexico (every 10 minutes) | Public data |
-| [CoinGecko](https://www.coingecko.com/) | 88 currencies, live (every 10 minutes) | Free for personal use; data provided by CoinGecko |
+| [CoinGecko](https://www.coingecko.com/) | Currencies of the world, live (every 10 minutes) | Free for personal use; data provided by CoinGecko |
 | [CoinGecko, prices of share tokens](https://www.coingecko.com/) | Share and fund prices (every 5 minutes) | Free for personal use; data provided by CoinGecko |
 | [Elexon](https://bmrs.elexon.co.uk/) | Electricity: Great Britain (every 5 minutes) | BMRS Data Licence |
 | [Energinet](https://www.energidataservice.dk/) | Electricity: Denmark (every 5 minutes) | Free to use, credit Energinet |
@@ -68,7 +68,7 @@ This list is written by `tools/sources.mjs` from the running program. The same l
 | [Open-Meteo](https://open-meteo.com/) | City weather (every hour), City baselines, past month (once, on the first start) | CC BY 4.0, non-commercial |
 | [Open-Meteo / Copernicus CAMS](https://open-meteo.com/) | City air quality (every 2 hours) | CC BY 4.0, non-commercial |
 | [OpenSky Network](https://opensky-network.org/) | Aircraft in flight (every 16 minutes) | Research and non-commercial |
-| [Panama, German and US agencies](https://pancanal.com/en/) | Water levels that freight depends on (every 3 hours) | Public data |
+| [Panama Canal Authority, German Waterways Administration, US Geological Survey](https://pancanal.com/en/) | Water levels that freight depends on (every 3 hours) | Public data |
 | [Power Grid Bangladesh](https://erp.powergrid.gov.bd/w/generations/view_generations) | Electricity: Bangladesh (every 30 minutes) | Public data |
 | Public broadcasters and newspapers | Headlines from 16 newsrooms (every 10 minutes) | Headline and link only |
 | [RTE](https://www.rte-france.com/en/eco2mix) | Electricity: France (every 15 minutes) | Etalab open licence |

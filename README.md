@@ -1,38 +1,74 @@
 # GIOS, the Global Intelligence Overseer System
 
-**One window that watches the whole planet.** Earthquakes, storms, floods, fires, volcanoes, air, flights, oceans, the sun, the internet, outbreaks and the news, live on a 3D globe.
+**One window that watches the whole planet.** Earthquakes, storms, fires, flights, ships, markets, power grids, air, oceans, the sun, the internet and the news, live on a 3D globe.
 
 ![The main screen: countries on the left, the globe with live events in the middle, instruments on the right](docs/gios.webp)
 
-GIOS reads 58 public feeds from 47 organisations, such as USGS, NASA, NOAA, the World Meteorological Organization and the World Bank. It keeps its own record, and it looks for relationships between events without claiming that one caused another.
+GIOS reads more than 100 live feeds from 86 organisations, such as USGS, NASA, NOAA, the World Meteorological Organization, the IMF and the World Bank. It keeps its own record, and it looks for relationships between events without claiming that one caused another.
 
 It is one program that runs on your own computer. **It is free, and it needs no account, no key and no cloud.**
 
 ## A look inside
 
-| Any country | Any of 144 cities |
+### Flights
+
+Follow any aircraft that is heard: where it came from, where it is going, when it lands, and the way it has flown. Faint dashes mean that nobody heard it there.
+
+![Qantas flight 1 on its way from Singapore to London, with its route on the globe and its height since take-off](docs/flights.webp)
+
+### Ships and trade
+
+| Ships, live | Straits, canals and ports |
+|---|---|
+| ![A cruise ship on its way to Tallinn, among cargo ships and tankers](docs/ships.webp) | ![The Strait of Hormuz on the globe, with its number of ships a day](docs/straits.webp) |
+| Cargo ships, tankers and ferries in the Baltic and off Norway as they move, with flag, size and destination. A free key adds most other coasts. | How many ships pass 28 straits and canals and call at nearly 2,000 ports, against what is usual. Here the Strait of Hormuz in December 2026: 4 ships a day instead of 89. |
+
+### Money and electricity
+
+| Markets | Power |
+|---|---|
+| ![Prices of shares, funds, raw materials and currencies](docs/markets.webp) | ![What electricity is made from in 18 grids](docs/power.webp) |
+| Shares, funds, metals, oil and currencies as they move, the opening hours of 52 exchanges, and the economy of every country. | What electricity is made from right now, in 18 grids from Brazil to Taiwan. |
+
+### Countries and cities
+
+| Any country | Any of its cities |
 |---|---|
 | ![Japan with its cities, their weather and air](docs/country.webp) | ![New York with rain radar, airports and live aircraft](docs/city.webp) |
-| Alerts, emergency numbers, travel advice, measured weather, headlines, and yearly figures with the country's rank. | Streets, rain radar for the past two hours, live aircraft, weather, air, and the nearest tide gauge. |
+| Alerts, emergency numbers, travel advice, measured weather, money, trade, headlines, and yearly figures with the country's rank. | Streets, rain radar for the past two hours, live aircraft, weather, air, and the nearest tide gauge. |
+
+GIOS watches the 12 countries with the most people closely, with 12 cities each. **Up to eight others can join them:** open a country and press Watch. Here it is the United Kingdom.
+
+![The United Kingdom with its cities, aircraft, currency, power grid and yearly figures](docs/watch.webp)
 
 | Whom to call, anywhere | Radio from around the world |
 |---|---|
 | ![Emergency numbers and travel advice for Japan](docs/safety.webp) | ![The list of radio stations](docs/radio.webp) |
 | Emergency numbers for 229 countries and territories, compared across official lists, with travel advice and holidays. | 45 checked public stations, and a community directory for every other country. It keeps playing while you look around. |
 
-| The sun and space weather | Flying weather |
+### Sky and planet
+
+| The sun and space weather | Airports |
 |---|---|
-| ![A picture of the sun, NOAA's scales and charts of the solar wind](docs/space.webp) | ![Airports sorted by the weather measured there](docs/flying.webp) |
+| ![A picture of the sun, NOAA's scales and charts of the solar wind](docs/space.webp) | ![Airports sorted by the weather measured there](docs/airports.webp) |
 | Sunspots, flares, solar wind, aurora, asteroids, rocket launches, and when the space station passes over you. | Weather measured at about 5,000 airports, forecasts, warnings to pilots, and delays at US airports. |
+
+**The planet from space:** 16 satellite layers for the globe, from sea temperature to lights at night, beside carbon dioxide, sea ice, El Niño, buoys and tide gauges.
+
+![Sea temperature laid over the globe, beside climate charts](docs/planet.webp)
+
+### What GIOS makes of it
 
 | Relationships, not causes | A situation report every day |
 |---|---|
 | ![Links between events, with the self-check of the engine](docs/found.webp) | ![The daily report, with a source behind every sentence](docs/report.webp) |
 | Every link is tested against chance and shown with the case for it and the case against it. | Written from plain facts with their sources. A free AI model on your own computer can write the prose. |
 
-**The planet from space:** 16 satellite layers for the globe, from sea temperature to lights at night, beside carbon dioxide, sea ice, El Niño, buoys and tide gauges.
+### Nine looks
 
-![Sea temperature laid over the globe, beside climate charts](docs/planet.webp)
+Press `T` to change how everything looks, or let GIOS follow the light or dark setting of your computer. Warnings keep their colours in every theme.
+
+![The main screen in all nine themes: Night deck, Daylight, Radar, Cyberpunk, Roses, Midnight rose, Blueprint, Sea chart and High contrast](docs/themes.webp)
 
 ## Start
 
@@ -44,10 +80,15 @@ You need Windows 10 or 11 with Microsoft Edge or Google Chrome, which draws the 
 Windows will warn about an unknown publisher, because the program is not signed. Each release lists the checksum of its file, or you can [build it yourself](#build-it-yourself).
 
 - **First launch:** GIOS also reads up to a year of history. That takes a few minutes and about 110 MB.
-- **After that** it uses about 17 MB an hour while it is open, plus the maps and satellite pictures you look at. Be careful on a phone connection.
+- **After that** it uses about 40 MB an hour while it is open, plus the maps and satellite pictures you look at. Be careful on a phone connection.
 - **Closing the window** stops everything. Starting GIOS twice opens a second view of the same data, for a second screen.
 - **Without internet** it opens with what it already knows and says what it cannot tell.
 - **Everything it knows** is in the `data` folder next to the program. Delete that folder to begin again.
+- **A new version** replaces `GIOS.exe`. Keep the `data` folder, and your history stays.
+
+### Optional: ships on most coasts
+
+Finland and Norway publish the positions of ships for everybody. For other coasts there are the volunteers of [aisstream.io](https://aisstream.io/), who share theirs with anyone who asks for a free key. Paste it under System, Settings. It stays on your computer and is sent to aisstream.io alone.
 
 ### Optional: the AI writer
 
@@ -68,25 +109,31 @@ It fetches llama.cpp and Qwen3-4B, both free and open source, about 2.5 GB, and 
 | `3` | Links | Relationships between events, and how they were tested |
 | `4` | Seismic | Earthquakes, tsunami bulletins, volcanoes and their cameras |
 | `5` | Weather | Cyclones with their forecast tracks, floods, droughts, warnings, seas |
-| `6` | Fire and air | Wildfires seen by satellite, air quality in 144 cities |
-| `7` | Flying | Airport weather, warnings to pilots, delays |
+| `6` | Fire and air | Wildfires seen by satellite, air quality in every watched city |
+| `F` | Flights | Aircraft in the air, arrivals and departures, alarm codes, military aircraft |
+| `7` | Airports | Weather at airports, warnings to pilots, delays |
+| `P` | Shipping | Ships, ports, straits, disrupted routes, rivers, waits at US borders |
 | `8` | Planet | Climate, ice, oceans, satellite layers, the whole Earth from 1.5 million km |
-| `9` | Space | Sun, solar wind, aurora, launches, asteroids, moon |
-| `0` | Society | Unrest, outbreaks, refugees, economy, what the world is reading |
-| `N` | Networks | Internet disruptions, software flaws that attackers use |
+| `9` | Space | Sun, solar wind, aurora, launches, asteroids, moon, contact with spacecraft |
+| `0` | Society | Unrest, outbreaks, refugees, what the world is reading |
+| `M` | Markets | Prices, exchanges, currencies, economies, interest rates, food prices |
+| `W` | Power | What electricity is made from, grid by grid |
+| `N` | Networks | Internet disruptions, trouble at 17 large online services, software flaws that attackers use |
 | `E` | Safety | Emergency numbers, travel advice, public holidays |
 | `R` | Radio | Public radio around the world |
 | `D` | Report | The daily situation report |
 | `L` | Log | Everything GIOS has done and noticed |
 | `S` | System | Every feed and its state, all traffic, settings |
 | `A` | About | What GIOS is, its limits, versions, licences and credits |
+| `T` | Themes | Nine looks |
 
-`/` goes to any country, city, airport, station or event. `Esc` steps back. The arrows, `+` and `-` move the globe. Drag the timeline below the globe to replay the past.
+`/` goes to any country, city, airport, flight, ship, share, currency, station or event. `Esc` steps back. The arrows, `+` and `-` move the globe. Drag the timeline below the globe to replay the past.
 
 ## Reading the screen
 
 - **White is measured or reported. Magenta is calculated or forecast.** City weather and air quality are magenta too, because they come from models.
 - **Cyan can be clicked.** Green is normal, amber means caution, red means warning.
+- Prices and traffic are blue when they rise and brown when they fall, with an arrow. A falling price is not an alarm.
 - The shape of a symbol says what kind of event it is, and its colour how serious it is, so nothing depends on colour alone.
 - **Silence is not calm.** A dark lamp means that the feeds answered and reported nothing. A hatched lamp means that GIOS cannot tell right now, because a feed has not answered lately.
 - An alert is judged by how things stand now. Smog that has eased is no longer red.
@@ -95,25 +142,33 @@ It fetches llama.cpp and Qwen3-4B, both free and open source, about 2.5 GB, and 
 
 On a busy planet something always happens after something else. So GIOS asks only questions that were fixed in advance, each with a documented mechanism. It tests every pair against chance, runs control questions that should find nothing, and shows what speaks against each link. It never says that one event caused another, and tests read its sentences to make sure.
 
+Prices and traffic are left out on purpose. They react to everything, so a search among them would always find something.
+
 [How it works, step by step](docs/links.md)
 
 ## What it cannot do
 
-- **It is not an emergency service.** Feeds can be late, wrong or missing. When safety is at stake, follow your local authorities.
+**It is not an emergency service.** Feeds can be late, wrong or missing. When safety is at stake, follow your local authorities.
+
 - **Emergency numbers can change.** They come from GOV.UK, the ITU, Wikidata and national pages, and were compared in December 2026. Where lists disagree, GIOS shows both.
-- Weather warnings are uneven. India, Pakistan, Nigeria, Brazil, Bangladesh, Ethiopia and Japan publish none through the worldwide feed GIOS uses. The country view says so.
-- Air quality comes from a global model, not from sensors in the street.
-- Civil unrest is coded by software from news text and can be misplaced or wrong. It never rises above the lowest alert level.
-- The aircraft shown are those that volunteers receive, so oceans and some countries look empty.
-- Rain radar covers only some regions, and an empty picture does not prove a dry sky.
-- Some questions about relationships need weeks or months of record before they can be answered.
-- Borders come from Natural Earth, which draws who controls land in practice. That is not a statement about who should.
+- **Share prices are those of tokens.** Stock exchanges sell their live prices. GIOS shows tokens that follow a share or a fund on a public market instead. They stay close to the real price while the exchange is open and can drift at night and at weekends. For countries without one there is the official share index by month, if there is any. Nothing here is advice.
+- **Aircraft are heard by volunteers,** so oceans and some countries look empty. The world picture is renewed every 16 minutes, a region that you zoom in on every 10 seconds, and the aircraft you follow every 6. Where it comes from and goes to is looked up by its call sign and can be wrong.
+- **Few airports publish a free board.** Hong Kong, Taoyuan and 16 airports in Norway do. Elsewhere GIOS works out arrivals and departures from the aircraft in the air, and shows them in magenta.
+- **Ships are live only where they are published,** see [above](#optional-ships-on-most-coasts). Ports and straits are counted by the IMF, about a week late.
+- **Weather warnings are uneven.** So far none has come from India, Pakistan, Nigeria, Brazil, Bangladesh, Ethiopia or Japan through the worldwide feed GIOS uses. The country view says so.
+- **Air quality** comes from a global model, not from sensors in the street.
+- **Civil unrest** is coded by software from news text and can be misplaced or wrong. It never rises above the lowest alert level.
+- **Rain radar** covers only some regions, and an empty picture does not prove a dry sky.
+- **Some questions about relationships** need weeks or months of record before they can be answered.
+- **Borders** come from Natural Earth, which draws who controls land in practice. That is not a statement about who should.
 
 ## Privacy and terms
 
-GIOS has no telemetry and no server of its own. It fetches public data over encrypted connections from a fixed list of hosts, at a set pace, and System, Traffic shows every one of them. Like any website, they see your internet address. The requests say nothing else about you. More in [SECURITY.md](SECURITY.md).
+GIOS has no telemetry and no server of its own. It fetches public data over encrypted connections from a fixed list of hosts, at a set pace, and System, Traffic shows every one of them. Like any website, they see your internet address and what is asked for, such as the map of a city or the place of a flight. The requests say nothing else about you. More in [SECURITY.md](SECURITY.md).
 
-**The data is for personal, non-commercial use.** Open-Meteo, OpenSky, IODA, RainViewer and the World Health Organization allow their free service only on that condition. [All sources and their terms](docs/sources.md)
+**The data is for personal, non-commercial use.** Open-Meteo, OpenSky, adsb.fi, CoinGecko, IODA, RainViewer and the World Health Organization allow their free service only on that condition. [All sources and their terms](docs/sources.md)
+
+GIOS does not store or show who owns an aircraft, and it leaves out sailing boats and pleasure craft.
 
 NASA's shared key allows few requests, so solar eruptions sometimes arrive late. A free key of your own from [api.nasa.gov](https://api.nasa.gov/) lifts that. Set it as the environment variable `NASA_API_KEY`.
 
@@ -136,8 +191,9 @@ It also builds on macOS and Linux: `npm ci && npx vite build` in `web`, then `go
 | `internal/fusion` | Merges reports of one event and judges how serious it is |
 | `internal/correlate` | The correlation engine and its self-tests |
 | `internal/report` | The daily report, the AI writer and its checker |
+| `internal/markets`, `aero` | Hours and holidays of the exchanges, and which flight goes where |
 | `internal/radio`, `safety` | Radio stations and their relay, emergency numbers |
-| `internal/hub`, `store`, `api`, `geo`, `journal`, `model` | Scheduling, database, local interface, maps, log, shared types |
+| `internal/hub`, `store`, `api`, `geo`, `journal`, `model` | Scheduling, database, local interface, countries and cities, log, shared types |
 | `web` | The interface: TypeScript, Solid and Three.js |
 | `tools` | Pictures of the interface, checks and prepared data |
 

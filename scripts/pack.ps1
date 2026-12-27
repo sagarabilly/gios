@@ -1,7 +1,7 @@
 # Packs a finished GIOS.exe for a release into bin\release: a zip, its checksum
 # and the notes, taken from CHANGELOG.md. The release workflow runs this.
 #
-#   scripts\pack.ps1 -Tag v2.0.0
+#   scripts\pack.ps1 -Tag v3.0.0
 
 param([Parameter(Mandatory)][string]$Tag)
 $ErrorActionPreference = 'Stop'

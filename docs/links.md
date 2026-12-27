@@ -21,6 +21,8 @@ Links come in four grades:
 | In sequence only | One came after the other, such as aftershocks. That alone means nothing |
 | Same story in the news | A headline appears to be about this event |
 
+Prices, flights, ships and power are shown beside the events, but the engine does not look at them. They react to everything and change every minute, so a search among them would always find something, and almost none of it would mean anything.
+
 The code is in [`internal/correlate`](../internal/correlate): the questions in `mechanisms.go`, the statistics in `stats.go`, the rules for wording in `language.go`.
 
 ## The daily report

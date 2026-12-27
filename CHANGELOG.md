@@ -1,5 +1,43 @@
 # Changelog
 
+## 3.0.0 (27 December 2026)
+
+Everything that moves: aircraft, ships, prices and power. Any country can join the list, and there are nine looks.
+
+### New pages
+
+- **Flights**: aircraft around the world with route, height, speed and landing time. Follow one, look up a flight number, see the busiest airports and airlines, aircraft with an alarm code, and military aircraft that show themselves. Arrivals and departures of 3,800 airports: the official board where there is a free one, worked out from the aircraft in the air elsewhere.
+- **Shipping**: ships live in the Baltic and off Norway, ships that report the weather on all oceans, 28 straits and canals, 2,000 ports, disrupted routes, rivers that carry freight, and waits at the borders of the United States. A free key of your own adds ships on most other coasts.
+- **Markets**: shares, funds, metals, oil, gas and currencies as they move, hours and holidays of 52 exchanges, exchange rates of 200 countries with up to 20 years of history, forecasts and monthly figures of economies, interest rates, food prices and business headlines.
+- **Power**: what electricity is made from right now, in 18 grids.
+- **Networks** also shows the state of 17 large online services, and **Space** the antennas that are talking to spacecraft.
+
+### Any country
+
+- Up to eight countries can join the twelve on the list, each with the weather and air of its largest cities, what is usual there, alerts and news.
+- The view of a country also shows its currency, exchange, trade at sea, flights on their way and power grid, and how far its clock is from yours.
+- A country that has never sent an official warning is told apart from one where all is calm.
+
+### Nine looks
+
+- Night deck, Daylight, Radar, Cyberpunk, Roses, Midnight rose, Blueprint, Sea chart and High contrast. GIOS can also follow the light or dark setting of the computer.
+
+### Everywhere
+
+- The daily report and the log follow markets, trade, power and online services.
+- The search finds flights, ships, ports, straits, shares, currencies, exchanges, power grids and themes.
+- The page Flying is now called Airports.
+
+### Corrected
+
+- Right after the start, some new events could be lost, because two parts of the program wrote to the database at the same moment. They now take turns.
+- The date beside a local clock was the date in UTC.
+- A cyclone that nobody has reported on for two days is over, even if its source still lists it. The daily report names storms and floods that are still open even if the last bulletin is more than a day old.
+- The shading in charts no longer covers hours without measurements.
+- Aircraft over a city come from adsb.fi, with a daily limit. Version 2 could ask adsb.lol more often than its free service allows.
+- Without internet the header says so within seconds, old figures say how old they are, and aircraft of hours ago are no longer drawn as if they were still flying. The Planet page can be opened before its data has arrived.
+- Memory no longer grows with every place, event and forecast that is opened.
+
 ## 2.0.0 (25 December 2026)
 
 A denser interface, and much more to see in it.

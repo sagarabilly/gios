@@ -1,6 +1,6 @@
 name: Release
 
-# Pushing a tag such as v2.0.0 tests, builds and publishes GIOS.exe.
+# Pushing a tag such as v3.0.0 tests, builds and publishes GIOS.exe.
 on:
   push:
     tags: ['v*']

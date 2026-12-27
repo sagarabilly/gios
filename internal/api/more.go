@@ -25,7 +25,7 @@ import (
 )
 
 // Version is the release this program belongs to.
-const Version = "2.0.0"
+const Version = "3.0.0"
 
 // This file holds what is fetched only when somebody opens it: one country's
 // guide, one earthquake's assessment, one airport's forecast.

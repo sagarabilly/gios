@@ -10,6 +10,7 @@ test('one version everywhere', () => {
   expect(JSON.parse(read('web/package.json')).version).toBe(version)
   expect(JSON.parse(read('web/package-lock.json')).version).toBe(version)
   expect(/^## ([\d.]+)/m.exec(read('CHANGELOG.md'))[1]).toBe(version)
+  expect(version.startsWith(/\['(\d+\.\d+)', /.exec(read('web/src/lib/project.ts'))[1]), 'the About page does not say what is new').toBe(true)
   const b = readFileSync(new URL('../../cmd/gios/rsrc_windows_amd64.syso', import.meta.url))
   const details = b.toString('utf16le') + b.subarray(1).toString('utf16le') // wherever the words begin
   expect(details.includes(version), 'the details of GIOS.exe name another version: run node tools/icon.mjs').toBe(true)
@@ -25,8 +26,9 @@ test('every package inside the program has its licence in the notices', () => {
 
 test('every feed is credited in the source list', () => {
   const list = read('docs/sources.md')
-  const orgs = new Set([...read('internal/sources/registry.go').matchAll(/Org: "([^"]+)"/g)].map((m) => m[1]))
-  expect(orgs.size).toBeGreaterThan(40)
+  const code = readdirSync(new URL('../../internal/sources', import.meta.url)).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go')).map((f) => read(`internal/sources/${f}`)).join('\n')
+  const orgs = new Set([...code.matchAll(/Org: "([^"]+)"/g)].map((m) => m[1]))
+  expect(orgs.size).toBeGreaterThan(60)
   for (const org of orgs) expect(list, `${org}: run node tools/sources.mjs`).toContain(org)
   for (const [org] of JSON.parse(read('web/src/lib/credits.json'))) expect(list).toContain(org)
 })
