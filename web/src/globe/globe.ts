@@ -528,7 +528,7 @@ export class Globe {
     const fix = new Float32Array(n * 4)
     const more = new Float32Array(n * 2)
     for (let i = 0; i < n; i++) {
-      fix.set([f.lat[i], f.lon[i], f.trk[i], f.spd[i]], i * 4)
+      fix.set([f.lat[i], f.lon[i], f.trk[i], f.spd[i] ?? 0], i * 4)
       more[i * 2] = f.age[i]
       more[i * 2 + 1] = f.hex[i] === this.pickedPlane ? 1 : f.sq[i] ? 2 : 0
     }
@@ -536,7 +536,7 @@ export class Globe {
   }
   planeAt(i: number): [number, number] {
     const f = this.fleet!
-    return travel(f.lat[i], f.lon[i], f.trk[i], (Math.min(1800, Date.now() / 1000 - f.t + f.age[i]) * f.spd[i]) / 1000)
+    return travel(f.lat[i], f.lon[i], f.trk[i], (Math.min(1800, Date.now() / 1000 - f.t + f.age[i]) * (f.spd[i] ?? 0)) / 1000)
   }
   choosePlane(hex: string | null) {
     this.pickedPlane = hex

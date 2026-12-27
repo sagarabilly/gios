@@ -74,15 +74,15 @@ export interface Feed {
 }
 export interface HostUse { host: string; org: string; for: string; requests: number; cost: number; daily: number; bytes: number; errors: number; lastCode: number; lastAt: number }
 
-type N = number | null
+export type N = number | null
 export interface CityNow {
   id: number; t: number; temp: N; feels: N; rh: N; rain: N; code: N; cloud: N; press: N; wind: N; dir: N; day: N
   aqi: N; pm25: N; pm10: N; o3: N; no2: N; so2: N; co: N; dust: N; uv: N; norm: N; aqNorm: N
 }
 export interface Stats { facts: Record<string, { v: number; y: number }>; history?: [number, number][] }
-/** Aircraft of the whole world, column by column. */
+/** Aircraft of the whole world, column by column. Heights and speeds are null where a plane sends none. */
 export interface Fleet {
-  t: number; hex: string[]; call: string[]; from: string[]; lat: number[]; lon: number[]; alt: number[]; spd: number[]; trk: number[]; vs: number[]; age: number[]; sq: string[]
+  t: number; hex: string[]; call: string[]; from: string[]; lat: number[]; lon: number[]; alt: N[]; spd: N[]; trk: number[]; vs: number[]; age: number[]; sq: string[]
   org: string[]; dst: string[]; ports: Record<string, Airport>; lines: Record<string, string>
 }
 export type Series = Record<string, [number, number][]>
@@ -184,7 +184,7 @@ export interface Waterway { id: string; name: string; iso3: string; lat: number;
 
 export interface Airport { icao: string; iata?: string; name: string; city?: string; iso2?: string; lat: number; lon: number; ft?: number }
 export interface Airline { icao: string; iata?: string; name: string }
-export interface Seen { hex: string; call: string; type?: string; reg?: string; fl: number; gs: N; trk: N; vs: N; lat: number; lon: number; age: number; emerg?: boolean; mil?: boolean; sq?: string; org?: string; dst?: string }
+export interface Seen { hex: string; call: string; type?: string; reg?: string; fl: N; gs: N; trk: N; vs: N; lat: number; lon: number; age: number; emerg?: boolean; mil?: boolean; sq?: string; org?: string; dst?: string }
 export interface Sky { t: number; ac: Seen[]; ports: Record<string, Airport> }
 export interface Plane {
   t: number; hex: string; heard: boolean; call: string; type?: string; about?: string; reg?: string; year?: string; ground?: boolean; ft: N; set?: N; gs: N; mach?: N; trk: N; vs: N; wind?: N; dir?: N; out?: N

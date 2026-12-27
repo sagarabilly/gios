@@ -68,8 +68,8 @@ describe('prices', () => {
 })
 
 /** A list with these planes, seen at T. */
-function fleet(...l: Partial<Record<'hex' | 'call' | 'org' | 'dst', string> & Record<'lat' | 'lon' | 'alt' | 'spd' | 'trk' | 'vs' | 'age', number>>[]): Fleet {
-  const col = <V,>(k: string, or: V) => l.map((p) => ((p as Record<string, V>)[k] ?? or))
+function fleet(...l: Partial<Record<'hex' | 'call' | 'org' | 'dst', string> & Record<'lat' | 'lon' | 'trk' | 'vs' | 'age', number> & Record<'alt' | 'spd', number | null>>[]): Fleet {
+  const col = <V,>(k: string, or: V) => l.map((p) => (k in p ? (p as Record<string, V>)[k] : or))
   return {
     t: T, hex: col('hex', 'aaaaaa'), call: col('call', ''), from: l.map(() => ''), lat: col('lat', 0), lon: col('lon', 0), alt: col('alt', 11000), spd: col('spd', 230), trk: col('trk', 0), vs: col('vs', 0),
     age: col('age', 0), sq: l.map(() => ''), org: col('org', ''), dst: col('dst', ''), ports: PORTS, lines: { ANA: 'All Nippon Airways' },
@@ -96,6 +96,18 @@ describe('aircraft', () => {
     expect([20, 60].map((s) => air.landed(f, 4, T + s))).toEqual([false, true])
     expect([0, 1, 2, 3].map((i) => air.landed(f, i, T + 60))).toEqual([false, false, false, false])
     expect([0, 1, 2, 3].map((i) => air.landed(f, i, T + 900))).toEqual([true, false, false, false])
+  })
+  it('leaves unknown what a plane does not tell', () => {
+    const f = fleet({ alt: null, spd: 200, vs: -8, lat: 35.4, lon: 139.8, dst: 'RJTT' }, { alt: 3000, spd: null, trk: 90 }, { alt: 0, spd: 70 })
+    expect([0, 1, 2].map((i) => air.pace(f, i, ' ↓'))).toEqual([['389 kt'], ['9,800 ft ↓'], ['0 ft ↓', '136 kt']])
+    expect([air.feetOf(null), air.knots(null)]).toEqual(['–', '–'])
+    expect(air.untilLanding(100, null)).toBeNull()
+    expect(air.untilLanding(100, 200, null)).toBe(air.untilLanding(100, 200))
+    expect(air.landed(f, 0, T + 900)).toBe(false) // it may just as well be passing over at 11 km
+    expect(air.reckon(f, 1, T + 600)).toEqual([0, 0]) // nobody knows how far it has come
+    const near: Sky = { t: T, ac: [{ hex: 'x', call: 'GBSLK', fl: null, gs: null, trk: null, vs: null, lat: 51, lon: 0, age: 1 }], ports: {} }
+    const all = air.blend(undefined, { sky: near, lat: 51, lon: 0 }, T)!
+    expect([all.alt[0], all.spd[0]]).toEqual([null, null])
   })
   it('lays exact heights over the rounded ones of the way flown', () => {
     const at = (t: number, m: number): [number, number, number, number, number] => [T + t, 45, 9, m, 0]

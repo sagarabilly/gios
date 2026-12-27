@@ -6,7 +6,7 @@ import { cover, type Box } from '../lib/cover'
 import { change, trading } from '../lib/market'
 import { complete, parts, PLACE, size, SOURCES } from '../lib/power'
 import { against, empty, lately } from '../lib/sea'
-import { code, feetOf, knots } from '../lib/sky'
+import { code, pace } from '../lib/sky'
 import { bearing, dot, RAD, subsolar, travel, vec, EARTH_KM, type V3 } from '../lib/sphere'
 import { alpha, calm, mix, pen } from '../lib/theme'
 import { crewed } from './sats'
@@ -500,7 +500,7 @@ export class Hud {
   }
   private level(i: number) {
     const f = this.g.fleet!
-    return `${feetOf(f.alt[i])} ft${f.vs[i] > 1.5 ? ' ↑' : f.vs[i] < -1.5 ? ' ↓' : ''}  ${knots(f.spd[i])} kt`
+    return pace(f, i, f.vs[i] > 1.5 ? ' ↑' : f.vs[i] < -1.5 ? ' ↓' : '').join('  ')
   }
   /** Three short lines beside an aircraft or ship, tied to it as on a radar screen. */
   private block([x, y]: readonly number[], a: string, b: string, d: string, on = false): boolean {

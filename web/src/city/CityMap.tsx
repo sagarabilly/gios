@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from 'solid-js'
-import type { Airports, City, Ev, Gauge, Metar, Peak } from '../lib/types'
+import type { Airports, City, Ev, Gauge, Metar, Peak, Seen, Sky } from '../lib/types'
 import { ago, compass, coords, describeAge, eruption, measure, num, span, utc } from '../lib/fmt'
 import { CATEGORY, weatherWords } from '../lib/flying'
 import { cover, type Box } from '../lib/cover'
@@ -11,10 +11,9 @@ import { Choice, Glyph, Key } from '../ui/bits'
 import { Rain, RAIN_INK, frames as askFrames, type Frame } from './rain'
 import { latOf, lonOf, pxPerKm, Streets, TILE, worldX, worldY, type View } from './streets'
 
-interface Craft { hex: string; call: string; type: string; reg: string; fl: number | null; gs: number; trk: number; vs: number; lat: number; lon: number }
 /** Something that is always there: an airport with its report, a tide gauge, a volcano. */
 interface Post { form: 'port' | 'gauge' | 'peak'; lat: number; lon: number; code: string; name: string; about: string; ink: string }
-type Hit = { craft: Craft } | { ev: Ev } | { post: Post }
+type Hit = { craft: Seen } | { ev: Ev } | { post: Post }
 const RANGES = [5, 10, 25, 50, 100, 200] as const
 
 /** The city as a pilot would see it: range rings, streets, traffic and hazards. */
@@ -25,7 +24,7 @@ export function CityMap(p: { c: City }) {
   const [drawn, setDrawn] = createSignal(0)
   const [tip, setTip] = createSignal<{ hit: Hit; x: number; y: number } | null>(null)
   const [traffic, setTraffic] = createSignal(true)
-  const [craft, setCraft] = createSignal<{ t: number; ac: Craft[] } | null>(null)
+  const [craft, setCraft] = createSignal<Sky | null>(null)
   const [quiet, setQuiet] = createSignal(false)
   const trails = new Map<string, [number, number, number][]>()
   const streets = new Streets(() => setDrawn((n) => n + 1))
@@ -121,7 +120,7 @@ export function CityMap(p: { c: City }) {
     let stop = false
     const ask = async () => {
       if (document.hidden) return
-      const d = await get<{ t: number; ac: Craft[] }>(`/api/city/${id}/traffic`).catch(() => null)
+      const d = await get<Sky>(`/api/city/${id}/traffic`).catch(() => null)
       if (stop) return
       setQuiet(!d)
       if (!d) return
@@ -136,7 +135,7 @@ export function CityMap(p: { c: City }) {
     const t = setInterval(ask, 10000)
     onCleanup(() => ((stop = true), clearInterval(t)))
   })
-  const placeOf = (a: Craft): [number, number] => travel(a.lat, a.lon, a.trk, (a.gs * 1.852 * Math.min(40, Math.max(0, Date.now() / 1000 - (craft()?.t ?? 0)))) / 3600)
+  const placeOf = (a: Seen): [number, number] => travel(a.lat, a.lon, a.trk ?? 0, ((a.gs ?? 0) * 1.852 * Math.min(40, Math.max(0, Date.now() / 1000 - (craft()?.t ?? 0)))) / 3600)
 
   const near = createMemo(() => activeAll().filter((e) => e.geo && e.kind !== 'news' && kindOn(e.kind) && e.level >= minLevel() && distance(p.c.lat, p.c.lon, e.lat, e.lon) < 600))
   const raw = binary('fires')
@@ -333,7 +332,7 @@ export function CityMap(p: { c: City }) {
       }
       c.save()
       c.translate(x, y)
-      c.rotate((a.trk * Math.PI) / 180)
+      c.rotate(((a.trk ?? 0) * Math.PI) / 180)
       c.beginPath() // a swept-wing silhouette, nose up
       for (const [i, q] of [[0, -8], [1.5, -4], [1.5, -1.5], [8, 3], [8, 5], [1.5, 2.6], [1.2, 6], [3.6, 8], [3.6, 9.2], [0, 8.2], [-3.6, 9.2], [-3.6, 8], [-1.2, 6], [-1.5, 2.6], [-8, 5], [-8, 3], [-1.5, -1.5], [-1.5, -4]].entries()) i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])
       c.closePath()
@@ -344,7 +343,7 @@ export function CityMap(p: { c: City }) {
       c.fill()
       c.restore()
       c.textAlign = 'left'
-      const fl = a.fl === null || a.fl === undefined ? 'ground' : `${String(Math.max(0, a.fl)).padStart(3, '0')}${a.vs > 250 ? '↑' : a.vs < -250 ? '↓' : ''}`
+      const rate = a.vs ?? 0, fl = `${a.fl === null ? '' : String(a.fl).padStart(3, '0')}${rate > 250 ? '↑' : rate < -250 ? '↓' : ''}`
       if (free(x + 11, y - 14, 58, 26)) {
         c.font = '700 10.5px "B612 Mono"'
         text(c, a.call || a.reg || a.hex, x + 12, y - 7, pen.ink)
@@ -491,9 +490,9 @@ export function CityMap(p: { c: City }) {
         <div class="sheet tip" role="status" style={{ left: `${Math.min(t().x + 16, size().w - 312)}px`, top: `${t().y > size().h - 130 ? t().y - 96 : t().y + 14}px` }}>
           <Show when={'post' in t().hit && (t().hit as { post: Post }).post}>{(q) => <><b>{q().name}</b><div class="dim">{q().about}</div><div class="dim">{num(distance(p.c.lat, p.c.lon, q().lat, q().lon))} km from the city</div></>}</Show>
           <Show when={'ev' in t().hit && (t().hit as { ev: Ev }).ev} fallback={
-            <For each={'craft' in t().hit ? [(t().hit as { craft: Craft }).craft] : []}>{(a) => (
+            <For each={'craft' in t().hit ? [(t().hit as { craft: Seen }).craft] : []}>{(a) => (
               <><b class="mono">{a.call || 'No callsign'}</b> <span class="dim">{[a.type, a.reg].filter(Boolean).join(', ')}</span>
-                <div class="dim">{a.fl == null ? 'on the ground' : `${num(Math.max(0, a.fl) * 100)} ft`}, {num(a.gs)} kt, heading {String(Math.round(a.trk)).padStart(3, '0')}°{Math.abs(a.vs) > 100 ? `, ${a.vs > 0 ? 'climbing' : 'descending'} ${num(Math.abs(a.vs))} ft/min` : ''}</div></>
+                <div class="dim">{[a.fl !== null && `${num(a.fl * 100)} ft`, a.gs !== null && `${num(a.gs)} kt`, a.trk !== null && `heading ${String(Math.round(a.trk)).padStart(3, '0')}°`, a.vs !== null && Math.abs(a.vs) > 100 && `${a.vs > 0 ? 'climbing' : 'descending'} ${num(Math.abs(a.vs))} ft/min`].filter(Boolean).join(', ')}</div></>
             )}</For>
           }>{(e) => <><div style={{ display: 'flex', gap: '7px', 'align-items': 'center' }}><span class={`l${e().level}`}><Glyph kind={e().kind} size={15} /></span><b>{e().title}</b></div><div class="dim">{[measure(e()), describeAge(e(), time()), `${num(distance(p.c.lat, p.c.lon, e().lat, e().lon))} km from the city`].filter(Boolean).join(', ')}</div></>}</Show>
         </div>

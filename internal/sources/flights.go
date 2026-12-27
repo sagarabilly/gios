@@ -25,20 +25,20 @@ import (
 // Fleet is a column-oriented snapshot of aircraft, which is a third the size
 // of a list of objects.
 type Fleet struct {
-	T     int64     `json:"t"`
-	Hex   []string  `json:"hex"` // the address of its transponder
-	Call  []string  `json:"call"`
-	From  []string  `json:"from"` // country of registration
-	Lat   []float64 `json:"lat"`
-	Lon   []float64 `json:"lon"`
-	Alt   []float64 `json:"alt"` // metres
-	Speed []float64 `json:"spd"` // m/s
-	Track []float64 `json:"trk"`
-	Climb []float64 `json:"vs"` // m/s
-	Age   []int64   `json:"age"`
-	Code  []string  `json:"sq"`  // 7500, 7600 or 7700, and nothing for any other code
-	Org   []string  `json:"org"` // where the flight begins and ends, by the table of known routes
-	Dst   []string  `json:"dst"`
+	T     int64      `json:"t"`
+	Hex   []string   `json:"hex"` // the address of its transponder
+	Call  []string   `json:"call"`
+	From  []string   `json:"from"` // country of registration
+	Lat   []float64  `json:"lat"`
+	Lon   []float64  `json:"lon"`
+	Alt   []*float64 `json:"alt"` // metres, null where a plane does not tell
+	Speed []*float64 `json:"spd"` // m/s
+	Track []float64  `json:"trk"`
+	Climb []float64  `json:"vs"` // m/s
+	Age   []int64    `json:"age"`
+	Code  []string   `json:"sq"`  // 7500, 7600 or 7700, and nothing for any other code
+	Org   []string   `json:"org"` // where the flight begins and ends, by the table of known routes
+	Dst   []string   `json:"dst"`
 
 	Ports map[string]*aero.Airport `json:"ports"` // the airports named above
 	Lines map[string]string        `json:"lines"` // airlines by the first three letters of a call sign
@@ -46,6 +46,42 @@ type Fleet struct {
 
 // Alarms are the transponder codes that ask for attention.
 var Alarms = map[string]string{"7500": "unlawful interference", "7600": "radio failure", "7700": "emergency"}
+
+// sent returns the first of these values that a plane has sent. No height or
+// speed is below zero: heights are worked out from the air pressure of an
+// average day, and when the pressure is high, a plane that is about to land
+// says that it is below the sea.
+func sent(values ...any) *float64 {
+	for _, v := range values {
+		if n, ok := v.(float64); ok {
+			n = max(0, n)
+			return &n
+		}
+	}
+	return nil
+}
+
+// scaled gives a value in another unit, in whole numbers. What is unknown stays
+// unknown.
+func scaled(v *float64, by float64) *float64 {
+	if v == nil {
+		return nil
+	}
+	return ptr(whole(*v * by))
+}
+
+// flies tells whether a plane is in the air that does not say so by a height.
+// At the gate the height is often missing too.
+func flies(height, metresPerSecond *float64) bool {
+	return height != nil || metresPerSecond != nil && *metresPerSecond > 30
+}
+
+// lost tells that a plane does not know where it is. Where GPS is jammed or
+// faked, jets report that they stand still at 11 km, often several of them at
+// the same spot. Only balloons are that slow, and they are higher up.
+func lost(height, metresPerSecond *float64) bool {
+	return height != nil && *height > 6000 && *height < 16000 && metresPerSecond != nil && *metresPerSecond < 50
+}
 
 // leg looks up where a flight is going and keeps the airports for the reader.
 func leg(ports map[string]*aero.Airport, call string, lat, lon, track float64) (from, to string) {
@@ -79,9 +115,12 @@ func ParseOpenSky(b []byte) (*Fleet, error) {
 		if grounded || age > 60 {
 			continue
 		}
-		alt := val(s[7])
-		if s[7] == nil {
-			alt = val(s[13])
+		alt, speed := sent(s[7], s[13]), sent(s[9])
+		if !flies(alt, speed) || lost(alt, speed) {
+			continue
+		}
+		if alt != nil && *alt > 22000 && speed != nil && *speed > 60 {
+			alt = nil // misread: nothing but a balloon is up there
 		}
 		call, code := str(s[1]), ""
 		if len(s) > 14 && Alarms[str(s[14])] != "" {
@@ -93,7 +132,7 @@ func ParseOpenSky(b []byte) (*Fleet, error) {
 		}
 		f.Hex, f.Call, f.From = append(f.Hex, str(s[0])), append(f.Call, call), append(f.From, str(s[2]))
 		f.Lat, f.Lon = append(f.Lat, round(val(s[6]), 3)), append(f.Lon, round(val(s[5]), 3))
-		f.Alt, f.Speed = append(f.Alt, math.Round(max(0, alt))), append(f.Speed, math.Round(val(s[9])))
+		f.Alt, f.Speed = append(f.Alt, scaled(alt, 1)), append(f.Speed, scaled(speed, 1))
 		f.Track, f.Climb = append(f.Track, math.Round(val(s[10]))), append(f.Climb, round(val(s[11]), 1))
 		f.Age, f.Code = append(f.Age, age), append(f.Code, code)
 		f.Org, f.Dst = append(f.Org, from), append(f.Dst, to)
@@ -173,7 +212,8 @@ type heard struct {
 	About    string   `json:"desc"`
 	Reg      string   `json:"r"`
 	Year     string   `json:"year"`
-	Alt      any      `json:"alt_baro"`
+	Alt      any      `json:"alt_baro"` // feet, or "ground"
+	AltGPS   any      `json:"alt_geom"`
 	GS       *float64 `json:"gs"`
 	Mach     *float64 `json:"mach"`
 	Track    *float64 `json:"track"`
@@ -192,12 +232,12 @@ type heard struct {
 	Flags    int      `json:"dbFlags"`
 }
 
-// height is in feet; planes on the ground say "ground" instead. All heights are
-// worked out from the air pressure of an average day. When the pressure is
-// high, a plane that is about to land says that it is below the sea.
-func (a heard) height() (ft float64, airborne bool) {
-	ft, airborne = a.Alt.(float64)
-	return max(0, ft), airborne
+// height is in feet, and nil where the plane does not tell.
+func (a heard) height() (ft *float64, ground bool) {
+	if a.Alt == "ground" {
+		return nil, true
+	}
+	return sent(a.Alt, a.AltGPS), false
 }
 
 func (a heard) climb() *float64 { return cmp.Or(a.VS, a.VSGeo) }
@@ -219,7 +259,7 @@ type craft struct {
 	Call  string   `json:"call"`
 	Type  string   `json:"type"`
 	Reg   string   `json:"reg"`
-	FL    float64  `json:"fl"` // hundreds of feet
+	FL    *float64 `json:"fl"` // hundreds of feet
 	GS    *float64 `json:"gs"`
 	Track *float64 `json:"trk"`
 	VS    *float64 `json:"vs"`
@@ -243,11 +283,11 @@ type Sky struct {
 func skyOf(list []heard, t int64) *Sky {
 	out := &Sky{T: t, AC: []craft{}, Ports: map[string]*aero.Airport{}}
 	for _, a := range list {
-		alt, airborne := a.height()
-		if a.Lat == nil || a.Lon == nil || !airborne {
+		alt, ground := a.height()
+		if a.Lat == nil || a.Lon == nil || ground || !flies(alt, scaled(a.GS, 0.5144)) {
 			continue
 		}
-		c := craft{Hex: a.Hex, Call: strings.TrimSpace(a.Flight), Type: a.Type, Reg: a.Reg, FL: math.Round(alt / 100), GS: a.GS, Track: a.Track, VS: a.climb(), Lat: *a.Lat, Lon: *a.Lon, Age: round(a.Seen, 1), Emerg: a.alarmed(), Mil: a.Flags&1 == 1}
+		c := craft{Hex: a.Hex, Call: strings.TrimSpace(a.Flight), Type: a.Type, Reg: a.Reg, FL: scaled(alt, 0.01), GS: a.GS, Track: a.Track, VS: a.climb(), Lat: *a.Lat, Lon: *a.Lon, Age: round(a.Seen, 1), Emerg: a.alarmed(), Mil: a.Flags&1 == 1}
 		if a.alarmed() {
 			c.Code = a.Code
 		}
@@ -297,7 +337,7 @@ type Plane struct {
 	Reg     string          `json:"reg"`
 	Year    string          `json:"year,omitempty"`
 	Ground  bool            `json:"ground,omitempty"`
-	Feet    float64         `json:"ft"`
+	Feet    *float64        `json:"ft"`
 	Set     *float64        `json:"set,omitempty"` // the height the autopilot is told to hold
 	GS      *float64        `json:"gs"`
 	Mach    *float64        `json:"mach,omitempty"`
@@ -319,8 +359,8 @@ type Plane struct {
 }
 
 func planeOf(a heard, t int64) *Plane {
-	ft, airborne := a.height()
-	p := &Plane{T: t, Hex: a.Hex, Heard: true, Call: strings.TrimSpace(a.Flight), Type: a.Type, About: plain(a.About, 60), Reg: a.Reg, Year: a.Year, Ground: !airborne, Feet: ft, Set: a.Set, GS: a.GS, Mach: a.Mach, Track: a.Track, VS: a.climb(),
+	ft, ground := a.height()
+	p := &Plane{T: t, Hex: a.Hex, Heard: true, Call: strings.TrimSpace(a.Flight), Type: a.Type, About: plain(a.About, 60), Reg: a.Reg, Year: a.Year, Ground: ground, Feet: ft, Set: a.Set, GS: a.GS, Mach: a.Mach, Track: a.Track, VS: a.climb(),
 		Wind: a.Wind, From: a.WindFrom, Out: a.Out, Lat: a.Lat, Lon: a.Lon, Age: a.Seen, Code: a.Code, Alarm: Alarms[a.Code], Mil: a.Flags&1 == 1}
 	if p.Lat == nil && a.Last != nil {
 		p.Lat, p.Lon = &a.Last.Lat, &a.Last.Lon
@@ -387,13 +427,12 @@ func parsePath(body []byte) (*Path, error) {
 		t, ok1 := p[0].(float64)
 		lat, ok2 := p[1].(float64)
 		lon, ok3 := p[2].(float64)
-		alt, _ := p[3].(float64)
-		ground := 0.0
+		alt, ground := sent(p[3]), 0.0
 		if g, _ := p[5].(bool); g {
 			ground = 1
 		}
-		if ok1 && ok2 && ok3 {
-			out.Line = append(out.Line, [5]float64{t, lat, lon, max(0, alt), ground})
+		if ok1 && ok2 && ok3 && alt != nil {
+			out.Line = append(out.Line, [5]float64{t, lat, lon, *alt, ground})
 		}
 	}
 	out.Line = steady(out.Line)

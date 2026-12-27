@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -43,11 +44,11 @@ func TestAircraftNearby(t *testing.T) {
 	if len(s.AC) != 4 { // the fifth stands on the ground
 		t.Fatalf("%d aircraft", len(s.AC))
 	}
-	if a := s.AC[0]; a.Call != "SJV908" || a.Type != "A320" || a.FL != 268 || *a.VS != 1088 || a.Org != "WIII" || s.Ports[a.Dst] == nil || a.Emerg || a.Mil {
+	if a := s.AC[0]; a.Call != "SJV908" || a.Type != "A320" || *a.FL != 268 || *a.VS != 1088 || a.Org != "WIII" || s.Ports[a.Dst] == nil || a.Emerg || a.Mil {
 		t.Errorf("%+v", a)
 	}
 	p := planeOf(l[0], 1)
-	if !p.Heard || p.About != "AIRBUS A-320" || p.Reg != "PK-SAG" || p.Feet != 26825 || *p.Set != 36000 || *p.Out != -20 || p.Airline == nil || p.Airline.ICAO != "SJV" || len(p.Route) < 2 || p.Org != "WIII" {
+	if !p.Heard || p.About != "AIRBUS A-320" || p.Reg != "PK-SAG" || *p.Feet != 26825 || *p.Set != 36000 || *p.Out != -20 || p.Airline == nil || p.Airline.ICAO != "SJV" || len(p.Route) < 2 || p.Org != "WIII" {
 		t.Errorf("%+v", p)
 	}
 	if p := planeOf(l[4], 1); !p.Ground {
@@ -107,21 +108,69 @@ func TestAirportBoards(t *testing.T) {
 // is below the sea.
 func TestNoPlaneFliesBelowTheSea(t *testing.T) {
 	f, err := ParseOpenSky([]byte(`{"time":1000,"states":[["06a1b2","QTR5U   ","Qatar",998,998,51.55,25.3,-68.58,false,70,160,-3.3,null,null,null,false,0]]}`))
-	if err != nil || len(f.Alt) != 1 || f.Alt[0] != 0 {
+	if err != nil || len(f.Alt) != 1 || *f.Alt[0] != 0 {
 		t.Errorf("the picture of the world has it at %+v, %v", f, err)
 	}
 	l, err := parseHeard([]byte(`{"ac":[{"hex":"06a1b2","flight":"QTR5U","alt_baro":-225,"lat":25.3,"lon":51.55,"gs":136,"track":160,"seen_pos":1}]}`))
 	if err != nil || len(l) != 1 {
 		t.Fatal(l, err)
 	}
-	if p := planeOf(l[0], 1000); p.Feet != 0 || p.Ground {
-		t.Errorf("the followed plane is at %v feet, on the ground: %v", p.Feet, p.Ground)
+	if p := planeOf(l[0], 1000); *p.Feet != 0 || p.Ground {
+		t.Errorf("the followed plane is at %v feet, on the ground: %v", *p.Feet, p.Ground)
 	}
-	if s := skyOf(l, 1000); len(s.AC) != 1 || s.AC[0].FL != 0 {
+	if s := skyOf(l, 1000); len(s.AC) != 1 || *s.AC[0].FL != 0 {
 		t.Errorf("the picture from near has %+v", s.AC)
 	}
 	p, err := parsePath([]byte(`{"icao24":"06a1b2","callsign":"QTR5U","path":[[900,25.4,51.5,304,160,false],[990,25.31,51.55,-304,160,false]]}`))
 	if err != nil || len(p.Line) != 2 || p.Line[1][3] != 0 {
+		t.Errorf("its way is %+v, %v", p, err)
+	}
+}
+
+// What a plane does not tell stays unknown, and is no nought. Without a height
+// it flies if it moves like a plane.
+func TestAHeightThatNobodySentIsUnknown(t *testing.T) {
+	state := func(call string, height, gps, speed any) []any {
+		return []any{"06a1b2", call, "Qatar", 998, 998, 96.11, 16.98, height, false, speed, 160, 0, nil, gps, nil, false, 0}
+	}
+	body, _ := json.Marshal(map[string]any{"time": 1000, "states": [][]any{
+		state("ABY970", nil, nil, 200),       // in the air, and its height is missing
+		state("DAL9937", nil, nil, 0),        // at the gate
+		state("KLM1", nil, 9000, 230),        // its height by GPS
+		state("AFR2", 3000, 3100, nil),       // no speed
+		state("AIC2356", 10972.8, 10012, 13), // its GPS is jammed
+		state("HBAL846", 20360, 21320, 2),    // a balloon
+		state("TTW253", 36850, 36636, 194),   // misread
+	}})
+	f, err := ParseOpenSky(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal([]any{f.Call, f.Alt, f.Speed})
+	if want := `[["ABY970","KLM1","AFR2","HBAL846","TTW253"],[null,9000,3000,20360,null],[200,230,null,2,194]]`; string(b) != want {
+		t.Errorf("the picture of the world:\n%s\nwant\n%s", b, want)
+	}
+
+	l, err := parseHeard([]byte(`{"ac":[
+		{"hex":"400001","flight":"GBSLK","lat":51.5,"lon":0.1,"gs":82,"seen_pos":3},
+		{"hex":"400002","flight":"GPARK","lat":51.5,"lon":0.1,"gs":3,"seen_pos":3},
+		{"hex":"400003","flight":"GGPS","alt_geom":4200,"lat":51.5,"lon":0.1,"seen_pos":3},
+		{"hex":"400004","flight":"GTAXI","alt_baro":"ground","lat":51.5,"lon":0.1,"gs":12,"seen_pos":3}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := skyOf(l, 1000)
+	if len(s.AC) != 2 || s.AC[0].Call != "GBSLK" || s.AC[0].FL != nil || s.AC[1].Call != "GGPS" || *s.AC[1].FL != 42 {
+		t.Errorf("the picture from near has %+v", s.AC)
+	}
+	if p := planeOf(l[0], 1000); p.Ground || p.Feet != nil {
+		t.Errorf("a plane that sends no height stands on the ground: %+v", p)
+	}
+	if p := planeOf(l[3], 1000); !p.Ground {
+		t.Error("a plane that taxies flies")
+	}
+	p, err := parsePath([]byte(`{"icao24":"06a1b2","callsign":"QTR5U","path":[[900,25.4,51.5,3040,160,false],[950,25.35,51.52,null,160,false],[990,25.31,51.55,2740,160,false]]}`))
+	if err != nil || len(p.Line) != 2 || p.Line[1][3] != 2740 {
 		t.Errorf("its way is %+v, %v", p, err)
 	}
 }

@@ -108,7 +108,7 @@ function Find() {
               <b class="mono" style={{ 'font-size': '13px' }}>{ticket(x.call, x.airline) || x.call}</b>
               <span class="cut fill">{x.airline?.name}{x.route.length ? <span class="dim"> {x.route.map((a) => a.city || a.name).join(' to ')}</span> : ''}</span>
               <Show when={x.plane} fallback={<span class="dim">not in the air, or not heard</span>}>{(p) => (
-                <><span>{p().ground ? 'on the ground' : `${num(p().ft)} ft, ${num(p().gs)} kt`}</span><Key onPress={() => choosePlane(p().hex, p().lat !== null ? [p().lat!, p().lon!] : null)}>Show it</Key></>
+                <><span>{p().ground ? 'on the ground' : [p().ft !== null && `${num(p().ft)} ft`, p().gs !== null && `${num(p().gs)} kt`].filter(Boolean).join(', ') || 'in the air'}</span><Key onPress={() => choosePlane(p().hex, p().lat !== null ? [p().lat!, p().lon!] : null)}>Show it</Key></>
               )}</Show>
             </div>
           )}</For>
@@ -126,8 +126,9 @@ function Card(p: { hex: string }) {
   const call = () => c()?.call || (i() >= 0 ? f()!.call[i()] : '')
   const line = () => c()?.airline ?? (i() >= 0 && f()!.lines[call().slice(0, 3)] ? { icao: '', name: f()!.lines[call().slice(0, 3)] } : null)
   const way = createMemo(() => { now(); return course() })
-  const speed = () => c()?.gs ?? (i() >= 0 ? f()!.spd[i()] / 0.514444 : null)
-  const feet = () => (c() ? c()!.ft : i() >= 0 ? f()!.alt[i()] / 0.3048 : null)
+  const per = (v: number | null, unit: number) => (v === null ? null : v / unit)
+  const speed = () => c()?.gs ?? (i() >= 0 ? per(f()!.spd[i()], 0.514444) : null)
+  const feet = () => (c() ? c()!.ft : i() >= 0 ? per(f()!.alt[i()], 0.3048) : null)
   const rate = () => (c() ? c()!.vs : i() >= 0 ? (f()!.vs[i()] / 0.3048) * 60 : null)
   const track = () => (c() ? c()!.trk : i() >= 0 ? f()!.trk[i()] : null)
   const gone = () => { const w = way(); return w.at && w.from ? distance(...w.at, w.from.lat, w.from.lon) : null }
@@ -168,8 +169,8 @@ function Card(p: { hex: string }) {
         <Show when={lands()}><p class="calc" style={{ 'text-align': 'center' }}>Lands in about {soon(mins()!)}, near {clock(lands()!)} on your clock, {utc(lands()!)} UTC</p></Show>
       </Show>
       <div class="quad loose" style={{ 'margin-top': '6px' }}>
-        <div><span>Height</span><b><Live v={c()?.ground ? 'ground' : feet() === null ? '–' : num(feet())} /><small>{c()?.ground ? '' : 'ft'}</small></b></div>
-        <div><span>Over ground</span><b><Live v={num(speed())} /><small>kt{speed() ? `, ${num(speed()! * 1.852)} km/h` : ''}</small></b></div>
+        <div><span>Height</span><b><Live v={c()?.ground ? 'ground' : feet() === null ? '–' : num(feet())} /><small>{c()?.ground || feet() === null ? '' : 'ft'}</small></b></div>
+        <div><span>Over ground</span><b><Live v={num(speed())} /><small>{speed() === null ? '' : `kt, ${num(speed()! * 1.852)} km/h`}</small></b></div>
         <div><span>Climbs</span><b>{rate() === null ? '–' : Math.abs(rate()!) < 100 ? 'level' : `${rate()! > 0 ? '↑' : '↓'} ${num(Math.abs(rate()!))}`}<small>{rate() !== null && Math.abs(rate()!) >= 100 ? 'ft/min' : ''}</small></b></div>
         <div><span>Heading</span><b>{track() === null ? '–' : `${String(Math.round(track()!) || 360).padStart(3, '0')}°`}<small>{track() === null ? '' : compass(track()!)}</small></b></div>
         <Show when={c()?.wind != null}><div title="Worked out by the aircraft itself"><span>Wind up there</span><b>{num(c()!.wind)}<small>kt from {compass(c()!.dir ?? 0)}</small></b></div></Show>
@@ -261,10 +262,10 @@ function Departures() {
     for (let i = 0; i < end.length; i++) {
       if (end[i] !== icao()) continue
       const d = distance(...reckon(f, i, t), lat, lon)
-      const m = way() === 'in' ? untilLanding(d, f.spd[i], f.alt[i]) : -(d * 1000) / Math.max(150, f.spd[i]) / 60
+      const m = way() === 'in' ? untilLanding(d, f.spd[i], f.alt[i]) : -(d * 1000) / Math.max(150, f.spd[i] ?? 0) / 60
       if (m === null) continue
       const p = f.ports[far[i]], line = f.lines[f.call[i].slice(0, 3)] ?? ''
-      out.push({ t: t + m * 60, no: f.call[i], line, city: p?.city || p?.name || '', place: code(p), state: way() === 'in' ? `in ${span(m * 60)}` : `${span(-m * 60)} ago`, look: 'calc', at: `${feetOf(f.alt[i])} ft`, hex: f.hex[i], calc: true })
+      out.push({ t: t + m * 60, no: f.call[i], line, city: p?.city || p?.name || '', place: code(p), state: way() === 'in' ? `in ${span(m * 60)}` : `${span(-m * 60)} ago`, look: 'calc', at: f.alt[i] === null ? '' : `${feetOf(f.alt[i])} ft`, hex: f.hex[i], calc: true })
     }
     return out.sort((a, b) => (way() === 'in' ? a.t - b.t : b.t - a.t))
   })
@@ -366,7 +367,7 @@ function Special() {
     <table class="rows" style={{ 'margin-top': '3px' }}>
       <thead><tr><th>Call sign</th><th class="fit">Type</th><th class="fit">Registration</th><th>Over</th><th class="n fit">Feet</th><th class="n fit">Knots</th><th class="n fit">Heard</th></tr></thead>
       <tbody><For each={p.s?.ac.slice(0, 120)} fallback={<tr><td colspan="7" class="dim all">{asleep(...p.off) ? 'Not known right now: the feed has not answered lately.' : p.s ? p.empty : 'Not received yet.'}</td></tr>}>{(a: Seen) => (
-        <tr class="go" aria-selected={plane() === a.hex} title={ALARM[a.sq ?? '']} onClick={() => choosePlane(a.hex, [a.lat, a.lon])}><td class="cut"><button class={a.emerg ? 'l2' : 'pick'}>{a.call || 'none sent'}{a.sq ? `, code ${a.sq}` : ''}</button></td><td class="fit code">{a.type}</td><td class="fit code">{a.reg}</td><td class="cut dim">{over(a.lat, a.lon)}</td><td class="n fit">{num(a.fl * 100)}</td><td class="n fit">{num(a.gs)}</td><td class="n fit dim">{ago(p.s!.t - a.age, now())}</td></tr>
+        <tr class="go" aria-selected={plane() === a.hex} title={ALARM[a.sq ?? '']} onClick={() => choosePlane(a.hex, [a.lat, a.lon])}><td class="cut"><button class={a.emerg ? 'l2' : 'pick'}>{a.call || 'none sent'}{a.sq ? `, code ${a.sq}` : ''}</button></td><td class="fit code">{a.type}</td><td class="fit code">{a.reg}</td><td class="cut dim">{over(a.lat, a.lon)}</td><td class="n fit">{num(a.fl === null ? null : a.fl * 100)}</td><td class="n fit">{num(a.gs)}</td><td class="n fit dim">{ago(p.s!.t - a.age, now())}</td></tr>
       )}</For></tbody>
     </table>
   )

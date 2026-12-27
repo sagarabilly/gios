@@ -7,7 +7,7 @@ import { countdown, timed } from '../lib/heavens'
 import { bell, change, trading } from '../lib/market'
 import { complete, lowCarbon, parts, size, SOURCES } from '../lib/power'
 import { against, classOf, empty, goalOf, KINDS, kindOf, lately, lies, NAV, ships } from '../lib/sea'
-import { ALARM, feetOf, knots, rowOf, sky as fleet } from '../lib/sky'
+import { ALARM, pace, rowOf, sky as fleet } from '../lib/sky'
 import { distance, EARTH_KM } from '../lib/sphere'
 import type { Globe, Target } from '../globe/globe'
 import { Tide } from '../pages/Closer'
@@ -65,7 +65,7 @@ export function Tip(p: { t: Target; globe: Globe | null }) {
             <Show when={i() >= 0} fallback={<b>Aircraft</b>}>
               <b class="mono">{f()!.call[i()] || f()!.reg[i()] || 'No call sign'}</b> <span class="dim">{f()!.lines[f()!.call[i()].slice(0, 3)]}</span>
               <Show when={way()}><div>{way()}</div></Show>
-              <div class="dim">{[`${feetOf(f()!.alt[i()])} ft`, `${knots(f()!.spd[i()])} kt`, f()!.type[i()] || (f()!.from[i()] && `registered in ${f()!.from[i()]}`)].filter(Boolean).join(', ')}</div>
+              <div class="dim">{[...pace(f()!, i()), f()!.type[i()] || (f()!.from[i()] && `registered in ${f()!.from[i()]}`)].filter(Boolean).join(', ')}</div>
               <Show when={ALARM[f()!.sq[i()]]}>{(a) => <div class="l2">{a()}</div>}</Show>
               <div class="go">Click to see where it goes</div>
             </Show>

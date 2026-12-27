@@ -3,7 +3,7 @@
  * somebody looks from near, and one aircraft in all its detail.
  */
 import { batch, createEffect, createMemo, createRoot, createSignal, on, onCleanup } from 'solid-js'
-import type { Airport, Fleet, Hubs, Path, Plane, Sky } from './types'
+import type { Airport, Fleet, Hubs, N, Path, Plane, Sky } from './types'
 import { boot, data, get, live, now, wall } from '../state'
 import { plane } from './chosen'
 import { num, span } from './fmt'
@@ -49,7 +49,7 @@ function every(ms: number, ask: () => Promise<void>) {
 
 /** Where a plane of the list is at time t, if it has kept its course. */
 export function reckon(f: Fleet, i: number, t = Date.now() / 1000): [number, number] {
-  return travel(f.lat[i], f.lon[i], f.trk[i], (Math.max(0, Math.min(1800, t - f.t + f.age[i])) * f.spd[i]) / 1000)
+  return travel(f.lat[i], f.lon[i], f.trk[i], (Math.max(0, Math.min(1800, t - f.t + f.age[i])) * (f.spd[i] ?? 0)) / 1000)
 }
 
 /**
@@ -79,7 +79,7 @@ export function blend(f: Fleet | undefined, a: Around | null, t: number): Craft 
   }
   for (const c of near?.sky.ac ?? []) {
     const i = of.get(c.hex)
-    out.hex.push(c.hex); out.call.push(c.call); out.from.push(i === undefined ? '' : f!.from[i]); out.lat.push(c.lat); out.lon.push(c.lon); out.alt.push(Math.max(0, c.fl ?? 0) * 100 * FT); out.spd.push((c.gs ?? 0) * KT)
+    out.hex.push(c.hex); out.call.push(c.call); out.from.push(i === undefined ? '' : f!.from[i]); out.lat.push(c.lat); out.lon.push(c.lon); out.alt.push(c.fl === null ? null : c.fl * 100 * FT); out.spd.push(c.gs === null ? null : c.gs * KT)
     out.trk.push(c.trk ?? 0); out.vs.push(((c.vs ?? 0) * FT) / 60); out.age.push(t0 - near!.sky.t + c.age); out.sq.push(c.sq ?? ''); out.org.push(c.org ?? ''); out.dst.push(c.dst ?? ''); out.type.push(c.type ?? ''); out.reg.push(c.reg ?? ''); out.mil.push(!!c.mil)
   }
   return out
@@ -91,7 +91,7 @@ function patch(f: Craft, c: Plane): Craft {
   if (i >= 0 && f.age[i] < f.t - c.t + c.age) return f
   const put = <T>(l: T[], v: T) => { const o = l.slice(); o[n] = v; return o }
   return {
-    ...f, hex: put(f.hex, c.hex), call: put(f.call, c.call || f.call[n] || ''), from: put(f.from, f.from[n] ?? ''), lat: put(f.lat, c.lat!), lon: put(f.lon, c.lon!), alt: put(f.alt, (c.ft ?? 0) * FT), spd: put(f.spd, (c.gs ?? 0) * KT),
+    ...f, hex: put(f.hex, c.hex), call: put(f.call, c.call || f.call[n] || ''), from: put(f.from, f.from[n] ?? ''), lat: put(f.lat, c.lat!), lon: put(f.lon, c.lon!), alt: put(f.alt, c.ft === null ? null : c.ft * FT), spd: put(f.spd, c.gs === null ? null : c.gs * KT),
     trk: put(f.trk, c.trk ?? f.trk[n] ?? 0), vs: put(f.vs, ((c.vs ?? 0) * FT) / 60), age: put(f.age, f.t - c.t + c.age), sq: put(f.sq, ALARM[c.sq ?? ''] ? c.sq! : ''), org: put(f.org, c.org ?? f.org[n] ?? ''), dst: put(f.dst, c.dst ?? f.dst[n] ?? ''),
     type: put(f.type, c.type ?? f.type[n] ?? ''), reg: put(f.reg, c.reg ?? f.reg[n] ?? ''), mil: put(f.mil, !!c.mil), ports: { ...f.ports, ...Object.fromEntries((c.route ?? []).map((a) => [a.icao, a])) },
   }
@@ -172,8 +172,9 @@ createRoot(() => createEffect(on([plane, live], ([hex, isLive]) => {
         setLost(p.heard ? '' : 'No receiver hears it right now.')
         if (!p.heard) return
         setCraft(p)
-        const t = Math.round(p.t - p.age)
-        if (p.lat !== null && p.lon !== null && t > (since.at(-1)?.[0] ?? 0)) since.push([t, p.lat, p.lon, Math.round((p.ft ?? 0) * FT), p.ground ? 1 : 0])
+        // On the ground it no longer tells its height, and is as high as its airport.
+        const t = Math.round(p.t - p.age), m = p.ft !== null ? Math.round(p.ft * FT) : p.ground ? trail().at(-1)?.[3] : undefined
+        if (p.lat !== null && p.lon !== null && m !== undefined && t > (since.at(-1)?.[0] ?? 0)) since.push([t, p.lat, p.lon, m, p.ground ? 1 : 0])
         join()
       })
     } catch (e) {
@@ -206,9 +207,9 @@ export function course(): { at: [number, number] | null; from: Airport | null; t
  * an approach is never straight before the plane is low and near, and one that
  * has just left will still get faster: a jet cruises at about 230 metres a second.
  */
-export function untilLanding(km: number, metresPerSecond: number, metres = 11000): number | null {
-  if (metresPerSecond < 40) return null
-  const slow = Math.min(km, 120), detour = km < 40 ? 3 * Math.min(1, metres / 2000) ** 2 : 3
+export function untilLanding(km: number, metresPerSecond: N, height: N = null): number | null {
+  if (metresPerSecond === null || metresPerSecond < 40) return null
+  const metres = height ?? 11000, slow = Math.min(km, 120), detour = km < 40 ? 3 * Math.min(1, metres / 2000) ** 2 : 3
   const cruise = km > 250 && metres < 8000 && metresPerSecond > 95 ? Math.max(metresPerSecond, 225) : metresPerSecond
   return ((km - slow) * 1000) / cruise / 60 + (slow * 1000) / Math.min(metresPerSecond, 125) / 60 + detour
 }
@@ -217,7 +218,7 @@ export const soon = (minutes: number) => (minutes < 1.5 ? '1 min' : span(minutes
 /** Whether a plane of the list must have landed since it was heard, so that it does not fly on past its goal. */
 export function landed(f: Fleet, i: number, t: number): boolean {
   const p = f.ports[f.dst[i]]
-  if (!p || f.alt[i] > 4500 || f.vs[i] > 1) return false
+  if (!p || (f.alt[i] ?? 11000) > 4500 || f.vs[i] > 1) return false
   const left = untilLanding(distance(f.lat[i], f.lon[i], p.lat, p.lon), f.spd[i], f.alt[i])
   return left !== null && left < 25 && t - f.t + f.age[i] > left * 60
 }
@@ -231,5 +232,7 @@ export function ticket(call: string, line?: { iata?: string } | null): string {
   return n && line?.iata ? `${line.iata}${n[1]}` : ''
 }
 export const ALARM: Record<string, string> = { '7500': 'Transponder set to 7500, the code for unlawful interference', '7600': 'Transponder set to 7600, the code for radio failure', '7700': 'Transponder set to 7700, the code for an emergency' }
-export const knots = (ms: number) => num(ms / KT)
-export const feetOf = (m: number) => num(Math.round(m / FT / 100) * 100)
+export const knots = (ms: N) => num(ms === null ? null : ms / KT)
+export const feetOf = (m: N) => num(m === null ? null : Math.round(m / FT / 100) * 100)
+/** Height and speed, as far as the plane tells them. */
+export const pace = (f: Fleet, i: number, arrow = '') => [f.alt[i] === null ? '' : `${feetOf(f.alt[i])} ft${arrow}`, f.spd[i] === null ? '' : `${knots(f.spd[i])} kt`].filter(Boolean)
