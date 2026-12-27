@@ -10,7 +10,7 @@ import { distance } from '../lib/sphere'
 import { stretches } from '../lib/ticks'
 import { asleep, beat, boot, city, countryName, data, fed, get, live, now, place, setPage, theatre } from '../state'
 import { TimeChart, type Pt } from '../ui/chart'
-import { Choice, Key, Live, Out, sorted, Th, type Order } from '../ui/bits'
+import { Choice, Key, lines, Live, Out, sorted, Th, type Order } from '../ui/bits'
 import { fitAll, lookAt } from '../ui/Scope'
 
 const VIEWS: readonly (readonly [AirView, string])[] = [['air', 'In the air'], ['board', 'Airport board'], ['busy', 'Busiest'], ['special', 'Alarms and military']]
@@ -190,7 +190,7 @@ function List(p: { rows: number[] }) {
   const f = sky
   const [order, setOrder] = createSignal<Order<Col>>(['left', 1])
   const [q, setQ] = createSignal('')
-  const [most, setMost] = createSignal(40)
+  const [most, setMost] = createSignal(lines())
   createEffect(on([theatre, city], () => setMost(40), { defer: true }))
   const name = (x: string) => f()?.ports[x]?.city || f()?.ports[x]?.name || ''
   const line = (i: number) => f()!.lines[f()!.call[i].slice(0, 3)] ?? ''

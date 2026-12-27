@@ -8,7 +8,7 @@ import { distance } from '../lib/sphere'
 import { pen } from '../lib/theme'
 import { asleep, city, countryName, data, feeds, now, place, setPage, theatre } from '../state'
 import { Spark, TimeChart, type Pt } from '../ui/chart'
-import { Choice, Key, Live, Out, sorted, Th, type Order } from '../ui/bits'
+import { Choice, Key, lines, Live, Out, sorted, Th, type Order } from '../ui/bits'
 import { lookAt } from '../ui/Scope'
 
 const VIEWS: readonly (readonly [SeaView, string])[] = [['ships', 'Ships'], ['ports', 'Ports'], ['straits', 'Straits'], ['land', 'Rivers and borders']]
@@ -39,7 +39,7 @@ function Fleet() {
   const wx = data<WxShips>('wxships')
   const [q, setQ] = createSignal('')
   const [only, setOnly] = createSignal<number | null>(null)
-  const [most, setMost] = createSignal(40)
+  const [most, setMost] = createSignal(lines())
   const [order, setOrder] = createSignal<Order<Col>>(['len', -1])
   const world = () => feeds.find((f) => f.id === 'ships-world')
   createEffect(on([theatre, city, only], () => setMost(40), { defer: true }))
@@ -129,7 +129,7 @@ function Harbours() {
   const trade = data<Trade>('trade')
   const calls = data<PortCall[]>('portcalls')
   const [q, setQ] = createSignal('')
-  const [most, setMost] = createSignal(40)
+  const [most, setMost] = createSignal(lines())
   const [order, setOrder] = createSignal<Order<PCol>>(['week', -1])
   const chosen = () => { const i = harbour() ? (ports()?.id.indexOf(harbour()!) ?? -1) : -1; return i < 0 ? null : i }
   const rows = createMemo(() => {

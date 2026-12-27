@@ -5,6 +5,9 @@ import { LEVELS } from '../lib/fmt'
 import { calm } from '../lib/theme'
 import { boot } from '../state'
 
+/** How many lines of a long list fill the window, from 40 up. */
+export const lines = () => Math.max(40, Math.ceil((innerHeight - 260) / 185) * 10)
+
 export function Glyph(p: { kind: Kind; size?: number }) {
   return (
     <svg class="glyph" width={p.size ?? 16} height={p.size ?? 16} viewBox="0 0 24 24" aria-hidden="true">

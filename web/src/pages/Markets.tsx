@@ -8,7 +8,7 @@ import { pen } from '../lib/theme'
 import { timeTicks } from '../lib/ticks'
 import { asleep, beat, boot, chooseTheatre, countryName, data, get, now, place, theatre } from '../state'
 import { TimeChart, type Pt } from '../ui/chart'
-import { Choice, Key, Live, Out, sorted, Th, useWidth, type Order } from '../ui/bits'
+import { Choice, Key, lines, Live, Out, sorted, Th, useWidth, type Order } from '../ui/bits'
 import { Cell, Move } from '../ui/quote'
 import { lookAt } from '../ui/Scope'
 
@@ -250,6 +250,7 @@ function Economies() {
   const of = (f: Forecast | undefined, k: keyof Forecast, y = year()) => f?.[k]?.find((x) => x[0] === y)?.[1] ?? null
   const years = createMemo(() => [...new Set(Object.values(outlook()?.of ?? {}).slice(0, 12).flatMap((f) => (f.growth ?? []).map((x) => x[0])))].sort())
   const own = createMemo(() => new Set(boot()?.theatres.map((t) => t.iso3)))
+  const most = lines()
   const key = (iso: string): string | number | null => {
     const [k] = order(), f = outlook()?.of[iso]
     return k === 'name' ? countryName(iso) : k === 'rate' ? (policy()?.[iso]?.rate ?? null) : k === 'money' ? gained(day()?.[iso], day()?.[iso]?.year) : of(f, k)
@@ -257,7 +258,7 @@ function Economies() {
   const rows = createMemo(() => {
     const w = q().trim().toLowerCase()
     const l = sorted(Object.keys(outlook()?.of ?? {}).filter((iso) => countryName(iso) && (!w || `${countryName(iso)} ${iso}`.toLowerCase().includes(w))), key, order()[1])
-    return w || all() ? l : l.slice(0, 40)
+    return w || all() ? l : l.slice(0, most)
   })
   const head = (k: Col, name: string, title?: string, first: 1 | -1 = -1) => <Th k={k} by={order()} onSort={setOrder} first={first} class={k === 'name' ? '' : 'n fit'} title={title}>{name}</Th>
   return (
@@ -281,7 +282,7 @@ function Economies() {
             )
           }}</For></tbody>
         </table>
-        <Show when={!q()}><div class="row" style={{ 'margin-top': '5px' }}><Key onPress={() => setAll(!all())}>{all() ? 'Show the first 40' : `Show all ${Object.keys(outlook()!.of).length}`}</Key><span class="dim" style={{ 'font-size': '10px' }}>Blue names are the countries GIOS follows by city.</span></div></Show>
+        <Show when={!q()}><div class="row" style={{ 'margin-top': '5px' }}><Key onPress={() => setAll(!all())}>{all() ? `Show the first ${most}` : `Show all ${Object.keys(outlook()!.of).length}`}</Key><span class="dim" style={{ 'font-size': '10px' }}>Blue names are the countries GIOS follows by city.</span></div></Show>
         <p class="note" style={{ 'margin-top': '5px' }}>Magenta figures are the estimates and forecasts of the <Out url="https://www.imf.org/en/Publications/WEO">World Economic Outlook</Out>, IMF, {utcDay(outlook()!.issued, true).replace(/^\d+ /, '')}. Central bank rates come from the <Out url="https://data.bis.org/">Bank for International Settlements</Out> and are {span(now() - Math.max(0, ...Object.values(policy() ?? {}).map((x) => x.at)))} old at the least. An arrow marks a change in the past four months.</p>
       </section>
     </Show>

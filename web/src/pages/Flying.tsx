@@ -6,7 +6,7 @@ import { port, setPort } from '../lib/chosen'
 import { sky } from '../lib/sky'
 import { distance } from '../lib/sphere'
 import { asleep, beat, city, countryName, data, get, now, place, theatre } from '../state'
-import { Choice, Key, Out } from '../ui/bits'
+import { Choice, Key, lines, Out } from '../ui/bits'
 import { lookAt } from '../ui/Scope'
 
 type Sort = 'worst' | 'known' | 'windy' | 'hot' | 'cold'
@@ -50,7 +50,7 @@ export function Flying() {
     const served = (i: number) => (ports()?.[m.id[i]]?.[1] ? 1 : 0)
     const l = [...here()]
     const key: Record<Sort, (i: number) => number> = { worst: (i) => rank(i) * 10 + served(i) * 5 - (m.vis[i] ?? 16) / 8, known: () => 0, windy: (i) => m.gust[i] ?? m.spd[i] ?? -1, hot: (i) => m.temp[i] ?? -99, cold: (i) => -(m.temp[i] ?? 99) }
-    const list = by() === 'known' ? l.slice(0, 60) : l.sort((a, b) => key[by()](b) - key[by()](a)).slice(0, 40)
+    const list = by() === 'known' ? l.slice(0, 60) : l.sort((a, b) => key[by()](b) - key[by()](a)).slice(0, lines())
     // One that was chosen on the globe stands first, wherever it would rank.
     const own = pointed() ? m.id.indexOf(pointed()!) : -1
     return own < 0 ? list : [own, ...list.filter((i) => i !== own)]
