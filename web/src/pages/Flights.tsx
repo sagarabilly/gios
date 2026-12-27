@@ -207,7 +207,7 @@ function List(p: { rows: number[] }) {
       <div class="row"><h3>Aircraft{place() ? ` of ${place()}` : ''}</h3><span class="dim">{q() ? plural(rows().length, 'match', 'matches') : ''}</span><span class="fill" /><input class="field" style={{ width: '200px' }} type="text" placeholder="Filter: Garuda, Tokyo, A388" aria-label="Filter the list" spellcheck={false} value={q()} onInput={(e) => { setQ(e.currentTarget.value); setMost(40) }} /></div>
       <table class="rows" style={{ 'margin-top': '4px' }}>
         <thead><tr>{head('call', 'Flight', 1)}{head('line', 'Airline', 1)}{head('org', 'From', 1)}{head('dst', 'To', 1)}{head('alt', 'Feet', -1, true)}{head('spd', 'Knots', -1, true)}{head('left', 'Lands in', 1, true, 'Worked out by GIOS from distance and speed')}</tr></thead>
-        <tbody><For each={rows().slice(0, most())} fallback={<tr><td colspan="7" class="dim all">{f() ? (q() ? 'Nothing in the air matches.' : 'Nobody hears an aircraft here right now.') : asleep('opensky') ? 'The picture of the world’s aircraft has not arrived lately.' : 'Waiting for the first picture.'}</td></tr>}>{(i) => {
+        <tbody><For each={rows().slice(0, most())} fallback={<tr><td colspan="7" class="dim all">{f() ? (q() ? 'Nothing in the air matches.' : 'Nobody hears an aircraft here right now.') : unseen()}</td></tr>}>{(i) => {
           const s = f()!
           const m = () => left(s, i)
           return (
@@ -223,6 +223,9 @@ function List(p: { rows: number[] }) {
     </section>
   )
 }
+
+/** Why there is no list of aircraft. */
+const unseen = () => (asleep('opensky') ? 'The picture of the world’s aircraft has not arrived lately.' : 'Waiting for the picture of the world’s aircraft.')
 
 // --------------------------------------------------------------- the board
 
@@ -292,10 +295,10 @@ function Departures() {
             <span>{h().city[row()]}, {countryName(h().iso3[row()])}{zone() ? `, ${clock(now(), zone())} there` : ''}</span>
             <Show when={wx() !== null}><button class="pick" onClick={() => { setPort(icao()); setPage('flying') }}><span style={{ color: CATEGORY[metar()!.cat[wx()!]]?.ink }}>{CATEGORY[metar()!.cat[wx()!]]?.name ?? 'Weather'}</span>, {num(metar()!.temp[wx()!])}°C, wind {num(metar()!.spd[wx()!])} kt{weatherWords(metar()!.wx[wx()!]) ? `, ${weatherWords(metar()!.wx[wx()!])}` : ''}</button></Show>
           </div>
-          <div class="row" style={{ margin: '5px 0 3px' }}><span class={official() ? 'dim' : 'calc'} style={{ 'font-size': '10.5px' }}>{official() ? (sheet() ? <>The airport’s own board, {ago(sheet()!.t, now())}{now() - sheet()!.t < 45 ? '' : ' old'}. {sheet()!.org}</> : board.loading ? 'Asking for the board' : String(board.latest ?? '')) : `Worked out by GIOS from ${plural(lines().length, 'aircraft', 'aircraft')} in the air. This airport publishes no free board.`}</span><span class="fill" /><input class="field" style={{ width: '140px' }} type="text" placeholder="Filter" aria-label="Filter the board" spellcheck={false} value={q()} onInput={(e) => setQ(e.currentTarget.value)} /></div>
+          <div class="row" style={{ margin: '5px 0 3px' }}><span class={official() ? 'dim' : 'calc'} style={{ 'font-size': '10.5px' }}>{official() ? (sheet() ? <>The airport’s own board, {ago(sheet()!.t, now())}{now() - sheet()!.t < 45 ? '' : ' old'}. {sheet()!.org}</> : board.loading ? 'Asking for the board' : String(board.latest ?? '')) : `${sky() ? `Worked out by GIOS from ${plural(lines().length, 'aircraft', 'aircraft')} in the air. ` : ''}This airport publishes no free board.`}</span><span class="fill" /><input class="field" style={{ width: '140px' }} type="text" placeholder="Filter" aria-label="Filter the board" spellcheck={false} value={q()} onInput={(e) => setQ(e.currentTarget.value)} /></div>
           <table class="rows board">
             <thead><tr><th class="fit">{official() ? 'Time' : way() === 'in' ? 'Lands' : 'Left'}</th><Show when={official()}><th class="fit">Now</th></Show><th class="fit">Flight</th><th>{way() === 'in' ? 'From' : 'To'}</th><th>Airline</th><th class="fit">{official() ? 'Where' : 'Height'}</th><th class="n fit">{official() ? 'State' : ''}</th></tr></thead>
-            <tbody><For each={lines().slice(0, 90)} fallback={<tr><td colspan="7" class="dim all">{official() && board.loading ? 'Asking for the board.' : official() ? 'Nothing is listed for these hours.' : way() === 'in' ? 'No aircraft on the way here is heard right now.' : 'No aircraft that left here is heard right now.'}</td></tr>}>{(x) => (
+            <tbody><For each={lines().slice(0, 90)} fallback={<tr><td colspan="7" class="dim all">{official() ? (sheet() ? (q() ? 'Nothing on the board matches.' : 'Nothing is listed for these hours.') : board.loading ? 'Asking for the board.' : 'The board did not answer.') : !sky() ? unseen() : q() ? 'Nothing in the air matches.' : way() === 'in' ? 'No aircraft on the way here is heard right now.' : 'No aircraft that left here is heard right now.'}</td></tr>}>{(x) => (
               <tr class={x.hex ? 'go' : ''} aria-selected={!!x.hex && plane() === x.hex} onClick={() => { const i = x.hex ? rowOf(x.hex) : -1; if (i >= 0) choosePlane(x.hex!, reckon(sky()!, i)) }}>
                 <td class={`fit mono ${x.calc ? 'calc' : ''}`}>{clock(x.t, zone() ?? 'UTC')}</td><Show when={official()}><td class={`fit mono ${x.look === 'l2' ? 'l2' : 'dim'}`}>{x.now && Math.abs(x.now - x.t) >= 60 ? clock(x.now, zone() ?? 'UTC') : ''}</td></Show>
                 <td class="fit mono">{x.hex ? <span class="pick">{x.no}</span> : x.no}</td><td class="cut">{x.city} <span class="code">{x.place}</span></td><td class="cut dim">{x.line}</td><td class="fit dim">{x.at}</td><td class={`n fit ${x.look}`}>{x.state}</td>
@@ -332,7 +335,7 @@ function Busy() {
     <section><h3>{p.name}</h3><div class="spans" style={{ 'grid-template-columns': 'minmax(0, 1fr) 34% 32px', 'margin-top': '3px' }}><For each={p.of}>{([k, n]) => <><span class="cut">{p.show?.(k) ?? k}</span><i><b style={{ width: `${(n / p.of[0][1]) * 100}%` }} /></i><span class="mono" style={{ 'text-align': 'right' }}>{num(n)}</span></>}</For></div></section>
   )
   return (
-    <Show when={top()} fallback={<p class="empty">{asleep('opensky') ? 'The picture of the world’s aircraft has not arrived lately.' : 'Waiting for the first picture.'}</p>}>{(t) => (
+    <Show when={top()} fallback={<p class="empty">{unseen()}</p>}>{(t) => (
       <>
         <section>
           <h3>Airports by aircraft in the air to or from them</h3>

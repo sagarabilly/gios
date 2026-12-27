@@ -82,6 +82,7 @@ th { font-weight: 400; color: var(--dim); text-align: left; }
 .scroll { overflow: auto; flex: 1; min-height: 0; }
 .pad { padding: 8px 10px; }
 .empty { padding: 12px 11px; color: var(--dim); line-height: 1.5; max-width: 62ch; }
+.gone { display: grid !important; place-items: center; padding: 6px; border: 1px solid var(--line); color: var(--dim); font-size: 10.5px; line-height: 1.35; text-align: center; box-sizing: border-box; }
 
 .key {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 20px; padding: 0 7px; flex: none; font-size: 10.5px;

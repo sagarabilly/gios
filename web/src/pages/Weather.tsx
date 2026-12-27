@@ -104,7 +104,7 @@ function Measured() {
   )
   return (
     <section>
-      <h3>Measured now, at {metar() ? num(here()?.length ?? metar()!.id.length) : '…'} airports{theatre() ? '' : ` and ${buoys() ? num(buoys()!.id.length) : '…'} buoys`}</h3>
+      <h3>Measured now{metar() ? `, at ${num(here()?.length ?? metar()!.id.length)} airports${!theatre() && buoys() ? ` and ${num(buoys()!.id.length)} buoys` : ''}` : ''}</h3>
       <div class="three" style={{ 'margin-top': '5px' }}>
         <Col name="Hottest" rows={top(metar()?.hot, metar()?.temp, 1)} v={(i) => `${num(metar()!.temp[i])}°C`} />
         <Col name="Coldest" rows={top(metar()?.cold, metar()?.temp, -1)} v={(i) => `${num(metar()!.temp[i])}°C`} />

@@ -82,6 +82,7 @@ type Source struct {
 	// comes. It returns when the context ends.
 	Stream func(ctx context.Context, env *Env, deliver func(*Result), status func(up bool, note string))
 	Key    string // the free key it cannot do without, one of Keys
+	Own    bool   // its data is kept inside the program, so its success says nothing about the internet
 }
 
 // Keys are the services that give away a key to whoever asks. GIOS works

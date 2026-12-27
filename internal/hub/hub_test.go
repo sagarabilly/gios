@@ -124,6 +124,42 @@ func TestMemorySurvivesRestart(t *testing.T) {
 
 func (r *rig) Store() *store.Store { return r.env.Store }
 
+// TestOldFormsAreLeftBehind: after an update the disk still holds what the
+// older version stored. A data set whose form has changed must not reach the
+// interface, which would look for columns that are not there.
+func TestOldFormsAreLeftBehind(t *testing.T) {
+	r := newRig(t)
+	put := func(name, text string) {
+		if err := r.Store().SetKV("blob:"+name, r.clock-60, []byte(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("flights", "application/json\n{\"t\":1,\"call\":[\"KLM1\"]}") // as version 2 wrote it
+	put("power", "application/json\n{\"form\":\"as ever\"}")
+	r.Store().Close()
+	r.open()
+	if b, ok := r.Blob("flights"); ok {
+		t.Errorf("hands out an old form: %s", b.Data)
+	}
+	if b, ok := r.Blob("power"); !ok || b.Type != "application/json" || string(b.Data) != `{"form":"as ever"}` {
+		t.Errorf("lost what has not changed: %v %s %q", ok, b.Type, b.Data)
+	}
+
+	// What this version stores comes back after a restart, with its plain type.
+	src := &sources.Source{ID: "opensky", Every: time.Hour}
+	r.ingest(src, &sources.Result{Blobs: map[string]sources.Blob{"flights": {Type: "application/json", Data: []byte(`{"dst":[]}`), At: r.clock}}})
+	r.Store().Close()
+	r.open()
+	if b, ok := r.Blob("flights"); !ok || b.Type != "application/json" || string(b.Data) != `{"dst":[]}` {
+		t.Errorf("lost its own: %v %s %q", ok, b.Type, b.Data)
+	}
+	for name := range forms {
+		if !slices.Contains(blobNames, name) {
+			t.Errorf("%s has a form but is never loaded", name)
+		}
+	}
+}
+
 // TestFastDataOutlivesARestart: what changes every minute is not written every
 // minute, yet neither a pause nor a slow feed's share of it may be lost.
 func TestFastDataOutlivesARestart(t *testing.T) {
@@ -299,8 +335,8 @@ func TestLostConnection(t *testing.T) {
 	dial := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("no route")}
 	fail := map[string]error{}
 	var list []sources.Source
-	for _, id := range []string{"a", "b", "c", "d"} {
-		list = append(list, sources.Source{ID: id, Name: id, Every: time.Minute, Fetch: func(context.Context, *sources.Env) (*sources.Result, error) {
+	for _, id := range []string{"a", "b", "own", "c", "d"} {
+		list = append(list, sources.Source{ID: id, Name: id, Every: time.Minute, Own: id == "own", Fetch: func(context.Context, *sources.Env) (*sources.Result, error) {
 			return &sources.Result{}, fail[id]
 		}})
 	}
@@ -318,7 +354,9 @@ func TestLostConnection(t *testing.T) {
 		t.Error("one dead host is not a lost connection")
 	}
 	for _, s := range list {
-		fail[s.ID] = dial
+		if !s.Own { // what is kept inside the program always answers, and proves nothing
+			fail[s.ID] = dial
+		}
 	}
 	round()
 	if round(); !r.offline() {

@@ -64,11 +64,11 @@ export function Strip() {
       <button class="gauge" onClick={() => { setSeaView('ships'); setPage('shipping') }} title="Ships heard live by the coast stations of Finland and Norway, and with a free key by those of volunteers all over the world">
         <span>Ships{nowadays()}</span><b><Live v={num(ships()?.id.length)} /></b><span>heard {hush() ? `${hush()} ago` : 'live'}</span>
       </button>
-      <PriceGauge id="SPY" />
-      <PriceGauge id="GOLD" spare />
-      <PriceGauge id="BRENT" spare />
-      <PriceGauge id="BTC" />
-      <PriceGauge id={ownPair()} />
+      <PriceGauge id="SPY" name="S&P 500" />
+      <PriceGauge id="GOLD" name="Gold" spare />
+      <PriceGauge id="BRENT" name="Oil, North Sea" spare />
+      <PriceGauge id="BTC" name="Bitcoin" />
+      <PriceGauge id={ownPair()} name={`${ownPair().slice(0, 3)}/${ownPair().slice(3)}`} />
       <div class="gauge long" title="World Bank counts carried forward at current growth rates">
         <span>People, estimated</span><b class="calc">{num(worldPopulation(now()))}</b><span>World Bank</span>
       </div>

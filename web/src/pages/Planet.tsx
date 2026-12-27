@@ -3,7 +3,7 @@ import type { Ice, Nino, Warming } from '../lib/types'
 import { coords, num, signed, stamp, utc, utcDay } from '../lib/fmt'
 import { CYAN, INK, mix, pen } from '../lib/theme'
 import { data, layers, now, setLayer } from '../state'
-import { Key, Out, useWidth } from '../ui/bits'
+import { Key, Out, Photo, useWidth } from '../ui/bits'
 import { TimeChart, type Pt } from '../ui/chart'
 import { nth } from '../ui/Strip'
 import { OVERLAYS } from '../lib/overlays'
@@ -28,7 +28,7 @@ export function Planet() {
           <div><span>Carbon dioxide</span><b>{num(co2()?.days.at(-1)?.[1], 1)}<small>ppm</small></b></div>
           <div><span>Against a year ago</span><b>{co2()?.days.length && before() ? signed(co2()!.days.at(-1)![1] - before()![1], 1) : '–'}<small>ppm</small></b></div>
           <div><span>Methane</span><b>{num(ch4()?.at(-1)?.[1])}<small>ppb</small></b></div>
-          <div><span>Warming, {year()?.y ?? '–'} so far</span><b>{year() ? signed(year()!.v, 2) : '–'}<small>°C</small></b></div>
+          <div><span>Warming{year() ? `, ${year()!.y} so far` : ''}</span><b>{year() ? signed(year()!.v, 2) : '–'}<small>°C</small></b></div>
           <div><span>Niño 3.4</span><b>{nino()?.length ? signed(nino()!.at(-1)!.a, 1) : '–'}<small>°C</small></b></div>
         </div>
 
@@ -47,7 +47,7 @@ export function Planet() {
           <TimeChart title="Carbon dioxide, Mauna Loa" unit="ppm" height={104} from={Date.UTC(1974, 0, 1) / 1000} to={now()} tracks={[{ name: 'CO₂', pts: co2()?.months ?? [] }]} fmt={(v) => num(v, 1)} refs={[{ v: 350, label: '350' }]} note="About 280 before industry. It falls each northern summer, when plants take it up." />
           <TimeChart title="Methane, world average" unit="ppb" height={104} from={Date.UTC(1983, 6, 1) / 1000} to={now()} tracks={[{ name: 'CH₄', pts: ch4() ?? [] }]} fmt={(v) => num(v)} note="About 730 before industry." />
         </div>
-        <TimeChart title="El Niño and La Niña, sea temperature of the central Pacific against normal" unit="°C" height={98} from={now() - 12 * YEAR} to={now()} tracks={[{ name: 'Niño 3.4', pts: (nino() ?? []).map((x): Pt => [x.t, x.a]) }]} fmt={(v) => signed(v, 1)} refs={[{ v: 0.5, label: '' }, { v: -0.5, label: '' }]} note={`Above the upper dashed line is El Niño range, below the lower one La Niña. Now: ${phase()}. NOAA declares an event only when the air above the ocean responds as well.`} />
+        <TimeChart title="El Niño and La Niña, sea temperature of the central Pacific against normal" unit="°C" height={98} from={now() - 12 * YEAR} to={now()} tracks={[{ name: 'Niño 3.4', pts: (nino() ?? []).map((x): Pt => [x.t, x.a]) }]} fmt={(v) => signed(v, 1)} refs={[{ v: 0.5, label: '' }, { v: -0.5, label: '' }]} note={`Above the upper dashed line is El Niño range, below the lower one La Niña.${phase() && ` Now: ${phase()}.`} NOAA declares an event only when the air above the ocean responds as well.`} />
         <div class="two">
           <Show when={ice()?.n}>{(x) => <Season ice={x()} title="Arctic sea ice" />}</Show>
           <Show when={ice()?.s}>{(x) => <Season ice={x()} title="Antarctic sea ice" />}</Show>
@@ -67,7 +67,7 @@ function Epic() {
   return (
     <Show when={shot()} fallback={<p class="note">{shots() ? 'NASA has published no recent photograph of the whole Earth.' : 'The photograph of the whole Earth has not arrived yet.'}</p>}>{(s) => (
       <section class="row" style={{ gap: '14px', 'align-items': 'center' }}>
-        <img src={`/api/epic/${s().id}`} width="176" height="176" alt={`The whole Earth, centred on ${coords(s().lat, s().lon, 0)}`} style={{ display: 'block', background: '#000', 'border-radius': '3px', 'object-fit': 'cover' }} />
+        <Photo src={`/api/epic/${s().id}`} width={176} height={176} alt={`The whole Earth, centred on ${coords(s().lat, s().lon, 0)}`} style={{ display: 'block', background: '#000', 'border-radius': '3px', 'object-fit': 'cover' }} />
         <div class="fill" style={{ display: 'grid', gap: '5px' }}>
           <h3>The whole Earth, {stamp(s().t, true)}</h3>
           <p class="note">Photographed by NASA’s EPIC camera on the DSCOVR spacecraft, 1.5 million km toward the sun, so the side it sees is always in daylight. Middle of the picture: {coords(s().lat, s().lon, 0)}.</p>

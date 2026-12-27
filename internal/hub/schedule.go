@@ -25,6 +25,7 @@ type Health struct {
 	Every int64  `json:"every"`          // seconds; 0 for one-off history and for open connections
 	Live  bool   `json:"live,omitempty"` // an open connection, not a question now and then
 	Key   string `json:"key,omitempty"`  // the free key it needs
+	Own   bool   `json:"own,omitempty"`  // kept inside the program
 	State string `json:"state"`          // waiting, running, ok, failing, idle, resting, done, or off for want of a key
 	Last  int64  `json:"last"`           // last success
 	Next  int64  `json:"next"`
@@ -46,7 +47,7 @@ func (h *Hub) enrol(list []sources.Source) {
 		}
 		h.order = append(h.order, s.ID)
 		h.wake[s.ID] = make(chan struct{}, 1)
-		h.health[s.ID] = &Health{ID: s.ID, Name: s.Name, Org: s.Org, Class: s.Class, Home: s.Home, Terms: s.Terms, Every: int64(s.Every.Seconds()), Live: s.Stream != nil, Key: s.Key, State: "waiting", Last: h.runs[s.ID]}
+		h.health[s.ID] = &Health{ID: s.ID, Name: s.Name, Org: s.Org, Class: s.Class, Home: s.Home, Terms: s.Terms, Every: int64(s.Every.Seconds()), Live: s.Stream != nil, Key: s.Key, Own: s.Own, State: "waiting", Last: h.runs[s.ID]}
 		// A restart does not make fresh data stale: carry on from the last visit.
 		if x, old := h.health[s.ID], was[s.ID]; x.Last > 0 {
 			x.Count, x.Took, x.Note = old.Count, old.Took, old.Note
@@ -360,7 +361,9 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int, retry ti
 		}
 		return fails, 0
 	}
-	h.reached(true)
+	if !s.Own {
+		h.reached(true)
+	}
 	changed := h.ingest(s, r)
 	if r.Retry == 0 {
 		h.succeeded(s)

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"hash/fnv"
 	"math"
 	"runtime/debug"
@@ -105,7 +106,11 @@ func (h *Hub) Load(ctx context.Context) error {
 	h.restore("since", &h.since)
 	for _, name := range blobNames {
 		if b, at, err := h.env.Store.GetKV("blob:" + name); err == nil && b != nil {
-			kind, data, _ := strings.Cut(string(b), "\n")
+			head, data, _ := strings.Cut(string(b), "\n")
+			kind, _, _ := strings.Cut(head, "; form=")
+			if head != label(name, kind) {
+				continue // stored by an older version in another form
+			}
 			h.blobs[name] = sources.Blob{Type: kind, Data: []byte(data), At: at}
 		}
 	}
@@ -121,6 +126,20 @@ var blobNames = []string{"fires", "gfs", "aurora", "cities", "kp-forecast", "sol
 	"metar", "airports", "sigmet", "faa", "buoys", "gauges", "co2", "ch4", "ice", "nino", "warming", "volcanoes", "cameras", "epic", "launches", "outlook27", "regions", "kev", "wiki", "advice", "displaced",
 	"quotes", "fxnow", "exchanges", "yields", "debt", "policy", "outlook", "months", "food", "supply", "business",
 	"ships", "wxships", "straits", "ports", "trade", "disruptions", "portcalls", "borders", "waterways", "alarms", "military", "power", "services", "dsn"}
+
+// forms counts how often the form of a stored data set has changed. What an
+// older version has stored is left behind, because the interface would not
+// understand it. Raise the Rev of its feed along with it, so that it runs at
+// once and brings the new form.
+var forms = map[string]int{"flights": 1, "fx": 1}
+
+// label is the first line of a stored data set: the kind of data and its form.
+func label(name, kind string) string {
+	if n := forms[name]; n > 0 {
+		return fmt.Sprintf("%s; form=%d", kind, n)
+	}
+	return kind
+}
 
 // Expected reports whether a shared data set exists, even if it has not
 // arrived yet.
@@ -350,7 +369,7 @@ func (h *Hub) shelve(name string, b sources.Blob, now int64) {
 
 // write keeps a data set for the next start.
 func (h *Hub) write(name string, b sources.Blob) {
-	if err := h.env.Store.SetKV("blob:"+name, b.At, append([]byte(b.Type+"\n"), b.Data...)); err != nil {
+	if err := h.env.Store.SetKV("blob:"+name, b.At, append([]byte(label(name, b.Type)+"\n"), b.Data...)); err != nil {
 		h.trouble("storing %s: %v", name, err)
 	}
 }

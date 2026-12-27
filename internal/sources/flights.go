@@ -817,7 +817,7 @@ func flightFeeds() []Source {
 	const home, terms = "https://adsb.fi/", "Personal, non-commercial; credit adsb.fi"
 	return []Source{
 		{ID: "opensky", Name: "Aircraft in flight", Org: "OpenSky Network", Class: "academic", Home: "https://opensky-network.org/", Terms: "Research and non-commercial", Every: 16 * time.Minute, Demand: true, Rev: 2, Fetch: fetchOpenSky},
-		{ID: "routes", Name: "Which flight goes where", Org: "Virtual Radar Server community", Class: "open", Home: "https://github.com/vradarserver/standing-data", Terms: "CC0", Every: 2 * days, Fetch: fetchRoutes},
+		{ID: "routes", Name: "Which flight goes where", Org: "Virtual Radar Server community", Class: "open", Home: "https://github.com/vradarserver/standing-data", Terms: "CC0", Every: 2 * days, Own: true, Fetch: fetchRoutes},
 		{ID: "alarms", Name: "Aircraft with an alarm code", Org: fi, Class: "open", Home: home, Terms: terms, Every: 3 * time.Minute, Demand: true, Fetch: fetchAlarms},
 		{ID: "military", Name: "Military aircraft that show themselves", Org: fi, Class: "open", Home: home, Terms: terms, Every: 5 * time.Minute, Demand: true, Fetch: simple(adsbfi+"v2/mil", parseMilitary)},
 	}

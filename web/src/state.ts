@@ -151,6 +151,10 @@ export const inTrouble = (f: Feed) => f.state === 'resting' || (f.fails > 1 && a
 /** Meant to be asked now: not one that is only read while needed, or that waits for a key. */
 export const awake = (f: Feed) => f.state !== 'idle' && f.state !== 'off'
 const fresh = (f: Feed, t: number) => f.last > 0 && t - f.last <= Math.max(4 * f.every, 3600)
+/** It has answered, and nothing went wrong since, or what it brought is still fresh. */
+export const works = (f: Feed) => f.last > 0 && !inTrouble(f) && (!f.fails || fresh(f, now()))
+/** How many feeds do not answer, if that is most of them. Then the line is dead, not the feeds. */
+export const cutOff = createRoot(() => createMemo(() => { const l = feeds.filter((f) => awake(f) && !f.own), n = l.filter((f) => f.fails > 0).length; return n * 2 > l.length ? n : 0 }))
 /** Live feeds that have not delivered lately. */
 export const silent = createRoot(() => createMemo(() => feeds.filter((f) => f.every > 0 && awake(f) && !fresh(f, beat()))))
 /** Still on its very first request, which is normal in the first minute. */
@@ -189,11 +193,11 @@ export const warners = createRoot(() =>
     { equals: (a, b) => a.size === b.size },
   ),
 )
-/** Set while no feed at all has delivered lately, as without internet. */
+/** Set while no feed from outside has delivered lately, as without internet. */
 export const hushed = createRoot(() =>
   createMemo<Hush | null>(() => {
     const quiet = silent()
-    if (!quiet.length || quiet.length < feeds.filter((f) => f.every > 0 && awake(f)).length) return null
+    if (!quiet.length || quiet.length < feeds.filter((f) => f.every > 0 && awake(f) && !f.own).length) return null
     return quiet.filter(early).length * 2 > quiet.length ? 'waiting' : 'silent'
   }),
 )

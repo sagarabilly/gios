@@ -143,6 +143,9 @@ func TestNoConnectionCostsNothing(t *testing.T) {
 			t.Errorf("spent %d, want 1", u.Cost)
 		}
 	}
+	if !Unreached(&net.OpError{Op: "proxyconnect", Err: errors.New("refused")}) {
+		t.Error("a dead proxy leads nowhere")
+	}
 	if Unreached(errors.New("HTTP 500")) || Unreached(&net.OpError{Op: "read", Err: errors.New("reset")}) {
 		t.Error("a host that answered badly was reached")
 	}

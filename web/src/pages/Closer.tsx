@@ -7,7 +7,7 @@ import { compass, eruption, km, num, plural, short, span, stamp } from '../lib/f
 import { bearing, distance, sunAltitude } from '../lib/sphere'
 import { data, get, now } from '../state'
 import { TimeChart, type Pt } from '../ui/chart'
-import { Key, Out } from '../ui/bits'
+import { Key, Out, Photo } from '../ui/bits'
 
 // ------------------------------------------------------------- earthquakes
 
@@ -46,9 +46,9 @@ export function Shaking(p: { id: string }) {
               <Show when={x().slides && x().slides !== 'green'}><dt>Landslides</dt><dd class="calc">{x().slides} alert</dd></Show>
               <Show when={x().liquefy && x().liquefy !== 'green'}><dt>Liquefaction</dt><dd class="calc">{x().liquefy} alert</dd></Show>
             </dl>
-            <Show when={x().map && !big()}><button title="Shaking map. Click to enlarge" onClick={() => setBig(true)}><img src={`/api/quake/${x().id}/map`} alt="Map of estimated shaking" width="86" height="96" style={{ 'object-fit': 'cover', 'border-radius': '3px', border: '1px solid var(--edge)', display: 'block' }} /></button></Show>
+            <Show when={x().map && !big()}><button title="Shaking map. Click to enlarge" onClick={() => setBig(true)}><Photo src={`/api/quake/${x().id}/map`} alt="Map of estimated shaking" width={86} height={96} style={{ 'object-fit': 'cover', 'border-radius': '3px', border: '1px solid var(--edge)', display: 'block' }} /></button></Show>
           </div>
-          <Show when={big()}><button title="Click to shrink" style={{ 'margin-top': '6px', display: 'block' }} onClick={() => setBig(false)}><img src={`/api/quake/${x().id}/map`} alt="Map of estimated shaking" style={{ width: '100%', 'max-width': '460px', display: 'block', 'border-radius': '3px' }} /></button></Show>
+          <Show when={big()}><button title="Click to shrink" style={{ 'margin-top': '6px', display: 'block' }} onClick={() => setBig(false)}><Photo src={`/api/quake/${x().id}/map`} alt="Map of estimated shaking" style={{ width: '100%', 'max-width': '460px', display: 'block', 'border-radius': '3px' }} /></button></Show>
           <Show when={x().pager}>{(g) => (
             <div style={{ 'margin-top': '7px' }}>
               <div class="row"><span class="dim">Impact estimate, PAGER</span><b class={`l${PAGER[g().alert]?.[1] ?? 0}`} style={{ 'font-weight': 400 }}>{PAGER[g().alert]?.[0] ?? g().alert}</b></div>

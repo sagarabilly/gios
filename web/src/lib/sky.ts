@@ -15,7 +15,9 @@ export const landOf = (a?: Airport) => (a?.iso2 ? boot()?.iso2[a.iso2] : undefin
 /** The world's aircraft with what is only known of those seen from near. */
 export interface Craft extends Fleet { type: string[]; reg: string[]; mil: boolean[] }
 
-const world = data<Fleet>('flights')
+const told = data<Fleet>('flights')
+/** The last picture of the world, as long as it says something about now. After two hours most of those aircraft have landed. */
+const world = createRoot(() => { const old = createMemo(() => { const f = told(); return !f || now() - f.t > 7200 }); return createMemo(() => (old() ? undefined : told())) })
 interface Around { sky: Sky; lat: number; lon: number }
 const [around, setAround] = createSignal<Around | null>(null)
 /** The middle of what the globe shows from near, in whole degrees like "35 139", or nothing from afar. */

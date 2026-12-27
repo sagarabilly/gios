@@ -9,7 +9,7 @@ import { calm, theme } from './lib/theme'
 import { Bar, Logo } from './ui/Bar'
 import { Goto } from './ui/Goto'
 import { Left } from './ui/Left'
-import { Icon, Leaving } from './ui/bits'
+import { Icon, Key, Leaving } from './ui/bits'
 import { Scope } from './ui/Scope'
 import { Strip } from './ui/Strip'
 import { Ornament, Rose, ThemeSheet } from './ui/Themes'
@@ -92,7 +92,7 @@ export function App() {
           <Timeline />
         </main>
         <section class="right" aria-label={PAGE[page()].name}>
-          <Show when={page()} keyed>{(p) => <ErrorBoundary fallback={(e) => <p class="empty">This page could not be drawn: {String(e.message ?? e)}</p>}>
+          <Show when={page()} keyed>{(p) => <ErrorBoundary fallback={(e, again) => <div class="empty"><p>This page could not be drawn: {String(e.message ?? e)}</p><Key onPress={again}>Try again</Key></div>}>
             <Dynamic component={SCREENS[p]} />
           </ErrorBoundary>}</Show>
           <Evidence />

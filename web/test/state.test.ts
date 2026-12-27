@@ -167,6 +167,17 @@ describe('silence is not calm', () => {
     s.setFeeds([feed('usgs', 60), feed('ships-world', -1, { every: 60, state: 'off', fails: 3 })] as never)
     expect([s.silent().length, s.hushed(), s.feeds.filter(s.inTrouble).length, s.feeds.filter(s.awake).length, s.liveFeeds().length]).toEqual([0, null, 0, 1, 1])
   })
+  it('tells a dead line from a few broken feeds, and never calls a silent feed a working one', () => {
+    const state = () => [s.cutOff(), s.feeds.filter(s.works).length]
+    s.setFeeds([feed('a', 60), feed('b', 60), feed('c', 60), feed('routes', 60, { own: true })] as never)
+    expect(state()).toEqual([0, 4])
+    // One broken answer with fresh data at hand is no loss. A feed that has never answered does not work yet.
+    s.setFeeds([feed('a', 60, { state: 'failing', fails: 1 }), feed('b', -1), feed('c', 60)] as never)
+    expect(state()).toEqual([0, 2])
+    // The morning after, without internet: one try has failed so far, and what there is dates from yesterday.
+    s.setFeeds([feed('a', 30_000, { state: 'failing', fails: 1 }), feed('b', 30_000, { state: 'failing', fails: 1 }), feed('slow', 30_000, { every: 86_400 }), feed('routes', 60, { own: true })] as never)
+    expect(state()).toEqual([2, 2])
+  })
   it('leaves out feeds that rest on purpose, and says nothing about replays', () => {
     s.setFeeds([feed('opensky', -1, { state: 'idle' }), feed('usgs-year', -1, { every: 0 }), feed('usgs', -1)] as never)
     expect(s.silent().map((f) => f.id)).toEqual(['usgs'])

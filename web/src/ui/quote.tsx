@@ -29,11 +29,11 @@ export function Cell(p: { q: Quote; onPick?: () => void }) {
 }
 
 /** A price among the instruments along the bottom, with its past week. */
-export function PriceGauge(p: { id: string; spare?: boolean }) {
+export function PriceGauge(p: { id: string; name: string; spare?: boolean }) {
   const q = () => quotes[p.id] as Quote | undefined
   return (
     <button class="gauge" classList={{ spare: p.spare }} onClick={() => openQuote(p.id)} title={q() ? `${q()!.name}, ${q()!.what}${q()!.shut ? '. Its market is closed now' : ''}. The line shows 7 days` : 'No price yet'}>
-      <span>{q()?.name ?? '…'}</span>
+      <span>{q()?.name ?? p.name}</span>
       <b><Live v={q() ? price(q()!) : '–'} /></b>
       <span class="pulse"><Spark pts={(q()?.s ?? []).map((v, i): [number, number] => [i, v])} width={38} height={11} />{q()?.d != null ? <Move v={q()!.d} digits={1} /> : q()?.shut ? 'closed' : ''}</span>
     </button>

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"gios/internal/egress"
 	"gios/internal/radio"
 	"gios/internal/safety"
 	"gios/internal/sources"
@@ -79,10 +81,22 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request, fetch func(conte
 		return b, err
 	})
 	if err != nil {
-		s.fail(w, http.StatusBadGateway, err)
+		s.fail(w, http.StatusBadGateway, plain(err))
 		return
 	}
 	send(b)
+}
+
+// plain puts the usual ways to get no answer into words a reader understands.
+// What a service itself has said is passed on as it is.
+func plain(err error) error {
+	switch late := net.Error(nil); {
+	case egress.Unreached(err):
+		return errors.New("The service cannot be reached right now.")
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &late) && late.Timeout():
+		return errors.New("The service took too long to answer.")
+	}
+	return err
 }
 
 // key keeps a free key that the user has got from a service. No route ever

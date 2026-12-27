@@ -5,7 +5,7 @@ import { homeCity } from '../lib/home'
 import { PAGE } from '../lib/icons'
 import { allowed, setNotify } from '../lib/notify'
 import { setVolume } from '../lib/tuner'
-import { awake, beat, boot, events, feeds, get, inTrouble, link, liveFeeds, now, PAGES, rev, setPage, setSetting, settings, watchLand, type Page } from '../state'
+import { awake, beat, boot, cutOff, events, feeds, get, inTrouble, link, liveFeeds, now, PAGES, rev, setPage, setSetting, settings, watchLand, works, type Page } from '../state'
 import { Choice, Key, Out } from '../ui/bits'
 import { ThemeGrid } from '../ui/Themes'
 import { chime, setSound, sound } from '../lib/chime'
@@ -26,13 +26,14 @@ export function System() {
   const locked = createMemo(() => feeds.filter((f) => f.state === 'off'))
   const asked = createMemo(() => feeds.filter(awake).length)
   const down = createMemo(() => feeds.filter(inTrouble).length)
+  const able = createMemo(() => feeds.filter((f) => awake(f) && works(f)).length)
   const sum = (k: 'requests' | 'bytes') => (src.latest?.hosts ?? []).reduce((a, h) => a + h[k], 0)
   return (
     <>
       <div class="head"><h2>System</h2><span class="fill" /><Choice<View> label="View" value={view()} onPick={setView} options={[['feeds', 'Feeds'], ['hosts', 'Traffic'], ['set', 'Settings']]} /></div>
       <div class="scroll"><div class="page">
         <div class="quad">
-          <div><span>Feeds working</span><b class={down() > 2 ? 'l2' : 'good'}>{asked() - down()} of {asked()}</b></div>
+          <div><span>Feeds working</span><b class={down() > 2 || cutOff() ? 'l2' : able() >= asked() - 2 ? 'good' : ''}>{able()} of {asked()}</b></div>
           <div><span>Events held</span><b>{(rev(), num(events.size))}</b></div>
           <div><span>Requests today</span><b>{num(sum('requests'))}</b></div>
           <div><span>Downloaded today</span><b>{num(sum('bytes') / 1e6)}<small>MB</small></b></div>

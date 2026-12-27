@@ -227,7 +227,7 @@ function CoinChart(p: { code: string; m: Money; rate: number; lands: string[] })
   return (
     <Show when={p.code !== 'USD'}>
       <section>
-        <TimeChart title={`${p.m.name}, for one US dollar`} height={104} from={now() - years() * 366 * 86400} to={now()} tracks={[{ name: p.code, pts: pts(), area: true }]} fmt={amount} unit={p.code} />
+        <TimeChart title={`${p.m.name || p.code}, for one US dollar`} height={104} from={now() - years() * 366 * 86400} to={now()} tracks={[{ name: p.code, pts: pts(), area: true }]} fmt={amount} unit={p.code} />
         <div class="row" style={{ 'margin-top': '3px' }}><span class="dim cut fill" style={{ 'font-size': '10px' }}>A rising line means that the currency loses value. Used in {p.lands.slice(0, 5).map(countryName).join(', ')}{p.lands.length > 5 ? ` and ${p.lands.length - 5} more` : ''}.</span><Choice<1 | 5 | 20> label="Years shown" value={years()} onPick={setYears} options={[[1, '1 year'], [5, '5 years'], [20, '20 years']]} /></div>
       </section>
     </Show>

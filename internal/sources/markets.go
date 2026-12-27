@@ -938,7 +938,7 @@ func marketFeeds() []Source {
 		{ID: "peso", Name: "Mexican peso, live", Org: "Bitso (Mexico)", Class: "open", Home: "https://bitso.com/", Terms: "Public market data", Every: time.Minute, Demand: true, Fetch: b.fetchPeso},
 		{ID: "currencies", Name: "Currencies of the world, live", Org: "CoinGecko", Class: "open", Home: "https://www.coingecko.com/", Terms: "Free for personal use; data provided by CoinGecko", Every: 10 * time.Minute, Demand: true,
 			Fetch: simple(gecko+"/exchange_rates", parseRates)},
-		{ID: "exchanges", Name: "Opening hours of 52 stock exchanges", Org: "exchange_calendars, open source", Class: "open", Home: "https://github.com/gerrymanoim/exchange_calendars", Terms: "Apache 2.0", Every: 6 * time.Hour, Fetch: fetchExchanges},
+		{ID: "exchanges", Name: "Opening hours of 52 stock exchanges", Org: "exchange_calendars, open source", Class: "open", Home: "https://github.com/gerrymanoim/exchange_calendars", Terms: "Apache 2.0", Every: 6 * time.Hour, Own: true, Fetch: fetchExchanges},
 	}
 }
 

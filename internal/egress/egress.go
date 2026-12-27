@@ -353,7 +353,7 @@ type Resp struct {
 // cannot prove to be any of them, counts as no connection too.
 func Unreached(err error) bool {
 	op, stranger := (*net.OpError)(nil), (*tls.CertificateVerificationError)(nil)
-	return errors.As(err, &op) && op.Op == "dial" || errors.As(err, &stranger)
+	return errors.As(err, &op) && (op.Op == "dial" || op.Op == "proxyconnect") || errors.As(err, &stranger)
 }
 
 // Get fetches a URL, waiting its turn for the host.

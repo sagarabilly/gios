@@ -3,7 +3,7 @@ import { createMemo, createResource, createSignal, For, Match, Show, Switch } fr
 import { num, span, stamp } from '../lib/fmt'
 import { PAGE } from '../lib/icons'
 import { NEWS, REPO } from '../lib/project'
-import { analysis, events, feeds, get, inTrouble, liveFeeds, now, PAGES, rev, setPage } from '../state'
+import { analysis, events, feeds, get, liveFeeds, now, PAGES, rev, setPage, works } from '../state'
 import { Logo } from '../ui/Bar'
 import { Choice, Out } from '../ui/bits'
 
@@ -14,7 +14,7 @@ type View = 'what' | 'limits' | 'build' | 'thanks'
 export function About() {
   const [view, setView] = createSignal<View>('what')
   const [a] = createResource(() => get<Facts>('/api/about').catch(() => null))
-  const working = () => liveFeeds().filter((f) => !inTrouble(f) && (f.last > 0 || f.state === 'ok')).length
+  const working = () => liveFeeds().filter(works).length
   return (
     <>
       <div class="head"><h2>About</h2><span class="fill" /><Choice<View> label="Part" value={view()} onPick={setView} options={[['what', 'What it is'], ['limits', 'Limits and privacy'], ['build', 'Version'], ['thanks', 'Sources and thanks']]} /></div>

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from 'solid-js'
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type JSX } from 'solid-js'
 import type { Kind, Level } from '../lib/types'
 import { GLYPHS } from '../lib/glyph'
 import { LEVELS } from '../lib/fmt'
@@ -70,13 +70,19 @@ export function Th<K extends string>(p: { k: K; by: Order<K>; onSort: (o: Order<
 
 export function useWidth(): [() => number, (el: HTMLElement) => void] {
   const [w, set] = createSignal(300)
-  let el: HTMLElement
-  onMount(() => {
-    const o = new ResizeObserver(() => set(Math.max(60, Math.floor(el.clientWidth))))
-    o.observe(el)
-    onCleanup(() => o.disconnect())
-  })
-  return [w, (e) => (el = e)]
+  const o = new ResizeObserver((l) => set(Math.max(60, Math.floor(l[l.length - 1].target.clientWidth))))
+  onCleanup(() => o.disconnect())
+  return [w, (el) => (o.disconnect(), o.observe(el))] // it may come later than the page, or again and again
+}
+
+/** A picture from outside, with words in its place if it cannot be had, instead of a torn frame. */
+export function Photo(p: { src: string; alt: string; width?: number; height?: number; style?: JSX.CSSProperties }) {
+  const [gone, setGone] = createSignal('')
+  return (
+    <Show when={gone() !== p.src} fallback={<span class="gone" style={{ ...p.style, width: p.style?.width ?? `${p.width}px`, 'min-height': p.height ? `${p.height}px` : '60px' }}>This picture cannot be fetched right now.</span>}>
+      <img src={p.src} alt={p.alt} width={p.width} height={p.height} style={p.style} onError={() => setGone(p.src)} />
+    </Show>
+  )
 }
 
 /**

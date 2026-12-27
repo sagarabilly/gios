@@ -3,8 +3,12 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -303,6 +307,26 @@ func TestStandingAnswers(t *testing.T) {
 	// Stations are named by host only; the page never learns a stream's address.
 	if b := ask(h, "GET", "127.0.0.1:4600", "/api/radio").Body.String(); strings.Contains(b, ".m3u8") || strings.Contains(b, `"url"`) {
 		t.Error("stream addresses left the program")
+	}
+}
+
+// TestFailuresAreToldInPlainWords: the window shows these texts to people, who
+// can do nothing with the address of a host or the name of a system call.
+func TestFailuresAreToldInPlainWords(t *testing.T) {
+	refused := &url.Error{Op: "Get", URL: "https://example.org/rest?date=1", Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connectex: refused")}}
+	busy := errors.New("opendata.adsb.fi has asked GIOS to pause until 27 Dec 08:00 UTC")
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{refused, "The service cannot be reached right now."},
+		{&url.Error{Op: "Get", URL: "https://example.org", Err: context.DeadlineExceeded}, "The service took too long to answer."},
+		{fmt.Errorf("reading: %w", os.ErrDeadlineExceeded), "The service took too long to answer."},
+		{busy, busy.Error()},
+	} {
+		if got := plain(c.err).Error(); got != c.want {
+			t.Errorf("%v is told as %q", c.err, got)
+		}
 	}
 }
 

@@ -10,10 +10,10 @@ import { unheard } from '../lib/spell'
 import { AMBER, INK, LEVEL_INK, RED } from '../lib/theme'
 import { isOn, toggle } from '../lib/tuner'
 import {
-  activeAll, alerts, analysis, asleep, beat, blind, boot, chooseCity, chooseEvent, chooseTheatre, cityNow, countryName, data, events, fed, feeds, follow, get, inScope, inTrouble, journal, live, liveFeeds, newsrooms, none, now, place, rev, safety, setPage, settings, stats, theatre, time, warners, watchLand,
+  activeAll, alerts, analysis, asleep, awake, beat, blind, boot, chooseCity, chooseEvent, chooseTheatre, cityNow, countryName, data, events, fed, feeds, follow, get, inScope, inTrouble, journal, live, liveFeeds, newsrooms, none, now, place, rev, safety, setPage, settings, stats, theatre, time, warners, watchLand, works,
 } from '../state'
 import { useWidth, Glyph, Icon, Key, Live } from '../ui/bits'
-import { Kv, Tile } from '../ui/tile'
+import { Guard, Kv, Tile } from '../ui/tile'
 import { ailing, services } from '../lib/services'
 import { EconomyTile, FlightTile, hasGrid, MarketTile, MoneyTile, PowerTile, ShipTile } from './tiles'
 import { Spark, type Pt } from '../ui/chart'
@@ -35,30 +35,30 @@ export function Overview() {
       <div class="head"><h2>Overview</h2><span class="dim cut">{place() || 'Whole world'}</span><span class="fill" /><Show when={!live()} fallback={<span class="dim mono">{utcDay(now())}, {utc(now())} UTC</span>}><span class="l2">Alerts and events as they stood then</span></Show></div>
       <div class="scroll">
         <div class="tiles">
-          <Urgent />
-          <Show when={local()} fallback={<Home />}><Sos iso={theatre()!} /></Show>
-          <Quakes list={pick('quake')} />
-          <Weather storm={pick('storm')} flood={pick('flood')} warn={pick('weather')} drought={pick('drought')} />
-          <Stations />
-          <Show when={!local()} fallback={<MoneyTile iso={theatre()!} />}><MarketTile /><EconomyTile /></Show>
-          <FlightTile />
-          <ShipTile />
-          <Show when={!local() || hasGrid(theatre())}><PowerTile /></Show>
-          <Show when={!local()} fallback={<Trip iso={theatre()!} />}><Seas tsunami={pick('tsunami', 3)} /></Show>
-          <Volcano list={pick('volcano')} />
-          <Fires list={pick('fire')} />
-          <Air />
-          <Flying />
-          <Show when={!local()} fallback={<Listen iso={theatre()!} />}><Sun /><Sky /><Planet /></Show>
-          <Networks list={pick('outage', 3)} />
-          <Society health={pick('health', 30)} unrest={pick('unrest', 3)} />
-          <Findings />
-          <People />
-          <Show when={local()}><Profile iso={theatre()!} /></Show>
-          <News />
-          <Show when={!local()}><Reading /></Show>
-          <Feeds />
-          <Lines />
+          <Guard><Urgent /></Guard>
+          <Guard><Show when={local()} fallback={<Home />}><Sos iso={theatre()!} /></Show></Guard>
+          <Guard><Quakes list={pick('quake')} /></Guard>
+          <Guard><Weather storm={pick('storm')} flood={pick('flood')} warn={pick('weather')} drought={pick('drought')} /></Guard>
+          <Guard><Stations /></Guard>
+          <Show when={!local()} fallback={<Guard><MoneyTile iso={theatre()!} /></Guard>}><Guard><MarketTile /></Guard><Guard><EconomyTile /></Guard></Show>
+          <Guard><FlightTile /></Guard>
+          <Guard><ShipTile /></Guard>
+          <Show when={!local() || hasGrid(theatre())}><Guard><PowerTile /></Guard></Show>
+          <Guard><Show when={!local()} fallback={<Trip iso={theatre()!} />}><Seas tsunami={pick('tsunami', 3)} /></Show></Guard>
+          <Guard><Volcano list={pick('volcano')} /></Guard>
+          <Guard><Fires list={pick('fire')} /></Guard>
+          <Guard><Air /></Guard>
+          <Guard><Flying /></Guard>
+          <Show when={!local()} fallback={<Guard><Listen iso={theatre()!} /></Guard>}><Guard><Sun /></Guard><Guard><Sky /></Guard><Guard><Planet /></Guard></Show>
+          <Guard><Networks list={pick('outage', 3)} /></Guard>
+          <Guard><Society health={pick('health', 30)} unrest={pick('unrest', 3)} /></Guard>
+          <Guard><Findings /></Guard>
+          <Guard><People /></Guard>
+          <Show when={local()}><Guard><Profile iso={theatre()!} /></Guard></Show>
+          <Guard><News /></Guard>
+          <Show when={!local()}><Guard><Reading /></Guard></Show>
+          <Guard><Feeds /></Guard>
+          <Guard><Lines /></Guard>
         </div>
         <Show when={!local()}><p class="note" style={{ padding: '7px 10px 12px' }}>White is measured or reported, magenta is calculated. Press a title for the whole page, or a country on the globe to turn every instrument to that country.</p></Show>
       </div>
@@ -103,7 +103,7 @@ function Home() {
           <div class="big calc">{num(n()?.temp)}°<small>{sky(n()?.code)}</small></div>
           <Show when={real()}>{(r) => <Kv k={`Measured, ${num(r().km)} km away`} v={`${num(metar()!.temp[r().i])}°`} title={metar()!.raw[r().i]} />}</Show>
           <Kv k="Air quality" v={aqi(n()?.aqi)} ink={airInk(n()?.aqi)} />
-          <Show when={close()[0]} fallback={<Kv k={`Within ${num(settings.watch)} km`} v="no alert" ink="good" />}>{(x) => <Kv k={x().e.title} v={`${num(x().km)} km`} ink={`l${x().e.level}`} go={() => chooseEvent(x().e.id)} title={x().e.why} />}</Show>
+          <Show when={close()[0]} fallback={<Kv k={`Within ${num(settings.watch)} km`} v={blind().size ? 'none known' : 'no alert'} ink={blind().size ? 'dim' : 'good'} />}>{(x) => <Kv k={x().e.title} v={`${num(x().km)} km`} ink={`l${x().e.level}`} go={() => chooseEvent(x().e.id)} title={x().e.why} />}</Show>
           <Kv k="SOS" ink="most" v={briefly(safety()?.countries[c().iso3]) || '–'} title={numbersOf(safety()?.countries[c().iso3])} go={() => { chooseTheatre(c().iso3); setPage('guide') }} />
         </>
       )}</Show>
@@ -147,7 +147,7 @@ function Quakes(p: { list: Ev[] }) {
   const from = () => (live() ? beat() : time()) - 86400
   return (
     <Tile name="Earthquakes" page="seismic" side="24 h">
-      <div class="big">{blind().has('quake') ? '–' : <Live v={big()} />}<small>of M 4.5+, {num(p.list.length)} in all</small></div>
+      <div class="big">{blind().has('quake') ? '–' : <Live v={big()} />}<small>of M 4.5+{blind().has('quake') && !p.list.length ? '' : `, ${num(p.list.length)} in all`}</small></div>
       <div ref={ref} style={{ margin: '3px 0 2px' }}><svg width={w()} height={H} role="img" aria-label="Earthquakes of the past day by time and magnitude" style={{ display: 'block' }}>
         <line x1="0" x2={w()} y1={H - 0.5} y2={H - 0.5} stroke="var(--edge)" />
         <For each={list()}>{(e) => { const x = () => ((e.t0 - from()) / 86400) * w(), y = () => H - Math.max(2, (((e.mag ?? 0) - 2) / 6) * H); return <line x1={x()} x2={x()} y1={H} y2={y()} stroke={(e.mag ?? 0) >= 4.5 ? LEVEL_INK[Math.max(1, e.level)] : 'var(--shade)'} stroke-width={(e.mag ?? 0) >= 4.5 ? 1.8 : 1}><title>{e.title}</title></line> }}</For>
@@ -474,11 +474,12 @@ function Listen(p: { iso: string }) {
 
 function Feeds() {
   const [at, setAt] = createSignal('')
-  const kind = (f: Feed) => (inTrouble(f) ? 'bad' : ({ ok: 'ok', done: 'ok', running: 'run' } as Record<string, string>)[f.state] ?? 'wait')
+  const kind = (f: Feed) => (inTrouble(f) ? 'bad' : f.state === 'running' ? 'run' : works(f) ? 'ok' : 'wait')
   const down = () => liveFeeds().filter(inTrouble)
-  const begun = () => liveFeeds().every((f) => f.last || (f.state !== 'waiting' && f.state !== 'running'))
+  const asked = () => liveFeeds().filter(awake)
+  const able = () => asked().filter(works).length
   return (
-    <Tile name="Feeds" page="system" side={down().length ? <span class="l2">{down().length} down</span> : begun() ? <span class="good">all working</span> : 'starting'}>
+    <Tile name="Feeds" page="system" side={down().length ? <span class="l2">{down().length} down</span> : able() === asked().length ? <span class="good">all working</span> : `${able()} of ${asked().length} working`}>
       <div class="dots" style={{ margin: '4px 0 5px' }} onPointerLeave={() => setAt('')}><For each={liveFeeds()}>{(f) => <i class={kind(f)} title={f.name} onPointerEnter={() => setAt(`${f.name}: ${f.last ? `${span(now() - f.last)} ago` : f.state}`)} />}</For></div>
       <p class="dim cut" style={{ 'font-size': '10px' }}>{at() || (down().length ? down().map((f) => f.name).join(', ') : `${liveFeeds().length} sources, each at its own pace`)}</p>
       <p class="dim" style={{ 'font-size': '10px' }}>{num(events.size && (rev(), events.size))} events on record</p>

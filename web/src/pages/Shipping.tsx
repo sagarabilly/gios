@@ -72,7 +72,7 @@ function Fleet() {
         <div><span>Whole world</span><b class={world()?.state === 'ok' ? 'good' : ''}>{world()?.state === 'off' ? 'off' : world()?.state === 'ok' ? 'live' : world()?.state ?? '–'}<small>{world()?.state === 'off' ? 'needs a free key' : ''}</small></b></div>
       </div>
       <div class="bars" style={{ height: '9px' }}><For each={KINDS}>{(k, i) => <Show when={count()[i()]}><i title={`${k.name}: ${count()[i()]}`} style={{ flex: count()[i()], background: k.ink, opacity: i() < 3 ? 1 : 0.55 - (i() - 3) * 0.14 }} /></Show>}</For></div>
-      <div class="keys"><For each={KINDS}>{(k, i) => <Key on={only() === i()} title={k.about} onPress={() => setOnly(only() === i() ? null : i())}><i class="spot" style={{ background: k.ink, opacity: i() < 3 ? 1 : 0.55 - (i() - 3) * 0.14 }} />{k.name} {num(count()[i()])}</Key>}</For></div>
+      <div class="keys"><For each={KINDS}>{(k, i) => <Key on={only() === i()} title={k.about} onPress={() => setOnly(only() === i() ? null : i())}><i class="spot" style={{ background: k.ink, opacity: i() < 3 ? 1 : 0.55 - (i() - 3) * 0.14 }} />{k.name} {ships() ? num(count()[i()]) : '–'}</Key>}</For></div>
       <section>
         <div class="row"><h3>Ships{q() ? '' : place() ? ` ${city() ? 'near' : 'under the flag of'} ${place()}` : ' on the air'}</h3><span class="dim">{q() ? plural(rows().length, 'match', 'matches') : ''}</span><span class="fill" /><input class="field" style={{ width: '210px' }} type="text" placeholder="Name, number, flag or goal: Maersk" aria-label="Find a ship" spellcheck={false} value={q()} onInput={(e) => { setQ(e.currentTarget.value); setMost(40) }} /></div>
         <table class="rows" style={{ 'margin-top': '4px' }}>

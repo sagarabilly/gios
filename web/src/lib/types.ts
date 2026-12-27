@@ -67,6 +67,8 @@ export interface Feed {
   live?: boolean
   /** The name of the free key it needs. */
   key?: string
+  /** Kept inside the program, so it answers without internet too. */
+  own?: boolean
   state: 'waiting' | 'running' | 'ok' | 'failing' | 'idle' | 'resting' | 'done' | 'off'
   last: number; next: number; took: number; count: number; fails: number; err?: string; note?: string
 }
