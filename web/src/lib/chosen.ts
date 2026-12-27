@@ -1,5 +1,5 @@
 /** What the panels are looking at, set by themselves, by the globe or by the search. */
-import { createSignal } from 'solid-js'
+import { batch, createSignal } from 'solid-js'
 
 /** The airport whose report is open, by its four-letter code. */
 export const [port, setPort] = createSignal<string | null>(null)
@@ -23,6 +23,9 @@ export type AirView = 'air' | 'board' | 'busy' | 'special'
 export const [airView, setAirView] = createSignal<AirView>('air')
 /** The flight number that was asked for. */
 export const [flightNo, setFlightNo] = createSignal('')
+/** How often a flight was looked up, since the same one can be asked for again. */
+export const [flightAsks, setFlightAsks] = createSignal(0)
+export const lookUp = (n: string) => batch(() => (setFlightNo(n), setFlightAsks((x) => x + 1)))
 /** An aircraft, by the number its radio sends, and the airport whose arrivals and departures are shown. */
 export const [plane, setPlane] = createSignal<string | null>(null)
 export const [boardAt, setBoardAt] = createSignal<string | null>(null)

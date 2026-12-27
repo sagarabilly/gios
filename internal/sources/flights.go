@@ -8,10 +8,12 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"gios/internal/aero"
@@ -356,6 +358,7 @@ type Plane struct {
 	Route   []*aero.Airport `json:"route"` // every stop of the flight, by the table of known routes
 	Org     string          `json:"org,omitempty"`
 	Dst     string          `json:"dst,omitempty"`
+	Rough   bool            `json:"rough,omitempty"` // speed and direction are worked out from the way flown
 }
 
 func planeOf(a heard, t int64) *Plane {
@@ -383,9 +386,83 @@ func (p *Plane) known() {
 	}
 }
 
+// at is when it was heard.
+func (p *Plane) at() int64 { return p.T - int64(p.Age) }
+
+// memory keeps what was last heard of the aircraft that people follow, by one
+// network or the other. In much of the world a receiver hears one only now and
+// then, and not every message tells everything.
+type memory struct {
+	sync.Mutex
+	last  map[string]*Plane
+	whole map[string]*Plane // with speed and direction
+}
+
+var followed = memory{last: map[string]*Plane{}, whole: map[string]*Plane{}}
+
+// add takes what was heard now, or nothing, and returns what is known.
+func (m *memory) add(hex string, p *Plane, now int64) *Plane {
+	m.Lock()
+	defer m.Unlock()
+	for _, l := range []map[string]*Plane{m.last, m.whole} {
+		maps.DeleteFunc(l, func(_ string, o *Plane) bool { return now-o.at() > 6*3600 }) // an ocean can take that long
+	}
+	if p == nil {
+		old := m.last[hex]
+		if old == nil {
+			return &Plane{T: now, Hex: hex, Route: []*aero.Airport{}}
+		}
+		o := *old
+		o.Heard, o.T, o.Age = false, now, float64(now-old.at())
+		return &o
+	}
+	if p.GS != nil && p.Track != nil {
+		m.whole[hex] = p
+	} else if w := m.whole[hex]; w != nil && !p.Ground && p.at()-w.at() < 180 { // these change slowly
+		p.GS, p.Track, p.Call = cmp.Or(p.GS, w.GS), cmp.Or(p.Track, w.Track), cmp.Or(p.Call, w.Call)
+		p.known()
+	}
+	m.last[hex] = p
+	return p
+}
+
+// trace adds the end of the way flown, if that is news.
+func (m *memory) trace(w *Path, now int64) {
+	n := len(w.Line)
+	if n == 0 {
+		return
+	}
+	b := w.Line[n-1]
+	p := &Plane{T: now, Age: float64(now) - b[0], Hex: w.Hex, Call: w.Call, Ground: b[4] == 1, Lat: &b[1], Lon: &b[2], Rough: true}
+	if !p.Ground {
+		feet := math.Round(b[3]/0.3048/100) * 100
+		p.Feet = &feet
+	}
+	for i := n - 2; i >= 0 && b[0]-w.Line[i][0] <= 900; i-- {
+		if a := w.Line[i]; b[0]-a[0] >= 60 {
+			if km := geo.Km(a[1], a[2], b[1], b[2]); km > 1 {
+				knots, to := km*1000/(b[0]-a[0])/0.514444, geo.Bearing(a[1], a[2], b[1], b[2])
+				p.GS, p.Track = &knots, &to
+			}
+			break
+		}
+	}
+	m.Lock()
+	defer m.Unlock()
+	if old := m.last[w.Hex]; old != nil {
+		if old.at() >= p.at() {
+			return
+		}
+		p.Call, p.Type, p.About, p.Reg, p.Year, p.Mil = cmp.Or(p.Call, old.Call), old.Type, old.About, old.Reg, old.Year, old.Mil
+	}
+	p.known()
+	m.last[w.Hex] = p
+}
+
 var hexShape = regexp.MustCompile(`^[0-9a-f]{6}$`)
 
-// FetchPlane asks where one aircraft is at this second.
+// FetchPlane asks where one aircraft is at this second. If nobody hears it now,
+// the answer is what was heard last.
 func FetchPlane(ctx context.Context, env *Env, hex string) (*Plane, error) {
 	if !hexShape.MatchString(hex) {
 		return nil, errors.New("no such aircraft")
@@ -398,10 +475,11 @@ func FetchPlane(ctx context.Context, env *Env, hex string) (*Plane, error) {
 	if err != nil {
 		return nil, err
 	}
+	now := env.Now().Unix()
 	if len(l) == 0 {
-		return &Plane{T: env.Now().Unix(), Hex: hex, Route: []*aero.Airport{}}, nil
+		return followed.add(hex, nil, now), nil
 	}
-	return planeOf(l[0], env.Now().Unix()), nil
+	return followed.add(hex, planeOf(l[0], now), now), nil
 }
 
 // Path is the way an aircraft has flown since it took off.
@@ -467,7 +545,12 @@ func FetchPath(ctx context.Context, env *Env, hex string) (*Path, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parsePath(r.Body)
+	w, err := parsePath(r.Body)
+	if err == nil {
+		w.Hex = hex
+		followed.trace(w, env.Now().Unix())
+	}
+	return w, err
 }
 
 // Flight is what a flight number leads to.

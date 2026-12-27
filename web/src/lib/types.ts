@@ -196,6 +196,8 @@ export interface Sky { t: number; ac: Seen[]; ports: Record<string, Airport> }
 export interface Plane {
   t: number; hex: string; heard: boolean; call: string; type?: string; about?: string; reg?: string; year?: string; ground?: boolean; ft: N; set?: N; gs: N; mach?: N; trk: N; vs: N; wind?: N; dir?: N; out?: N
   lat: N; lon: N; age: number; sq?: string; alarm?: string; mil?: boolean; airline?: Airline; route?: Airport[]; org?: string; dst?: string
+  /** Speed and direction are worked out from the way flown. */
+  rough?: boolean
 }
 export interface Path { hex: string; call: string; line: [t: number, lat: number, lon: number, m: number, ground: number][] }
 export interface FlightOf { call: string; airline?: Airline; route: Airport[]; plane?: Plane }

@@ -1,11 +1,11 @@
 import { createEffect, createMemo, createResource, createSignal, For, Match, on, Show, Switch } from 'solid-js'
 import type { Airport, Board, FlightOf, Metar, Seen, Series, Sky, Slot } from '../lib/types'
-import { airView, boardAt, flightNo, plane, setAirView, setBoardAt, setFlightNo, setPlane, setPort, type AirView } from '../lib/chosen'
+import { airView, boardAt, flightAsks, flightNo, lookUp, plane, setAirView, setBoardAt, setFlightNo, setPlane, setPort, type AirView } from '../lib/chosen'
 import { ago, clock, compass, num, plural, span, the, utc } from '../lib/fmt'
 import { countryAt } from '../lib/countries'
 import { CATEGORY, weatherWords } from '../lib/flying'
 import { homeIso } from '../lib/home'
-import { ALARM, code, course, craft, dimmed, feetOf, HOLE, hubRow, hubs, isFresh, knots, lost, reckon, rowOf, setTailing, sky, soon, tailing, ticket, trail, untilLanding, type Craft } from '../lib/sky'
+import { ALARM, code, course, craft, dimmed, feetOf, HOLE, hubRow, hubs, inTheAir, isFresh, knots, lost, newer, reckon, rowOf, setTailing, sky, soon, tailing, ticket, trail, untilLanding, type Craft } from '../lib/sky'
 import { distance } from '../lib/sphere'
 import { stretches } from '../lib/ticks'
 import { asleep, beat, boot, city, countryName, data, fed, get, live, now, place, setPage, theatre } from '../state'
@@ -79,11 +79,21 @@ export function choosePlane(hex: string, at?: [number, number] | null) {
 
 // ------------------------------------------------------------------ search
 
+let opened = 0
 function Find() {
   const [q, setQ] = createSignal(flightNo())
   const asked = flightNo, setAsked = setFlightNo
   createEffect(on(flightNo, (n) => n && setQ(n), { defer: true }))
-  const [found] = createResource(asked, (n) => (n ? get<FlightOf[]>(`/api/flight/${n}`).catch((e) => String((e as Error).message)) : undefined))
+  const [found] = createResource(() => (asked() ? ([asked(), flightAsks()] as const) : null), ([n]) => get<FlightOf[]>(`/api/flight/${n}`).catch((e) => String((e as Error).message)))
+  const flights = () => (Array.isArray(found.latest) ? found.latest : [])
+  // If only one of them flies, that is the one that was meant. Whoever comes back to this page later may have chosen another since.
+  createEffect(on(() => !found.loading && found.latest, () => {
+    if (found.loading || opened === flightAsks()) return
+    opened = flightAsks()
+    const l = flights().map(inTheAir).filter((x) => x !== null)
+    if (l.length === 1) choosePlane(l[0].hex, l[0].at)
+    else setPlane(null)
+  }))
   const go = () => {
     const n = q().toUpperCase().replace(/[^A-Z0-9]/g, '')
     if (!n) return void setAsked('')
@@ -91,7 +101,7 @@ function Find() {
     const row = /^[A-Z]{3,4}$/.test(n) ? (hubs()?.iata.indexOf(n) ?? -1) : -1
     const by = row < 0 ? hubRow(n) : row
     if (by !== undefined && by >= 0) { setBoardAt(hubs()!.icao[by]); setAirView('board'); setAsked(''); return }
-    setAsked(n)
+    lookUp(n)
   }
   const say = () => { const r = found.latest; return typeof r === 'string' ? r : r && !r.length ? 'No airline or route is known for that number. Try the code on the ticket, such as KE286, or an airport such as CGK.' : '' }
   return (
@@ -103,12 +113,12 @@ function Find() {
       <Show when={asked()}>
         <Show when={!found.loading} fallback={<p class="dim" style={{ 'margin-top': '4px' }}>Looking for {asked()}</p>}>
           <Show when={say()}><p class="note" style={{ 'margin-top': '4px' }}>{say()}</p></Show>
-          <For each={Array.isArray(found.latest) ? found.latest : []}>{(x) => (
+          <For each={flights()}>{(x) => (
             <div class="rel row" style={{ gap: '10px' }}>
               <b class="mono" style={{ 'font-size': '13px' }}>{ticket(x.call, x.airline) || x.call}</b>
               <span class="cut fill">{x.airline?.name}{x.route.length ? <span class="dim"> {x.route.map((a) => a.city || a.name).join(' to ')}</span> : ''}</span>
-              <Show when={x.plane} fallback={<span class="dim">not in the air, or not heard</span>}>{(p) => (
-                <><span>{p().ground ? 'on the ground' : [p().ft !== null && `${num(p().ft)} ft`, p().gs !== null && `${num(p().gs)} kt`].filter(Boolean).join(', ') || 'in the air'}</span><Key onPress={() => choosePlane(p().hex, p().lat !== null ? [p().lat!, p().lon!] : null)}>Show it</Key></>
+              <Show when={inTheAir(x)} fallback={<span class="dim">not in the air, or not heard</span>}>{(p) => (
+                <><span>{p().ground ? 'on the ground' : [p().ft !== null && `${num(p().ft)} ft`, p().kt !== null && `${num(p().kt)} kt`].filter(Boolean).join(', ') || 'in the air'}<Show when={now() - p().heard > 90}><span class="dim"> {ago(p().heard, now())} ago</span></Show></span><Key onPress={() => choosePlane(p().hex, p().at)}>Show it</Key></>
               )}</Show>
             </div>
           )}</For>
@@ -123,21 +133,28 @@ function Find() {
 function Card(p: { hex: string }) {
   const i = () => rowOf(p.hex), f = sky
   const c = craft
+  const d = () => { const x = c(); return x && !(i() >= 0 && newer(f()!, i(), x)) ? x : null } // what moves, from whoever heard it last
   const call = () => c()?.call || (i() >= 0 ? f()!.call[i()] : '')
   const line = () => c()?.airline ?? (i() >= 0 && f()!.lines[call().slice(0, 3)] ? { icao: '', name: f()!.lines[call().slice(0, 3)] } : null)
   const way = createMemo(() => { now(); return course() })
   const per = (v: number | null, unit: number) => (v === null ? null : v / unit)
-  const speed = () => c()?.gs ?? (i() >= 0 ? per(f()!.spd[i()], 0.514444) : null)
-  const feet = () => (c() ? c()!.ft : i() >= 0 ? per(f()!.alt[i()], 0.3048) : null)
-  const rate = () => (c() ? c()!.vs : i() >= 0 ? (f()!.vs[i()] / 0.3048) * 60 : null)
-  const track = () => (c() ? c()!.trk : i() >= 0 ? f()!.trk[i()] : null)
+  const speed = () => (d() ? d()!.gs : i() >= 0 ? per(f()!.spd[i()], 0.514444) : null)
+  const feet = () => (d() ? d()!.ft : i() >= 0 ? per(f()!.alt[i()], 0.3048) : null)
+  const rate = () => (d() ? d()!.vs : i() >= 0 ? (f()!.vs[i()] / 0.3048) * 60 : null)
+  const track = () => (d() ? d()!.trk : i() >= 0 ? f()!.trk[i()] : null)
   const gone = () => { const w = way(); return w.at && w.from ? distance(...w.at, w.from.lat, w.from.lon) : null }
-  const togo = () => { const w = way(); return w.at && w.to ? distance(...w.at, w.to.lat, w.to.lon) : null }
+  const togo = () => { const w = way(); return w.at && w.to ? (there() ? 0 : distance(...w.at, w.to.lat, w.to.lon)) : null }
   const share = () => { const a = gone(), b = togo(); return a !== null && b !== null && a + b > 0 ? a / (a + b) : null }
-  const mins = () => (togo() !== null && speed() ? untilLanding(togo()!, speed()! * 0.514444, (feet() ?? 36000) * 0.3048) : null)
-  const lands = () => (mins() === null || c()?.ground ? null : now() + mins()! * 60)
+  // Reckoned from where it was last heard, so that the time does not slip while nobody hears it.
+  const lands = createMemo(() => {
+    const x = d(), to = way().to
+    const [lat, lon, t] = x ? [x.lat, x.lon, x.t - x.age] : i() >= 0 ? [f()!.lat[i()], f()!.lon[i()], f()!.t - f()!.age[i()]] : [null, null, 0]
+    const left = to && lat !== null && lon !== null && speed() && !x?.ground ? untilLanding(distance(lat, lon, to.lat, to.lon), speed()! * 0.514444, (feet() ?? 36000) * 0.3048) : null
+    return left === null ? null : t + left * 60
+  })
+  const there = () => lands() !== null && lands()! < now() - 60
   const begun = () => trail().find((x, k, l) => !x[4] && l[k - 1]?.[4])?.[0] ?? (trail()[0] && trail()[0][3] < 1200 ? trail()[0][0] : null)
-  const alarm = () => ALARM[c()?.sq ?? (i() >= 0 ? f()!.sq[i()] : '')]
+  const alarm = () => ALARM[d()?.sq ?? (i() >= 0 ? f()!.sq[i()] : '')]
   const whole = () => { const w = way(); fitAll([w.from, w.to, w.at && { lat: w.at[0], lon: w.at[1] }].filter((x): x is Airport => !!x)) }
   const End = (e: { a: Airport | null; name: string; right?: boolean }) => (
     <div style={{ 'text-align': e.right ? 'right' : 'left', 'min-width': 0 }}>
@@ -166,20 +183,20 @@ function Card(p: { hex: string }) {
           </div>
           <End a={way().to} name={lands() ? '' : 'to'} right />
         </div>
-        <Show when={lands()}><p class="calc" style={{ 'text-align': 'center' }}>Lands in about {soon(mins()!)}, near {clock(lands()!)} on your clock, {utc(lands()!)} UTC</p></Show>
+        <Show when={lands()}><p class="calc" style={{ 'text-align': 'center' }}>{there() ? 'Must have landed by now,' : `Lands in about ${soon((lands()! - now()) / 60)},`} near {clock(lands()!)} on your clock, {utc(lands()!)} UTC</p></Show>
       </Show>
       <div class="quad loose" style={{ 'margin-top': '6px' }}>
-        <div><span>Height</span><b><Live v={c()?.ground ? 'ground' : feet() === null ? '–' : num(feet())} /><small>{c()?.ground || feet() === null ? '' : 'ft'}</small></b></div>
-        <div><span>Over ground</span><b><Live v={num(speed())} /><small>{speed() === null ? '' : `kt, ${num(speed()! * 1.852)} km/h`}</small></b></div>
+        <div><span>Height</span><b><Live v={d()?.ground ? 'ground' : feet() === null ? '–' : num(feet())} /><small>{d()?.ground || feet() === null ? '' : 'ft'}</small></b></div>
+        <div title={d()?.rough ? 'Worked out from the way flown' : undefined}><span>Over ground</span><b classList={{ calc: d()?.rough }}><Live v={num(speed())} /><small>{speed() === null ? '' : `kt, ${num(speed()! * 1.852)} km/h`}</small></b></div>
         <div><span>Climbs</span><b>{rate() === null ? '–' : Math.abs(rate()!) < 100 ? 'level' : `${rate()! > 0 ? '↑' : '↓'} ${num(Math.abs(rate()!))}`}<small>{rate() !== null && Math.abs(rate()!) >= 100 ? 'ft/min' : ''}</small></b></div>
-        <div><span>Heading</span><b>{track() === null ? '–' : `${String(Math.round(track()!) || 360).padStart(3, '0')}°`}<small>{track() === null ? '' : compass(track()!)}</small></b></div>
-        <Show when={c()?.wind != null}><div title="Worked out by the aircraft itself"><span>Wind up there</span><b>{num(c()!.wind)}<small>kt from {compass(c()!.dir ?? 0)}</small></b></div></Show>
-        <Show when={c()?.out != null}><div><span>Outside</span><b>{num(c()!.out)}<small>°C</small></b></div></Show>
+        <div title={d()?.rough ? 'Worked out from the way flown' : undefined}><span>Heading</span><b classList={{ calc: d()?.rough }}>{track() === null ? '–' : `${String(Math.round(track()!) || 360).padStart(3, '0')}°`}<small>{track() === null ? '' : compass(track()!)}</small></b></div>
+        <Show when={d()?.wind != null}><div title="Worked out by the aircraft itself"><span>Wind up there</span><b>{num(d()!.wind)}<small>kt from {compass(d()!.dir ?? 0)}</small></b></div></Show>
+        <Show when={d()?.out != null}><div><span>Outside</span><b>{num(d()!.out)}<small>°C</small></b></div></Show>
       </div>
       <Show when={trail().length > 3}>
         <div style={{ 'margin-top': '6px' }}><TimeChart title="Height since take-off" unit="ft" height={74} min={0} gap={HOLE} from={trail()[0][0]} to={Math.max(trail().at(-1)![0], trail()[0][0] + 600)} tracks={[{ name: 'Height', pts: trail().map((x): Pt => [x[0], x[3] / 0.3048]), area: true }]} fmt={(v) => num(Math.round(v / 100) * 100)} /></div>
       </Show>
-      <p class="dim" style={{ 'margin-top': '4px', 'font-size': '10px' }}>{lost() && <span class="l2">{lost()} </span>}{c() ? `Heard ${ago(c()!.t - c()!.age, now())}${now() - c()!.t + c()!.age < 45 ? '' : ' ago'}, asked for again every 6 seconds.` : i() >= 0 ? `Last heard ${ago(f()!.t - f()!.age[i()], now())} ago. ${lost() ? '' : 'Asking for its place now.'}` : lost() ? '' : 'Asking for its place now.'}{stretches(trail(), HOLE).length > 1 ? ' Where the line is faint and dashed, no receiver heard it.' : ''}</p>
+      <p class="dim" style={{ 'margin-top': '4px', 'font-size': '10px' }}>{lost() && <span class="l2">{lost()} </span>}{d() ? `Heard ${ago(d()!.t - d()!.age, now())}${now() - d()!.t + d()!.age < 45 ? '' : ' ago'}, asked for again every 6 seconds.` : i() >= 0 ? `Last heard ${ago(f()!.t - f()!.age[i()], now())} ago. ${lost() ? '' : 'Asking for its place now.'}` : lost() ? '' : 'Asking for its place now.'}{stretches(trail(), HOLE).length > 1 ? ' Where the line is faint and dashed, no receiver heard it.' : ''}</p>
     </section>
   )
 }

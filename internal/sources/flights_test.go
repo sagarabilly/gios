@@ -2,6 +2,7 @@ package sources
 
 import (
 	"encoding/json"
+	"math"
 	"slices"
 	"testing"
 
@@ -124,6 +125,50 @@ func TestNoPlaneFliesBelowTheSea(t *testing.T) {
 	p, err := parsePath([]byte(`{"icao24":"06a1b2","callsign":"QTR5U","path":[[900,25.4,51.5,304,160,false],[990,25.31,51.55,-304,160,false]]}`))
 	if err != nil || len(p.Line) != 2 || p.Line[1][3] != 0 {
 		t.Errorf("its way is %+v, %v", p, err)
+	}
+}
+
+// Over the sea and in much of the world a plane is heard only now and then,
+// and not every message tells everything.
+func TestAFollowedPlaneIsRemembered(t *testing.T) {
+	const hex = "8a02c3"
+	m := memory{last: map[string]*Plane{}, whole: map[string]*Plane{}}
+	num := func(v float64) *float64 { return &v }
+	hear := func(now int64, gs, track *float64, feet float64) *Plane {
+		return m.add(hex, &Plane{T: now, Hex: hex, Heard: true, Call: "GIA838", Feet: num(feet), GS: gs, Track: track, Lat: num(-5), Lon: num(106), Age: 4}, now)
+	}
+	if p := m.add(hex, nil, 900); p.Heard || p.Lat != nil || p.Route == nil || p.T != 900 {
+		t.Errorf("nobody has ever heard it, and still: %+v", p)
+	}
+	hear(1000, num(336), num(341), 12749)
+	if p := hear(1100, nil, nil, 16900); !p.Heard || p.GS == nil || *p.GS != 336 || p.Track == nil || *p.Track != 341 || p.VS != nil || *p.Feet != 16900 {
+		t.Errorf("a short message: %+v", p)
+	}
+	if p := m.add(hex, nil, 1160); p.Heard || p.at() != 1096 || p.T != 1160 || *p.Feet != 16900 || *p.GS != 336 {
+		t.Errorf("then silence: %+v", p)
+	}
+	if p := hear(1300, nil, nil, 21000); p.GS != nil || p.Track != nil {
+		t.Errorf("a speed of five minutes ago passes for the present one: %+v", p)
+	}
+	if p := m.add("ffffff", nil, 1300); p.Lat != nil {
+		t.Errorf("another plane is mistaken for it: %+v", p)
+	}
+	// The other network has heard it later, and at another height.
+	way := &Path{Hex: hex, Call: "GIA838", Line: [][5]float64{{1300, -5.5, 106, 6400, 0}, {1500, -5.1, 105.9, 7315, 0}, {1540, -5.05, 105.88, 7620, 0}}}
+	m.last[hex].Reg = "PK-GMW"
+	m.trace(way, 1600)
+	p := m.add(hex, nil, 1610)
+	if p.Heard || !p.Rough || p.at() != 1540 || math.Round(*p.Feet) != 25000 || p.Reg != "PK-GMW" || p.GS == nil || *p.GS < 380 || *p.GS > 420 || *p.Track < 340 || *p.Track > 350 {
+		t.Errorf("the end of its way: %+v", p)
+	}
+	if hear(1650, num(420), num(345), 26000); m.last[hex].Rough {
+		t.Error("what is heard now must count more than the way of before")
+	}
+	if m.trace(way, 1660); m.last[hex].Rough {
+		t.Error("an older end of the way has replaced what was heard since")
+	}
+	if p := m.add(hex, nil, 1650+7*3600); p.Lat != nil || len(m.last)+len(m.whole) != 0 {
+		t.Errorf("seven hours later it is still remembered: %+v", p)
 	}
 }
 

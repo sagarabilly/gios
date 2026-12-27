@@ -1,6 +1,6 @@
 import { batch, createMemo, createSignal, For, onMount, untrack } from 'solid-js'
 import type { Airports, Ev, Metar, Station, Straits } from '../lib/types'
-import { setAirView, setBoardAt, setExchange, setFlightNo, setGrid, setHarbour, setMarketView, setMoney, setPlane, setSeaView, setShip, setStrait } from '../lib/chosen'
+import { lookUp, setAirView, setBoardAt, setExchange, setGrid, setHarbour, setMarketView, setMoney, setPlane, setSeaView, setShip, setStrait } from '../lib/chosen'
 import { otherNames } from '../lib/countries'
 import { fit, plain, wordsOf } from '../lib/find'
 import { describeAge, num } from '../lib/fmt'
@@ -120,7 +120,7 @@ export function Goto(p: { onClose: () => void }) {
   /** Flights, aircraft in the air, boards of airports, ports, straits and ships. */
   function traffic(words: string[], typed: string, add: Add, put: (h: Hit) => void) {
     const no = typed.toUpperCase().replace(/[^A-Z0-9]/g, '')
-    if (/^([A-Z]{2,3}|[A-Z]\d|\d[A-Z])\d{1,4}[A-Z]{0,2}$/.test(no)) put({ name: `Flight ${no}`, about: 'Where it is now', score: 9, go: () => batch(() => { setFlightNo(no); setAirView('air'); setPage('flights') }) })
+    if (/^([A-Z]{2,3}|[A-Z]\d|\d[A-Z])\d{1,4}[A-Z]{0,2}$/.test(no)) put({ name: `Flight ${no}`, about: 'Where it is now', score: 9, go: () => batch(() => { lookUp(no); setAirView('air'); setPage('flights') }) })
     const f = sky(), line = words.join(' ')
     // An airline by its name or the beginning of it. "Air" alone would be hundreds.
     const own = new Set(f && line.length > 2 ? Object.keys(f.lines).filter((c) => plain(f.lines[c]) === line || (line.length > 3 && plain(f.lines[c]).startsWith(line))) : [])

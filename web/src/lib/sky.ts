@@ -3,7 +3,7 @@
  * somebody looks from near, and one aircraft in all its detail.
  */
 import { batch, createEffect, createMemo, createRoot, createSignal, on, onCleanup } from 'solid-js'
-import type { Airport, Fleet, Hubs, N, Path, Plane, Sky } from './types'
+import type { Airport, Fleet, FlightOf, Hubs, N, Path, Plane, Sky } from './types'
 import { boot, data, get, live, now, wall } from '../state'
 import { plane } from './chosen'
 import { num, span } from './fmt'
@@ -85,10 +85,20 @@ export function blend(f: Fleet | undefined, a: Around | null, t: number): Craft 
   return out
 }
 
+/** Whether the picture of a region or of the world is the last to have heard an aircraft that is also asked for on its own. */
+export const newer = (f: Fleet, i: number, c: Plane) => f.age[i] < f.t - c.t + c.age
+
+/** Not every message tells everything. Speed and direction change slowly, so they may come from a picture of the world that is not much older. */
+export function filled(p: Plane, f: Fleet | undefined): Plane {
+  const i = p.gs !== null && p.trk !== null || p.ground ? -1 : (f?.hex.indexOf(p.hex) ?? -1)
+  if (i < 0 || p.t - p.age - (f!.t - f!.age[i]) > 300) return p
+  return { ...p, gs: p.gs ?? (f!.spd[i] === null ? null : f!.spd[i]! / KT), trk: p.trk ?? f!.trk[i] }
+}
+
 /** The list with one aircraft brought up to date, or added if it was missing. */
 function patch(f: Craft, c: Plane): Craft {
   const i = f.hex.indexOf(c.hex), n = i < 0 ? f.hex.length : i
-  if (i >= 0 && f.age[i] < f.t - c.t + c.age) return f
+  if (i >= 0 && newer(f, i, c)) return f
   const put = <T>(l: T[], v: T) => { const o = l.slice(); o[n] = v; return o }
   return {
     ...f, hex: put(f.hex, c.hex), call: put(f.call, c.call || f.call[n] || ''), from: put(f.from, f.from[n] ?? ''), lat: put(f.lat, c.lat!), lon: put(f.lon, c.lon!), alt: put(f.alt, c.ft === null ? null : c.ft * FT), spd: put(f.spd, c.gs === null ? null : c.gs * KT),
@@ -166,11 +176,12 @@ createRoot(() => createEffect(on([plane, live], ([hex, isLive]) => {
   const join = () => setTrail(laid(base, since))
   const over = every(6000, async () => {
     try {
-      const p = await get<Plane>(`/api/plane/${hex}`)
+      const p = filled(await get<Plane>(`/api/plane/${hex}`), world())
       if (over()) return
       batch(() => {
-        setLost(p.heard ? '' : 'No receiver hears it right now.')
-        if (!p.heard) return
+        setLost(p.heard || p.lat !== null && p.age < 90 ? '' : 'No receiver hears it right now.')
+        const was = craft()
+        if (!p.heard && (p.lat === null || was && p.t - p.age < was.t - was.age + 1)) return // or it is what the program knows from elsewhere
         setCraft(p)
         // On the ground it no longer tells its height, and is as high as its airport.
         const t = Math.round(p.t - p.age), m = p.ft !== null ? Math.round(p.ft * FT) : p.ground ? trail().at(-1)?.[3] : undefined
@@ -192,12 +203,20 @@ createRoot(() => createEffect(on([plane, live], ([hex, isLive]) => {
 /** The row of the chosen aircraft in the list, or -1. */
 export const rowOf = (hex: string | null) => (hex ? (sky()?.hex.indexOf(hex) ?? -1) : -1)
 
+/** Where a flight is, if anybody has heard it: asked for just now, or else in the pictures of a region or the world. */
+export function inTheAir(x: FlightOf): { hex: string; at: [number, number] | null; ground: boolean; ft: N; kt: N; heard: number } | null {
+  const p = x.plane, f = sky(), i = p ? -1 : (f?.call.indexOf(x.call) ?? -1)
+  if (p) return { hex: p.hex, at: p.lat !== null && p.lon !== null ? [p.lat, p.lon] : null, ground: !!p.ground, ft: p.ft, kt: p.gs, heard: p.t - p.age }
+  return i < 0 ? null : { hex: f!.hex[i], at: reckon(f!, i), ground: false, ft: f!.alt[i] === null ? null : Math.round(f!.alt[i]! / FT / 100) * 100, kt: f!.spd[i] === null ? null : f!.spd[i]! / KT, heard: f!.t - f!.age[i] }
+}
+
 /** Where the chosen aircraft is, where it comes from and where it goes, from whichever source knows. */
 export function course(): { at: [number, number] | null; from: Airport | null; to: Airport | null } {
   const c = craft(), f = sky(), i = rowOf(plane())
+  const old = c && i >= 0 && newer(f!, i, c)
   const port = (code?: string) => (code ? (c?.route?.find((a) => a.icao === code) ?? f?.ports[code] ?? null) : null)
   return {
-    at: c && c.lat !== null && c.lon !== null ? [c.lat, c.lon] : i >= 0 ? reckon(f!, i) : null,
+    at: !old && c && c.lat !== null && c.lon !== null && (c.ground || now() - c.t + c.age < 30 || i < 0) ? [c.lat, c.lon] : i >= 0 ? reckon(f!, i) : null,
     from: port(c?.org ?? (i >= 0 ? f!.org[i] : '')), to: port(c?.dst ?? (i >= 0 ? f!.dst[i] : '')),
   }
 }

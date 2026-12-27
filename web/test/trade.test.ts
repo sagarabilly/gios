@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import type { Airport, Fleet, PowerGrid, Quote, Ships, Sky, Strait } from '../src/lib/types'
+import type { Airport, Fleet, Plane, PowerGrid, Quote, Ships, Sky, Strait } from '../src/lib/types'
 
 // The clock stands still, and the server knows only a few things.
 const T = Date.UTC(2026, 11, 24, 18, 0, 0) / 1000
@@ -145,6 +145,21 @@ describe('aircraft', () => {
     // Two minutes later that picture is too old to overrule anything.
     expect(air.blend(world, { sky: near, lat: 35, lon: 139 }, T + 300)!.hex).toEqual(['far', 'known', 'gone', 'alone'])
     expect(air.blend(undefined, null, T)).toBeUndefined()
+    // One that is followed is heard by one network, and all others by another. The last to hear it counts.
+    const one = (age: number, more = {}): Plane => ({ t: T + 60, hex: world.hex[0], heard: true, call: '', ft: 30000, gs: null, trk: null, vs: null, lat: 0, lon: 0, age, ...more })
+    const heard = T - world.age[0]
+    expect([air.newer(world, 0, one(T + 60 - heard - 5)), air.newer(world, 0, one(T + 60 - heard + 5))]).toEqual([false, true])
+    // A message without speed and direction borrows them from a picture that is not much older, but never its climb.
+    const full = air.filled(one(10), world)
+    expect([Math.round(full.gs! * 0.514444), full.trk, full.vs, full.ft]).toEqual([Math.round(world.spd[0]!), world.trk[0], null, 30000])
+    expect(air.filled(one(10, { t: T + 400 + world.age[0] }), world).gs).toBeNull()
+    expect(air.filled(one(10, { gs: 5, trk: 7 }), world)).toMatchObject({ gs: 5, trk: 7 })
+    expect(air.filled(one(10, { hex: 'other' }), world).gs).toBeNull()
+    expect(air.filled(one(10, { ground: true }), world).gs).toBeNull()
+    // A flight number leads to whoever has heard it.
+    const flight = { call: 'NOB1', route: [] }
+    expect(air.inTheAir({ ...flight, plane: one(10) })).toMatchObject({ hex: 'far', at: [0, 0], ft: 30000, kt: null, heard: T + 50 })
+    expect(air.inTheAir(flight)).toBeNull()
   })
   it('works out the number on the ticket only where the call sign tells it', () => {
     expect(air.ticket('KAL286', { iata: 'KE' })).toBe('KE286')
