@@ -22,9 +22,11 @@ type Health struct {
 	Class string `json:"class"`
 	Home  string `json:"home"`
 	Terms string `json:"terms"`
-	Every int64  `json:"every"` // seconds; 0 for one-off history
-	State string `json:"state"` // waiting, running, ok, failing, idle, resting or done
-	Last  int64  `json:"last"`  // last success
+	Every int64  `json:"every"`          // seconds; 0 for one-off history and for open connections
+	Live  bool   `json:"live,omitempty"` // an open connection, not a question now and then
+	Key   string `json:"key,omitempty"`  // the free key it needs
+	State string `json:"state"`          // waiting, running, ok, failing, idle, resting, done, or off for want of a key
+	Last  int64  `json:"last"`           // last success
 	Next  int64  `json:"next"`
 	Took  int64  `json:"took"` // ms
 	Count int    `json:"count"`
@@ -44,7 +46,7 @@ func (h *Hub) enrol(list []sources.Source) {
 		}
 		h.order = append(h.order, s.ID)
 		h.wake[s.ID] = make(chan struct{}, 1)
-		h.health[s.ID] = &Health{ID: s.ID, Name: s.Name, Org: s.Org, Class: s.Class, Home: s.Home, Terms: s.Terms, Every: int64(s.Every.Seconds()), State: "waiting", Last: h.runs[s.ID]}
+		h.health[s.ID] = &Health{ID: s.ID, Name: s.Name, Org: s.Org, Class: s.Class, Home: s.Home, Terms: s.Terms, Every: int64(s.Every.Seconds()), Live: s.Stream != nil, Key: s.Key, State: "waiting", Last: h.runs[s.ID]}
 		// A restart does not make fresh data stale: carry on from the last visit.
 		if x, old := h.health[s.ID], was[s.ID]; x.Last > 0 {
 			x.Count, x.Took, x.Note = old.Count, old.Took, old.Note
@@ -52,11 +54,7 @@ func (h *Hub) enrol(list []sources.Source) {
 				x.State = "ok"
 			}
 		}
-		if s.ID == "emsc" {
-			h.order = append(h.order, "emsc-live")
-		}
 	}
-	h.health["emsc-live"] = &Health{ID: "emsc-live", Name: "EMSC earthquakes, live", Org: "European-Mediterranean Seismological Centre", Class: "academic", Home: "https://www.seismicportal.eu/", Terms: "CC BY 4.0", State: "waiting"}
 	h.mu.Unlock()
 }
 
@@ -66,24 +64,78 @@ func (h *Hub) start(ctx context.Context, wg *sync.WaitGroup) {
 	// Two lanes, so a slow history download never delays a live alert.
 	live, back := make(chan struct{}, 8), make(chan struct{}, 2)
 	for _, s := range list {
+		if s.Stream != nil {
+			wg.Go(func() { h.listen(ctx, &s) })
+			continue
+		}
 		lane := live
 		if s.Once {
 			lane = back
 		}
 		wg.Go(func() { h.loop(ctx, &s, lane) })
 	}
-	wg.Go(func() {
-		sources.StreamEMSC(ctx, h.env, func(r *sources.Result) {
-			h.ingest(&sources.Source{ID: "emsc"}, r)
-			h.note("emsc-live", func(x *Health) { x.Last, x.Count = h.now(), x.Count+1 })
+}
+
+// listen keeps a live connection open, or only while somebody is looking if
+// the feed is of no use otherwise.
+func (h *Hub) listen(ctx context.Context, s *sources.Source) {
+	told := int64(0)
+	rest := func(state string) {
+		h.note(s.ID, func(x *Health) { x.State, x.Err = state, "" })
+		select {
+		case <-h.wake[s.ID]:
+		case <-ctx.Done():
+		}
+	}
+	for ctx.Err() == nil {
+		key := ""
+		if s.Key != "" {
+			if key = h.env.Key(s.Key); key == "" {
+				rest("off")
+				continue
+			}
+		}
+		if s.Demand && !h.watched() {
+			rest("idle")
+			continue
+		}
+		run, stop := context.WithCancel(ctx)
+		if s.Demand || s.Key != "" {
+			go func() {
+				defer stop()
+				for alone := 0; alone < 4; { // a page that reloads is back within seconds
+					select {
+					case <-run.Done():
+						return
+					case <-h.wake[s.ID]:
+					case <-time.After(15 * time.Second):
+						alone++
+					}
+					if s.Key != "" && h.env.Key(s.Key) != key {
+						return // another key, or none any more
+					}
+					if !s.Demand || h.watched() {
+						alone = 0
+					}
+				}
+			}()
+		}
+		s.Stream(run, h.env, func(r *sources.Result) {
+			h.ingest(s, r)
+			// Prices move every second, which is not worth a message each time.
+			if now := h.now(); len(r.Ticks) == 0 || now-told >= 15 {
+				told = now
+				h.note(s.ID, func(x *Health) { x.State, x.Err, x.Last, x.Count = "ok", "", now, x.Count+r.Count })
+			}
 		}, func(up bool, note string) {
-			h.note("emsc-live", func(x *Health) {
+			h.note(s.ID, func(x *Health) {
 				if x.State, x.Err = "ok", ""; !up {
 					x.State, x.Err = "failing", clip(note)
 				}
 			})
 		})
-	})
+		stop()
+	}
 }
 
 func (h *Hub) note(id string, f func(*Health)) {
@@ -116,6 +168,13 @@ func (h *Hub) watched() bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return h.viewers > 0
+}
+
+// Wake makes a feed look at once whether it has something to do.
+func (h *Hub) Wake(id string) {
+	if c := h.wake[id]; c != nil {
+		poke(c)
+	}
 }
 
 func (h *Hub) wakeIdle() {
@@ -381,6 +440,7 @@ func (h *Hub) persist() {
 		health[k] = *v
 	}
 	h.mu.RUnlock()
+	h.flush()
 	h.save("health", health)
 	h.save("runs", runs)
 	h.save("since", since)

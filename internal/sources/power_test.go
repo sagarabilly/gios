@@ -1,0 +1,179 @@
+package sources
+
+import (
+	"math"
+	"net/url"
+	"testing"
+	"time"
+
+	"gios/internal/egress"
+)
+
+func TestGridOperators(t *testing.T) {
+	now := time.Date(2026, 12, 27, 0, 16, 0, 0, time.UTC)
+	for _, c := range []struct {
+		file           string
+		parse          func([]byte, time.Time) ([]PowerGrid, error)
+		at             string
+		kind           string
+		mw, made, load float64
+		net            float64
+	}{
+		{"elexon.json", parseElexon, "2026-12-27T00:35:00Z", "gas", 2307, 27033, 0, -1092},
+		{"eco2mix.json", parseFrance, "2026-12-26T23:30:00Z", "nuclear", 41836, 58923, 53796, -1608},
+		{"energinet.json", parseDenmark, "2026-12-26T23:44:00Z", "wind", 5515, 5979, 6111, 132},
+		{"ons.json", parseBrazil, "2026-12-26T23:36:00Z", "nuclear", 1978, 100619, 100619, 0},
+		{"caiso.csv", parseCalifornia, "2026-12-26T23:30:00Z", "solar", 9329, 21970, 0, 987},
+		{"miso.json", parseMidwest, "2026-12-26T23:45:00Z", "coal", 21235, 0, 0, math.NaN()},
+		{"taipower.json", parseTaiwan, "2026-12-26T23:40:00Z", "coal", 2632, 0, 0, math.NaN()},
+		{"pgcb.html", parseBangladesh, "2026-12-26T17:00:00Z", "coal", 3618, 8395, 10256, 1861},
+		{"cenace.html", parseMexico, "2026-12-26T23:45:28Z", "", 0, 0, 34057, math.NaN()},
+		{"niggrid.html", parseNigeria, "2026-12-27T00:00:00Z", "", 0, 3114, 0, math.NaN()},
+		{"tepco.csv", parseTokyo, "2026-12-26T23:45:00Z", "solar", 6010, 0, 36670, math.NaN()},
+	} {
+		l, err := c.parse(fixture(t, c.file), now)
+		if err != nil || len(l) != 1 {
+			t.Errorf("%s: %d grids, %v", c.file, len(l), err)
+			continue
+		}
+		g := l[0]
+		made := math.Max(g.Make, total(g.MW))
+		near := func(a, b float64) bool { return b == 0 || math.Abs(a-b) < 2 }
+		if g.T != unix(c.at) || !near(g.MW[c.kind], c.mw) || !near(made, c.made) || !near(g.Load, c.load) || !math.IsNaN(c.net) && (g.Net == nil || !near(*g.Net, c.net)) {
+			t.Errorf("%s: at %s it makes %.0f and uses %.0f, %+v", c.file, time.Unix(g.T, 0).UTC().Format(time.RFC3339), made, g.Load, g.MW)
+		}
+	}
+}
+
+func TestNordicGridsIgnoreWhatIsStale(t *testing.T) {
+	now := time.Date(2026, 12, 27, 0, 16, 0, 0, time.UTC)
+	l, err := parseNordic(fixture(t, "statnett.json"), now)
+	if err != nil || len(l) != 6 {
+		t.Fatalf("%d grids, %v", len(l), err)
+	}
+	if g := l[1]; g.ISO3 != "SWE" || g.MW["nuclear"] != 5884 || g.MW["wind"] != 9124 || g.Load != 15388 || *g.Net != -4856 {
+		t.Errorf("%+v", g)
+	}
+	if g := l[0]; g.MW["hydro"] != 7804 || g.MW["nuclear"] != 0 {
+		t.Errorf("%+v", g)
+	}
+	if l, err := parseNordic(fixture(t, "statnett.json"), now.AddDate(0, 0, 1)); err == nil {
+		t.Errorf("yesterday's figures passed for new: %+v", l)
+	}
+}
+
+func TestGermanyWaitsForAllItsSeries(t *testing.T) {
+	s, err := parseSMARD(fixture(t, "smard.json"))
+	if err != nil || len(s) != 4 || s[1798326900] != 9443.94*4 {
+		t.Fatalf("%v %v", s, err)
+	}
+	all := map[string]map[int64]float64{}
+	for code := range german {
+		all[code] = map[int64]float64{100: 10, 200: 20}
+	}
+	all["4068"] = map[int64]float64{100: 4} // the sun reports later
+	all["410"] = map[int64]float64{100: 100, 200: 120}
+	l, err := joinSMARD(all)
+	if err != nil || l[0].T != 100 || l[0].MW["coal"] != 20 || l[0].MW["solar"] != 4 || l[0].Load != 100 || *l[0].Net != 100-94-10 {
+		t.Errorf("%+v %v", l, err)
+	}
+	delete(all, "4067")
+	if _, err := joinSMARD(all); err == nil {
+		t.Error("a missing series went unnoticed")
+	}
+}
+
+func TestPowerIsGatheredFromAll(t *testing.T) {
+	env := sunday()
+	g := &grids{of: map[string]PowerGrid{}}
+	now := env.Now().Unix()
+	if _, err := g.add(env, operators[0], []PowerGrid{{T: now - 600, MW: map[string]float64{"wind": 100.4, "storage": 20}, Net: ptr(-10)}}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := g.add(env, operators[10], []PowerGrid{{T: now, MW: map[string]float64{}, Load: 34057}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := unpack[[]PowerGrid](t, r, "power")
+	if len(l) != 2 || l[0].Name != "Mexico" || l[1].Make != 100 || l[1].Load != 110 || l[1].Org != "Elexon" || l[1].ISO3 != "GBR" {
+		t.Errorf("%+v", l)
+	}
+	if _, err := g.add(env, operators[0], []PowerGrid{{MW: map[string]float64{"wind": 1}}}); err == nil {
+		t.Error("figures without a time were taken")
+	}
+}
+
+func TestServices(t *testing.T) {
+	now := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		file, state string
+		parse       func([]byte, time.Time) (Service, error)
+		open        int
+	}{
+		{"status-github.json", "ok", parseStatuspage, 0},
+		{"status-cloudflare.json", "minor", parseStatuspage, 3},
+		{"status-slack.json", "ok", parseSlack, 0},
+		{"status-google.json", "ok", parseGoogleCloud, 0},
+		{"status-aws.xml", "ok", parseAWS, 0},
+		{"status-azure.xml", "ok", parseAzure, 0},
+	} {
+		s, err := c.parse(fixture(t, c.file), now)
+		if err != nil || s.State != c.state || (len(s.Open) == 0) != (c.open == 0) || s.Text == "" {
+			t.Errorf("%s: %+v %v", c.file, s, err)
+		}
+		if _, err := c.parse([]byte("<html>blocked</html>"), now); err == nil {
+			t.Errorf("%s: a wall passed for good news", c.file)
+		}
+	}
+	s, err := parseAWS(fixture(t, "status-aws.xml"), time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC))
+	if err != nil || s.State != "minor" || len(s.Open) != 2 || s.Open[0] != "Service disruption: Increased Error Rates in me-central-1" || s.Since != unix("2026-09-15T10:22:28Z") {
+		t.Errorf("Amazon's trouble in September: %+v %v", s, err)
+	}
+	for _, x := range stations {
+		if u, err := url.Parse(x.url); err != nil || egress.Check(u) != nil {
+			t.Errorf("%s: %s is not allowed", x.name, x.url)
+		}
+	}
+	for _, o := range operators {
+		if o.url == nil {
+			continue
+		}
+		if u, err := url.Parse(o.url(now)); err != nil || egress.Check(u) != nil {
+			t.Errorf("%s is not allowed", o.name)
+		}
+		if o.iso3 != "" && world.ByISO3(o.iso3) == nil {
+			t.Errorf("%s lies in no country", o.name)
+		}
+	}
+}
+
+func TestDeepSpaceNetwork(t *testing.T) {
+	n := &dsnNames{}
+	if err := n.parse(fixture(t, "dsn-config.xml")); err != nil || n.craft["ace"] != "Advanced Composition Explorer" {
+		t.Fatalf("%v %v", n.craft, err)
+	}
+	d, err := parseDSN(fixture(t, "dsn.xml"), map[string]string{"lro": "Lunar Reconnaissance Orbiter"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Dishes) != 12 || d.T != 1798328540 {
+		t.Fatalf("%d antennas at %d", len(d.Dishes), d.T)
+	}
+	found := false
+	for _, x := range d.Dishes {
+		for _, c := range x.With {
+			if c.Name == "Lunar Reconnaissance Orbiter" {
+				found = true
+				if x.Name != "DSS 54" || x.Site != "Madrid" || !c.Up || !c.Down || c.Rate != 28590000 || c.Km != 0 || x.Lat != 40.241 || *x.Wind != 18 {
+					t.Errorf("%+v", x)
+				}
+			}
+			if c.Name == "DSN" {
+				t.Error("the network talks to itself")
+			}
+		}
+	}
+	if !found {
+		t.Error("nobody talks to the Moon")
+	}
+}

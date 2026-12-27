@@ -43,3 +43,14 @@ func TestFeedNamesAreReal(t *testing.T) {
 		}
 	}
 }
+
+func TestZonesByName(t *testing.T) {
+	for s, want := range map[string]int64{
+		"Tue, 15 Sep 2026 03:27:10 PDT": 1789468030, "Tue, 03 Mar 2026 08:40:00 PST": 1772556000,
+		"Tue, 15 Sep 2026 10:27:10 GMT": 1789468030, "2026-09-15T10:27:10Z": 1789468030, "Tue, 15 Sep 2026 12:27:10 CEST": 1789468030,
+	} {
+		if got := unix(s); got != want {
+			t.Errorf("%s is %d, want %d", s, got, want)
+		}
+	}
+}

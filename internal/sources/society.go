@@ -961,35 +961,6 @@ func fetchWorldBank(ctx context.Context, env *Env) (*Result, error) {
 		}
 	}
 	b, err := json.Marshal(stats)
-	res.Blobs = map[string]Blob{"stats": {"application/json", b, env.Now().Unix()}}
+	res.Blobs = map[string]Blob{"stats": {Type: "application/json", Data: b, At: env.Now().Unix()}}
 	return res, err
-}
-
-var currency = map[string]string{"IND": "INR", "CHN": "CNY", "IDN": "IDR", "PAK": "PKR", "NGA": "NGN", "BRA": "BRL", "BGD": "BDT", "RUS": "RUB", "ETH": "ETB", "MEX": "MXN", "JPN": "JPY"}
-
-func fetchFX(ctx context.Context, env *Env) (*Result, error) {
-	var rows []struct {
-		Date  string
-		Quote string
-		Rate  float64
-	}
-	ok, err := fetchJSON(ctx, env, "https://api.frankfurter.dev/v2/rates?base=USD", &rows)
-	if err != nil || !ok {
-		return &Result{Same: !ok}, err
-	}
-	type rate struct {
-		Code string  `json:"code"`
-		Rate float64 `json:"rate"`
-		Date string  `json:"date"`
-	}
-	out := map[string]rate{}
-	for iso, code := range currency {
-		for _, r := range rows {
-			if r.Quote == code {
-				out[iso] = rate{code, r.Rate, r.Date}
-			}
-		}
-	}
-	b, err := json.Marshal(out)
-	return &Result{Count: len(out), Blobs: map[string]Blob{"fx": {"application/json", b, env.Now().Unix()}}}, err
 }

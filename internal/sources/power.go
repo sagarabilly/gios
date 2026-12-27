@@ -1,0 +1,606 @@
+package sources
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"gios/internal/egress"
+)
+
+// ---------------------------------------------------------------- electricity, live
+
+// PowerGrid is what one grid operator says about the electricity of its country or
+// region at this moment. All powers are megawatts.
+type PowerGrid struct {
+	ID   string             `json:"id"`
+	Name string             `json:"name"`
+	ISO3 string             `json:"iso3"`
+	Org  string             `json:"org"`
+	Home string             `json:"home"`
+	T    int64              `json:"t"`
+	MW   map[string]float64 `json:"mw"`             // by source: coal, gas, oil, fuel (burnt, not told apart), nuclear, hydro, wind, solar, bio, geo, other, storage
+	Make float64            `json:"make"`           // all of it, without what storage gives back
+	Load float64            `json:"load"`           // what is used; 0 when not told
+	Net  *float64           `json:"net,omitempty"`  // brought in from outside, negative when sent out
+	CO2  float64            `json:"co2,omitempty"`  // grams for each kilowatt hour, when the operator works it out
+	Note string             `json:"note,omitempty"` // what the figures leave out
+}
+
+type operator struct {
+	id, name, iso3, org, home, terms string
+	every                            time.Duration
+	url                              func(now time.Time) string
+	parse                            func([]byte, time.Time) ([]PowerGrid, error)
+	fetch                            func(context.Context, *Env) ([]PowerGrid, error) // when one address is not enough
+	note                             string
+}
+
+func at(u string) func(time.Time) string { return func(time.Time) string { return u } }
+
+func whole(v float64) float64 { return math.Round(v) }
+
+func ptr(v float64) *float64 { return &v }
+
+var errGrid = errors.New("unexpected format: no power figures")
+
+func parseElexon(body []byte, _ time.Time) ([]PowerGrid, error) {
+	var d []struct {
+		StartTime  string
+		FuelType   string
+		Generation float64
+	}
+	if err := readJSON(body, &d); err != nil {
+		return nil, err
+	}
+	last := ""
+	for _, x := range d {
+		last = max(last, x.StartTime)
+	}
+	if last == "" {
+		return nil, errGrid
+	}
+	g := PowerGrid{T: unix(last), MW: map[string]float64{}}
+	kinds := map[string]string{"CCGT": "gas", "OCGT": "gas", "COAL": "coal", "OIL": "oil", "NUCLEAR": "nuclear", "NPSHYD": "hydro", "WIND": "wind", "BIOMASS": "bio", "PS": "storage"}
+	net := 0.0
+	for _, x := range d {
+		if x.StartTime != last {
+			continue
+		}
+		if strings.HasPrefix(x.FuelType, "INT") { // a cable to a neighbour
+			net += x.Generation
+			continue
+		}
+		g.MW[cmp.Or(kinds[x.FuelType], "other")] += x.Generation
+	}
+	g.Net = &net
+	return []PowerGrid{g}, nil
+}
+
+func parseFrance(body []byte, _ time.Time) ([]PowerGrid, error) {
+	var d struct {
+		Results []struct {
+			At           string `json:"date_heure"`
+			Consommation *float64
+			Fioul        float64
+			Charbon      float64
+			Gaz          float64
+			Nucleaire    float64
+			Eolien       float64
+			Solaire      float64
+			Hydraulique  float64
+			Pompage      float64
+			Bioenergies  float64
+			Net          float64 `json:"ech_physiques"`
+			CO2          float64 `json:"taux_co2"`
+		}
+	}
+	if err := readJSON(body, &d); err != nil {
+		return nil, err
+	}
+	for _, r := range d.Results {
+		if r.Consommation != nil && r.Nucleaire > 0 {
+			return []PowerGrid{{T: unix(r.At), Load: *r.Consommation, Net: ptr(r.Net), CO2: r.CO2,
+				MW: map[string]float64{"oil": r.Fioul, "coal": r.Charbon, "gas": r.Gaz, "nuclear": r.Nucleaire, "wind": r.Eolien, "solar": r.Solaire, "hydro": r.Hydraulique, "bio": r.Bioenergies, "storage": r.Pompage}}}, nil
+		}
+	}
+	return nil, errGrid
+}
+
+// Germany publishes one series for each kind of power station, in megawatt
+// hours for each quarter of an hour, and starts a new file every Monday.
+var german = map[string]string{"1223": "coal", "4069": "coal", "4071": "gas", "1227": "other", "4066": "bio", "1226": "hydro", "1228": "geo", "1225": "wind", "4067": "wind", "4068": "solar", "4070": "storage", "410": "load"}
+
+func parseSMARD(body []byte) (map[int64]float64, error) {
+	var d struct{ Series [][2]*float64 }
+	if err := readJSON(body, &d); err != nil {
+		return nil, err
+	}
+	out := map[int64]float64{}
+	for _, p := range d.Series {
+		if p[0] != nil && p[1] != nil {
+			out[int64(*p[0]/1000)] = *p[1] * 4
+		}
+	}
+	return out, nil
+}
+
+// joinSMARD takes the newest quarter hour that every series has reached.
+func joinSMARD(all map[string]map[int64]float64) ([]PowerGrid, error) {
+	last := int64(math.MaxInt64)
+	for _, s := range all {
+		end := int64(0)
+		for t := range s {
+			end = max(end, t)
+		}
+		last = min(last, end)
+	}
+	if len(all) < len(german) || last == 0 {
+		return nil, errGrid
+	}
+	g := PowerGrid{T: last, MW: map[string]float64{}}
+	for code, s := range all {
+		if kind := german[code]; kind == "load" {
+			g.Load = s[last]
+		} else {
+			g.MW[kind] += s[last]
+		}
+	}
+	g.Net = ptr(g.Load - total(g.MW) - g.MW["storage"])
+	return []PowerGrid{g}, nil
+}
+
+func fetchSMARD(ctx context.Context, env *Env) ([]PowerGrid, error) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		return nil, err
+	}
+	now := env.Now().In(berlin).Add(-90 * time.Minute) // on Monday after midnight the new file is still empty
+	monday := time.Date(now.Year(), now.Month(), now.Day()-(int(now.Weekday())+6)%7, 0, 0, 0, 0, berlin)
+	all := map[string]map[int64]float64{}
+	for code := range german {
+		r, err := env.HTTP.Get(ctx, egress.Req{URL: fmt.Sprintf("https://www.smard.de/app/chart_data/%s/DE/%s_DE_quarterhour_%d.json", code, code, monday.UnixMilli()), Fresh: true, Timeout: 20 * time.Second})
+		if err != nil {
+			return nil, err
+		}
+		if all[code], err = parseSMARD(r.Body); err != nil {
+			return nil, err
+		}
+	}
+	return joinSMARD(all)
+}
+
+func parseDenmark(body []byte, _ time.Time) ([]PowerGrid, error) {
+	var d struct {
+		Records []struct {
+			At       string `json:"Minutes1UTC"`
+			CO2      float64
+			Emission float64 `json:"CO2Emission"`
+			Large    float64 `json:"ProductionGe100MW"`
+			Small    float64 `json:"ProductionLt100MW"`
+			Solar    float64 `json:"SolarPower"`
+			Offshore float64 `json:"OffshoreWindPower"`
+			Onshore  float64 `json:"OnshoreWindPower"`
+			Net      float64 `json:"Exchange_Sum"`
+		}
+	}
+	if err := readJSON(body, &d); err != nil {
+		return nil, err
+	}
+	if len(d.Records) == 0 {
+		return nil, errGrid
+	}
+	r := d.Records[0]
+	mw := map[string]float64{"fuel": r.Large + r.Small, "solar": r.Solar, "wind": r.Offshore + r.Onshore}
+	return []PowerGrid{{T: unix(r.At), MW: mw, Load: whole(total(mw) + r.Net), Net: ptr(whole(r.Net)), CO2: whole(r.Emission)}}, nil
+}
+
+// parseNordic reads the table of the Norwegian operator, which also covers its
+// neighbours. Some cells have not moved for weeks, so each is judged by its
+// own time.
+func parseNordic(body []byte, now time.Time) ([]PowerGrid, error) {
+	type cell struct{ Value, MeasuredAt, CountryCode string }
+	var d struct{ NuclearData, HydroData, ThermalData, WindData, NotSpecifiedData, ConsumptionData, NetExchangeData []cell }
+	if err := readJSON(body, &d); err != nil {
+		return nil, err
+	}
+	out := []PowerGrid{}
+	for _, c := range []struct{ code, iso3, name string }{{"NO", "NOR", "Norway"}, {"SE", "SWE", "Sweden"}, {"FI", "FIN", "Finland"}, {"EE", "EST", "Estonia"}, {"LV", "LVA", "Latvia"}, {"LT", "LTU", "Lithuania"}} {
+		g := PowerGrid{ID: strings.ToLower(c.code), Name: c.name, ISO3: c.iso3, MW: map[string]float64{}}
+		whole := true
+		read := func(l []cell, timed bool) (float64, bool) {
+			for _, x := range l {
+				if x.CountryCode != c.code {
+					continue
+				}
+				v := num(strings.Map(func(r rune) rune {
+					if r == '\u00a0' || r == ' ' || r == '\u202f' {
+						return -1
+					}
+					return r
+				}, x.Value))
+				if math.IsNaN(v) { // a dash: the country has none
+					return 0, false
+				}
+				if t := unix(x.MeasuredAt); timed {
+					if now.Unix()-t > 4*3600 {
+						whole = false
+						return 0, false
+					}
+					g.T = max(g.T, t)
+				}
+				return v, true
+			}
+			return 0, false
+		}
+		for kind, l := range map[string][]cell{"nuclear": d.NuclearData, "hydro": d.HydroData, "fuel": d.ThermalData, "wind": d.WindData, "other": d.NotSpecifiedData} {
+			if v, ok := read(l, true); ok {
+				g.MW[kind] = v
+			}
+		}
+		g.Load, _ = read(d.ConsumptionData, true)
+		if v, ok := read(d.NetExchangeData, false); ok {
+			g.Net = &v
+		}
+		if whole && g.T > 0 && len(g.MW) > 0 {
+			out = append(out, g)
+		}
+	}
+	if len(out) == 0 {
+		return nil, errGrid
+	}
+	return out, nil
+}
+
+func parseBrazil(body []byte, _ time.Time) ([]PowerGrid, error) {
+	type region struct {
+		Geracao struct {
+			Hidraulica, Termica, Eolica, Nuclear, Solar, Mmgd float64
+			Itaipu50HzBrasil, Itaipu60Hz                      float64
+		}
+		CargaVerificada float64
+	}
+	var d struct {
+		Data                                      string
+		SudesteECentroOeste, Sul, Nordeste, Norte region
+		Internacional                             struct{ Argentina, Paraguai, Uruguai float64 }
+	}
+	if err := readJSON(body, &d); err != nil {
+		return nil, err
+	}
+	g := PowerGrid{T: unix(d.Data), MW: map[string]float64{}}
+	for _, r := range []region{d.SudesteECentroOeste, d.Sul, d.Nordeste, d.Norte} {
+		x := r.Geracao
+		g.MW["hydro"] += x.Hidraulica + x.Itaipu50HzBrasil + x.Itaipu60Hz
+		g.MW["fuel"] += x.Termica
+		g.MW["wind"] += x.Eolica
+		g.MW["nuclear"] += x.Nuclear
+		g.MW["solar"] += max(0, x.Solar) + x.Mmgd
+		g.Load += r.CargaVerificada
+	}
+	if g.T == 0 || g.Load == 0 {
+		return nil, errGrid
+	}
+	g.Net = ptr(whole(g.Load - total(g.MW)))
+	return []PowerGrid{g}, nil
+}
+
+func parseCalifornia(body []byte, now time.Time) ([]PowerGrid, error) {
+	pacific, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		return nil, err
+	}
+	rows, err := csv.NewReader(bytes.NewReader(body)).ReadAll()
+	if err != nil || len(rows) < 2 {
+		return nil, errGrid
+	}
+	kinds := map[string]string{"Solar": "solar", "Wind": "wind", "Geothermal": "geo", "Biomass": "bio", "Biogas": "bio", "Small hydro": "hydro", "Large Hydro": "hydro", "Coal": "coal", "Nuclear": "nuclear", "Natural Gas": "gas", "Batteries": "storage", "Other": "other"}
+	for i := len(rows) - 1; i > 0; i-- {
+		r := rows[i]
+		if len(r) != len(rows[0]) || math.IsNaN(num(r[1])) {
+			continue // the rest of the day is still empty
+		}
+		here := now.In(pacific)
+		t, err := time.ParseInLocation("2006-01-02 15:04", here.Format("2006-01-02 ")+r[0], pacific)
+		if err != nil {
+			return nil, errGrid
+		}
+		if t.Sub(now) > 15*time.Minute {
+			t = t.AddDate(0, 0, -1)
+		}
+		g := PowerGrid{T: t.Unix(), MW: map[string]float64{}}
+		for j, name := range rows[0] {
+			if name == "Imports" {
+				g.Net = ptr(numOr(r[j], 0))
+			} else if k := kinds[name]; k != "" {
+				g.MW[k] += numOr(r[j], 0)
+			}
+		}
+		g.MW["solar"] = max(0, g.MW["solar"]) // at night the plants use a little themselves
+		return []PowerGrid{g}, nil
+	}
+	return nil, errGrid
+}
+
+func parseMidwest(body []byte, _ time.Time) ([]PowerGrid, error) {
+	var d struct {
+		Fuel struct {
+			Type []struct {
+				At   string `json:"INTERVALEST"`
+				Kind string `json:"CATEGORY"`
+				MW   string `json:"ACT"`
+			}
+		}
+	}
+	if err := readJSON(body, &d); err != nil {
+		return nil, err
+	}
+	g := PowerGrid{MW: map[string]float64{}}
+	kinds := map[string]string{"Coal": "coal", "Natural Gas": "gas", "Nuclear": "nuclear", "Wind": "wind", "Solar": "solar", "Hydro": "hydro", "Battery Storage": "storage"}
+	for _, x := range d.Fuel.Type {
+		if x.Kind == "Imports" {
+			g.Net = ptr(numOr(x.MW, 0))
+			continue
+		}
+		g.MW[cmp.Or(kinds[x.Kind], "other")] += numOr(x.MW, 0)
+		if t, err := time.ParseInLocation("2006-01-02 3:04:05 PM", x.At, time.FixedZone("EST", -5*3600)); err == nil {
+			g.T = t.Unix()
+		}
+	}
+	if g.T == 0 {
+		return nil, errGrid
+	}
+	return []PowerGrid{g}, nil
+}
+
+func parseTaiwan(body []byte, _ time.Time) ([]PowerGrid, error) {
+	var d struct {
+		DateTime string
+		Data     []map[string]string `json:"aaData"`
+	}
+	if err := readJSON(bytes.TrimPrefix(body, []byte("\ufeff")), &d); err != nil {
+		return nil, err
+	}
+	t, err := time.ParseInLocation("2006-01-02T15:04:05", d.DateTime, hongkong)
+	if err != nil {
+		return nil, errGrid
+	}
+	g := PowerGrid{T: t.Unix(), MW: map[string]float64{}}
+	for _, u := range d.Data {
+		kind, name, v := u["機組類型"], u["機組名稱"], num(strings.ReplaceAll(u["淨發電量(MW)"], ",", ""))
+		if strings.Contains(name, "小計") || math.IsNaN(v) { // subtotals, and units that send nothing
+			continue
+		}
+		k := "other"
+		switch {
+		case strings.Contains(kind, "儲能"):
+			k = "storage"
+		case strings.Contains(kind, "燃氣"):
+			k = "gas"
+		case strings.Contains(kind, "燃煤"):
+			k = "coal"
+		case strings.Contains(kind, "汽電共生"): // factories that make steam and power
+			k = "fuel"
+		case strings.Contains(kind, "油"):
+			k = "oil"
+		case strings.Contains(kind, "核能"):
+			k = "nuclear"
+		case strings.Contains(kind, "水力"):
+			k = "hydro"
+		case strings.Contains(kind, "風力"):
+			k = "wind"
+		case strings.Contains(kind, "太陽能"):
+			k = "solar"
+		}
+		g.MW[k] += v
+	}
+	if len(g.MW) < 4 {
+		return nil, errGrid
+	}
+	g.Load = whole(total(g.MW) + g.MW["storage"])
+	return []PowerGrid{g}, nil
+}
+
+var (
+	rowRe  = regexp.MustCompile(`(?s)<tr.*?</tr>`)
+	cellRe = regexp.MustCompile(`(?s)<t[dh][^>]*>(.*?)</t[dh]>`)
+)
+
+func parseBangladesh(body []byte, _ time.Time) ([]PowerGrid, error) {
+	for _, row := range rowRe.FindAll(body, -1) {
+		c := []string{}
+		for _, m := range cellRe.FindAllSubmatch(row, -1) {
+			c = append(c, plain(string(m[1]), 40))
+		}
+		if len(c) < 16 {
+			continue
+		}
+		t, err := time.ParseInLocation("02-01-2006 15:04:05", c[0]+" "+c[1], time.FixedZone("BST", 6*3600))
+		if err != nil {
+			continue
+		}
+		v := func(i int) float64 { return numOr(strings.ReplaceAll(c[i], ",", ""), 0) }
+		// Gas, oil, coal, hydro, solar, wind, nuclear, then what comes from India and Nepal.
+		g := PowerGrid{T: t.Unix(), MW: map[string]float64{"gas": v(5), "oil": v(6), "coal": v(7), "hydro": v(8), "solar": v(9), "wind": v(10), "nuclear": v(11)}, Net: ptr(v(12) + v(13) + v(14) + v(15)), Load: v(2)}
+		if total(g.MW) <= 0 {
+			return nil, errGrid
+		}
+		return []PowerGrid{g}, nil
+	}
+	return nil, errGrid
+}
+
+func span(body []byte, id string) string {
+	m := regexp.MustCompile(`(?s)<span id="` + regexp.QuoteMeta(id) + `"[^>]*>(.*?)</span>`).FindSubmatch(body)
+	if m == nil {
+		return ""
+	}
+	return plain(string(m[1]), 60)
+}
+
+func megawatts(s string) float64 {
+	return num(strings.ReplaceAll(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "MW")), ",", ""))
+}
+
+func parseMexico(body []byte, _ time.Time) ([]PowerGrid, error) {
+	when := strings.NewReplacer("a. m.", "AM", "p. m.", "PM").Replace(span(body, "ContentPlaceHolder1_datetimeNAC"))
+	t, err := time.ParseInLocation("02/01/2006 03:04:05 PM", when, time.FixedZone("Mexico City", -6*3600))
+	load := megawatts(span(body, "ContentPlaceHolder1_demandaNAC"))
+	if err != nil || !(load > 1000) {
+		return nil, errGrid
+	}
+	return []PowerGrid{{T: t.Unix(), MW: map[string]float64{}, Load: load}}, nil
+}
+
+func parseNigeria(body []byte, now time.Time) ([]PowerGrid, error) {
+	lagos := time.FixedZone("WAT", 3600)
+	v, clock := megawatts(span(body, "MainContent_lblRealtimeGeneration")), span(body, "MainContent_lblTime")
+	t, err := time.ParseInLocation("2006-01-02 15:04", now.In(lagos).Format("2006-01-02 ")+clock, lagos)
+	if err != nil || !(v > 0) {
+		return nil, errGrid
+	}
+	if t.Sub(now) > 20*time.Minute {
+		t = t.AddDate(0, 0, -1)
+	}
+	return []PowerGrid{{T: t.Unix(), MW: map[string]float64{}, Make: v}}, nil
+}
+
+// parseTokyo reads five-minute figures in units of ten megawatts.
+func parseTokyo(body []byte, _ time.Time) ([]PowerGrid, error) {
+	g := PowerGrid{MW: map[string]float64{}}
+	for line := range bytes.Lines(body) {
+		f := strings.Split(strings.TrimSpace(string(line)), ",")
+		if len(f) != 5 { // the hourly table above has six columns
+			continue
+		}
+		t, err := time.ParseInLocation("2006/1/2 15:04", f[0]+" "+f[1], time.FixedZone("JST", 9*3600))
+		if load := num(f[2]); err == nil && load > 0 {
+			g.T, g.Load, g.MW["solar"] = t.Unix(), load*10, numOr(f[3], 0)*10
+		}
+	}
+	if g.Load == 0 {
+		return nil, errGrid
+	}
+	return []PowerGrid{g}, nil
+}
+
+// total adds up what power stations make. Storage only gives back what was
+// made before.
+func total(mw map[string]float64) (sum float64) {
+	for k, v := range mw {
+		if k != "storage" {
+			sum += max(0, v)
+		}
+	}
+	return sum
+}
+
+var operators = []operator{
+	{id: "gb", name: "Great Britain", iso3: "GBR", org: "Elexon", home: "https://bmrs.elexon.co.uk/", terms: "BMRS Data Licence", every: 5 * time.Minute, url: func(now time.Time) string {
+		const clock = "2006-01-02T15:04Z"
+		return "https://data.elexon.co.uk/bmrs/api/v1/datasets/FUELINST/stream?publishDateTimeFrom=" + now.UTC().Add(-40*time.Minute).Format(clock) + "&publishDateTimeTo=" + now.UTC().Format(clock)
+	}, parse: parseElexon, note: "Without small solar and wind plants, which do not report."},
+	{id: "fr", name: "France", iso3: "FRA", org: "RTE", home: "https://www.rte-france.com/en/eco2mix", terms: "Etalab open licence", every: 15 * time.Minute, url: at("https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-national-tr/records?limit=2&order_by=date_heure%20desc&where=consommation%20is%20not%20null"), parse: parseFrance},
+	{id: "de", name: "Germany", iso3: "DEU", org: "Bundesnetzagentur, SMARD.de", home: "https://www.smard.de/en", terms: "CC BY 4.0", every: time.Hour, fetch: fetchSMARD, note: "Reported one to two hours late."},
+	{id: "dk", name: "Denmark", iso3: "DNK", org: "Energinet", home: "https://www.energidataservice.dk/", terms: "Free to use, credit Energinet", every: 5 * time.Minute, url: at("https://api.energidataservice.dk/dataset/PowerSystemRightNow?limit=1"), parse: parseDenmark},
+	{id: "nordic", name: "Nordic and Baltic countries", org: "Statnett", home: "https://www.statnett.no/en/for-stakeholders-in-the-power-industry/data-from-the-power-system/", terms: "Free to use, credit Statnett", every: 10 * time.Minute, url: at("https://driftsdata.statnett.no/restapi/ProductionConsumption/GetLatestDetailedOverview"), parse: parseNordic},
+	{id: "br", name: "Brazil", iso3: "BRA", org: "ONS", home: "https://www.ons.org.br/", terms: "Public data, credit ONS", every: 5 * time.Minute, url: at("https://tr.ons.org.br/Content/GetBalancoEnergetico/null"), parse: parseBrazil},
+	{id: "ca", name: "California", iso3: "USA", org: "California ISO", home: "https://www.caiso.com/todays-outlook/supply", terms: "Public data", every: 10 * time.Minute, url: at("https://www.caiso.com/outlook/current/fuelsource.csv"), parse: parseCalifornia},
+	{id: "miso", name: "US Midwest and South", iso3: "USA", org: "MISO", home: "https://www.misoenergy.org/markets-and-operations/real-time--market-data/markets-displays/", terms: "Public data", every: 10 * time.Minute, url: at("https://public-api.misoenergy.org/api/FuelMix"), parse: parseMidwest, note: "Fifteen states from Minnesota to Louisiana."},
+	{id: "tw", name: "Taiwan", iso3: "TWN", org: "Taiwan Power Company", home: "https://www.taipower.com.tw/", terms: "Taiwan open government data licence", every: 10 * time.Minute, url: at("https://service.taipower.com.tw/data/opendata/apply/file/d006001/001.json"), parse: parseTaiwan},
+	{id: "bd", name: "Bangladesh", iso3: "BGD", org: "Power Grid Bangladesh", home: "https://erp.powergrid.gov.bd/w/generations/view_generations", terms: "Public data", every: 30 * time.Minute, url: at("https://erp.powergrid.gov.bd/w/generations/view_generations"), parse: parseBangladesh},
+	{id: "mx", name: "Mexico", iso3: "MEX", org: "CENACE", home: "https://www.cenace.gob.mx/GraficaDemanda.aspx", terms: "Public data", every: 10 * time.Minute, url: at("https://www.cenace.gob.mx/GraficaDemanda.aspx"), parse: parseMexico, note: "The operator tells how much is used, not how it is made."},
+	{id: "jp", name: "Tokyo region", iso3: "JPN", org: "TEPCO Power Grid", home: "https://www.tepco.co.jp/en/forecast/html/index-e.html", terms: "Public data, credit TEPCO", every: 10 * time.Minute, url: at("https://www.tepco.co.jp/forecast/html/images/juyo-d1-j.csv"), parse: parseTokyo, note: "The operator tells how much is used and what the sun adds."},
+	{id: "ng", name: "Nigeria", iso3: "NGA", org: "Nigerian Independent System Operator", home: "https://niggrid.org/Dashboard", terms: "Public data", every: 30 * time.Minute, url: at("https://niggrid.org/Dashboard"), parse: parseNigeria, note: "The operator tells how much is made, not from what."},
+}
+
+type grids struct {
+	mu sync.Mutex
+	of map[string]PowerGrid
+}
+
+// add puts new figures beside those of the other operators.
+func (g *grids) add(env *Env, o operator, l []PowerGrid) (*Result, error) {
+	now := env.Now().Unix()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.of) == 0 && env.Store != nil { // the first after a start: keep what the others said before
+		if b, _, err := env.Store.GetKV("blob:power"); err == nil && b != nil {
+			_, data, _ := bytes.Cut(b, []byte("\n"))
+			var old []PowerGrid
+			if json.Unmarshal(data, &old) == nil {
+				for _, x := range old {
+					g.of[x.ID] = x
+				}
+			}
+		}
+	}
+	for _, x := range l {
+		x.ID, x.Name, x.ISO3 = cmp.Or(x.ID, o.id), cmp.Or(x.Name, o.name), cmp.Or(x.ISO3, o.iso3)
+		x.Org, x.Home, x.Note = o.org, o.home, o.note
+		if x.T <= 0 || x.T > now+1800 {
+			return nil, errors.New("unexpected format: figures without a time")
+		}
+		if x.Make == 0 {
+			x.Make = total(x.MW)
+		}
+		if x.Load == 0 && x.Net != nil {
+			x.Load = x.Make + x.MW["storage"] + *x.Net
+		}
+		for k, v := range x.MW {
+			x.MW[k] = whole(v)
+		}
+		x.Make, x.Load = whole(x.Make), whole(x.Load)
+		g.of[x.ID] = x
+	}
+	out := []PowerGrid{}
+	for _, x := range g.of {
+		if now-x.T < 2*86400 {
+			out = append(out, x)
+		}
+	}
+	slices.SortFunc(out, func(a, b PowerGrid) int { return cmp.Compare(max(b.Make, b.Load), max(a.Make, a.Load)) })
+	r, err := jsonBlob("power", out, now, len(l))
+	if err == nil {
+		b := r.Blobs["power"]
+		b.Brief = true
+		r.Blobs["power"] = b
+	}
+	return r, err
+}
+
+func powerFeeds() []Source {
+	g := &grids{of: map[string]PowerGrid{}}
+	out := []Source{}
+	for _, o := range operators {
+		out = append(out, Source{ID: "power-" + o.id, Name: "Electricity: " + o.name, Org: o.org, Class: "official", Home: o.home, Terms: o.terms, Every: o.every, Demand: true, Fetch: func(ctx context.Context, env *Env) (*Result, error) {
+			if o.fetch != nil {
+				l, err := o.fetch(ctx, env)
+				if err != nil {
+					return nil, err
+				}
+				return g.add(env, o, l)
+			}
+			r, err := env.HTTP.Get(ctx, egress.Req{URL: o.url(env.Now()), Fresh: true, Timeout: 30 * time.Second})
+			if err != nil {
+				return nil, err
+			}
+			l, err := o.parse(r.Body, env.Now())
+			if err != nil {
+				return nil, err
+			}
+			return g.add(env, o, l)
+		}})
+	}
+	return out
+}

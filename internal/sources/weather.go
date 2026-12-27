@@ -376,7 +376,7 @@ func mergeCities(env *Env, changes map[int]func(*CityNow)) (Blob, error) {
 		return Blob{}, err
 	}
 	at := env.Now().Unix()
-	return Blob{"application/json", b, at}, env.Store.SetKV("cities", at, b)
+	return Blob{Type: "application/json", Data: b, At: at}, env.Store.SetKV("cities", at, b)
 }
 
 func fetchCityWeather(ctx context.Context, env *Env) (*Result, error) {
@@ -681,7 +681,7 @@ func fetchGFS(ctx context.Context, env *Env) (*Result, error) {
 		return nil, err
 	}
 	g := &Grid{T: at.Unix(), U: v[0], V: v[1], Temp: v[2], Press: v[3], Rain: v[4], Rows: rows, Cols: cols}
-	return &Result{Grid: g, Count: rows * cols, Blobs: map[string]Blob{"gfs": {"application/octet-stream", g.pack(), g.T}}}, nil
+	return &Result{Grid: g, Count: rows * cols, Blobs: map[string]Blob{"gfs": {Type: "application/octet-stream", Data: g.pack(), At: g.T}}}, nil
 }
 
 // UnpackGrid rebuilds the wind layers of a packed grid; nil when malformed.

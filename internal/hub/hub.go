@@ -65,7 +65,7 @@ type Hub struct {
 	viewers int
 	subs    map[chan Message]struct{}
 	kick    chan struct{}
-	saved   int64
+	saved   map[string]int64 // when each short-lived data set was last written to disk
 }
 
 // Message is one push to the interface.
@@ -79,7 +79,7 @@ func New(env *sources.Env, logf func(string, ...any)) *Hub {
 	return &Hub{
 		env: env, log: logf, raw: map[model.Kind]map[string]*event{}, sum: map[string]uint64{}, latest: map[string]string{}, fused: map[model.Kind][]*event{},
 		byID: map[string]*event{}, alias: map[string]string{}, print: map[string]uint64{}, dirty: map[model.Kind]bool{}, blobs: map[string]sources.Blob{},
-		health: map[string]*Health{}, wake: map[string]chan struct{}{}, runs: map[string]int64{}, since: map[string]int64{}, subs: map[chan Message]struct{}{}, kick: make(chan struct{}, 1),
+		health: map[string]*Health{}, wake: map[string]chan struct{}{}, runs: map[string]int64{}, since: map[string]int64{}, subs: map[chan Message]struct{}{}, kick: make(chan struct{}, 1), saved: map[string]int64{},
 	}
 }
 
@@ -99,6 +99,7 @@ func (h *Hub) Load(ctx context.Context) error {
 			h.put(e)
 		}
 	}
+	sources.Remember(h.env)
 	h.restore("runs", &h.runs)
 	h.restore("since", &h.since)
 	for _, name := range blobNames {
@@ -114,7 +115,9 @@ func (h *Hub) Load(ctx context.Context) error {
 }
 
 var blobNames = []string{"fires", "gfs", "aurora", "cities", "kp-forecast", "solar", "cme", "neo", "satellites", "stats", "fx", "flights", "clouds", "sun",
-	"metar", "airports", "sigmet", "faa", "buoys", "gauges", "co2", "ch4", "ice", "nino", "warming", "volcanoes", "cameras", "epic", "launches", "outlook27", "regions", "kev", "wiki", "advice", "displaced"}
+	"metar", "airports", "sigmet", "faa", "buoys", "gauges", "co2", "ch4", "ice", "nino", "warming", "volcanoes", "cameras", "epic", "launches", "outlook27", "regions", "kev", "wiki", "advice", "displaced",
+	"quotes", "fxnow", "exchanges", "yields", "debt", "policy", "outlook", "months", "food", "supply", "business",
+	"ships", "wxships", "straits", "ports", "trade", "disruptions", "portcalls", "borders", "waterways", "alarms", "military", "power", "services", "dsn"}
 
 // Expected reports whether a shared data set exists, even if it has not
 // arrived yet.
@@ -298,11 +301,12 @@ func (h *Hub) ingest(s *sources.Source, r *sources.Result) int {
 		h.trouble("storing samples from %s: %v", s.ID, err)
 	}
 	for name, b := range r.Blobs {
-		if err := h.env.Store.SetKV("blob:"+name, b.At, append([]byte(b.Type+"\n"), b.Data...)); err != nil {
-			h.trouble("storing %s: %v", name, err)
-		}
+		h.shelve(name, b, now)
 		h.push("blob", map[string]any{"name": name, "at": b.At})
 		h.remark(name, was[name], b.Data)
+	}
+	if len(r.Ticks) > 0 {
+		h.push("tick", map[string]any{"t": now, "q": r.Ticks})
 	}
 	if len(changed) > 0 {
 		select {
@@ -311,6 +315,43 @@ func (h *Hub) ingest(s *sources.Source, r *sources.Result) int {
 		}
 	}
 	return len(changed)
+}
+
+// brief is how often a data set that keeps changing is written to disk.
+const brief = 900
+
+// shelve writes a data set to disk, for the next start.
+func (h *Hub) shelve(name string, b sources.Blob, now int64) {
+	if b.Brief {
+		h.mu.Lock()
+		wait := now-h.saved[name] < brief
+		if !wait {
+			h.saved[name] = now
+		}
+		h.mu.Unlock()
+		if wait {
+			return
+		}
+	}
+	if err := h.env.Store.SetKV("blob:"+name, b.At, append([]byte(b.Type+"\n"), b.Data...)); err != nil {
+		h.trouble("storing %s: %v", name, err)
+	}
+}
+
+// flush writes what shelve has held back for a while.
+func (h *Hub) flush() {
+	late := map[string]sources.Blob{}
+	now := h.now()
+	h.mu.RLock()
+	for name, at := range h.saved {
+		if b := h.blobs[name]; now-at >= brief && b.At > at {
+			late[name] = b
+		}
+	}
+	h.mu.RUnlock()
+	for name, b := range late {
+		h.shelve(name, b, now)
+	}
 }
 
 // ---------------------------------------------------------------- folding

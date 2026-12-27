@@ -626,7 +626,7 @@ func newFIRMS() (daily, weekly func(context.Context, *Env) (*Result, error)) {
 		spots = slices.DeleteFunc(spots, func(h Hotspot) bool { return h.T <= now-86400 })
 		return &Result{
 			Events: events, Count: len(spots),
-			Blobs:   map[string]Blob{"fires": {"application/octet-stream", packFires(spots, now), now}},
+			Blobs:   map[string]Blob{"fires": {Type: "application/octet-stream", Data: packFires(spots, now), At: now}},
 			Samples: []model.Sample{{Series: "fires.detections", T: now / 3600 * 3600, V: float64(len(spots))}},
 		}, nil
 	}

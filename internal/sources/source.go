@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"html"
 	"math"
@@ -38,9 +39,10 @@ type Env struct {
 
 // Blob is a prepared binary or JSON payload served to the interface as is.
 type Blob struct {
-	Type string
-	Data []byte
-	At   int64 // time the data describes
+	Type  string
+	Data  []byte
+	At    int64 // time the data describes
+	Brief bool  // replaced every few seconds or minutes, so not every version is worth writing to disk
 }
 
 // Result is what one fetch produced.
@@ -52,6 +54,7 @@ type Result struct {
 	Same    bool   // the source says nothing has changed
 	Note    string // something the reader should know about this data
 	Grid    *Grid
+	Ticks   []Tick        // prices that have just moved
 	Retry   time.Duration // part of it was missing: ask again this soon
 }
 
@@ -74,6 +77,41 @@ type Source struct {
 	Snapshot bool          // the full list of what is in force: absence means ended
 	Then     string        // source to rerun after this one succeeds
 	Fetch    func(ctx context.Context, env *Env) (*Result, error)
+
+	// Stream, in place of Fetch, holds a connection open and hands over what
+	// comes. It returns when the context ends.
+	Stream func(ctx context.Context, env *Env, deliver func(*Result), status func(up bool, note string))
+	Key    string // the free key it cannot do without, one of Keys
+}
+
+// Keys are the services that give away a key to whoever asks. GIOS works
+// without any of them; each one adds something.
+var Keys = map[string]struct{ Feed, Home string }{
+	"aisstream": {"ships-world", "https://aisstream.io/"},
+}
+
+var keyShape = regexp.MustCompile(`^[A-Za-z0-9_-]{16,100}$`)
+
+// Key is what the owner of this computer has entered for a service. It lives
+// in the local database and goes to that service alone.
+func (env *Env) Key(name string) string {
+	if env.Store == nil {
+		return ""
+	}
+	b, _, _ := env.Store.GetKV("key:" + name)
+	return string(b)
+}
+
+// SetKey keeps a key, or forgets it when it is empty.
+func (env *Env) SetKey(name, value string) error {
+	value = strings.TrimSpace(value)
+	if _, ok := Keys[name]; !ok {
+		return errors.New("GIOS has no use for this key")
+	}
+	if value != "" && !keyShape.MatchString(value) {
+		return errors.New("this does not look like a key: it should be 16 to 100 letters and digits without spaces")
+	}
+	return env.Store.SetKV("key:"+name, env.Now().Unix(), []byte(value))
 }
 
 func (env *Env) get(ctx context.Context, url string) (*egress.Resp, error) {
@@ -125,10 +163,14 @@ var stamps = []string{
 	time.RFC1123Z, time.RFC1123, "Mon, 2 Jan 2006 15:04:05 -0700", "Mon, 2 Jan 2006 15:04:05 MST", "Mon, 02 Jan 2006 15:04 MST", "2 Jan 2006 15:04:05 -0700", "Mon, 2 Jan 06 15:04:05 -0700",
 }
 
+// zones spells out the abbreviations that Go accepts but does not know: it
+// would read 3 PM PDT as 3 PM UTC.
+var zones = strings.NewReplacer(" EST", " -0500", " EDT", " -0400", " CST", " -0600", " CDT", " -0500", " MST", " -0700", " MDT", " -0600", " PST", " -0800", " PDT", " -0700", " CET", " +0100", " CEST", " +0200", " JST", " +0900", " WIB", " +0700", " HKT", " +0800")
+
 // unix parses the many timestamp dialects feeds use; zero means unreadable.
 // Times without a zone are UTC, which every source here documents.
 func unix(s string) int64 {
-	s = strings.TrimSpace(s)
+	s = zones.Replace(strings.TrimSpace(s))
 	for _, f := range stamps {
 		if t, err := time.Parse(f, s); err == nil {
 			return t.Unix()

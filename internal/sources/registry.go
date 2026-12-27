@@ -1,6 +1,9 @@
 package sources
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 const (
 	minute = time.Minute
@@ -10,6 +13,18 @@ const (
 // All lists every scheduled feed. Intervals follow how often each publisher
 // updates and what they ask of automated clients, not how fast GIOS could go.
 func All() []Source {
+	if only == nil {
+		return all()
+	}
+	return slices.DeleteFunc(all(), func(s Source) bool { return !slices.Contains(only, s.ID) })
+}
+
+var only []string
+
+// Only limits GIOS to some feeds, for work on one of them.
+func Only(ids []string) { only = ids }
+
+func all() []Source {
 	firesDaily, firesWeekly := newFIRMS()
 	src := []Source{
 		// Seismic
@@ -17,6 +32,7 @@ func All() []Source {
 			Fetch: simple("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson", ParseUSGS)},
 		{ID: "emsc", Name: "EMSC earthquakes", Org: "European-Mediterranean Seismological Centre", Class: "academic", Home: "https://www.seismicportal.eu/", Terms: "CC BY 4.0", Every: 5 * minute,
 			Fetch: simple("https://www.seismicportal.eu/fdsnws/event/1/query?limit=300&minmag=2.5&format=json", ParseEMSC)},
+		{ID: "emsc-live", Name: "EMSC earthquakes, live", Org: "European-Mediterranean Seismological Centre", Class: "academic", Home: "https://www.seismicportal.eu/", Terms: "CC BY 4.0", Stream: StreamEMSC},
 		{ID: "bmkg", Name: "BMKG earthquakes", Org: "BMKG Indonesia", Class: "official", Home: "https://data.bmkg.go.id/", Terms: "Open data, credit BMKG", Every: 2 * minute, Fetch: fetchBMKG},
 		{ID: "jma", Name: "JMA earthquakes", Org: "Japan Meteorological Agency", Class: "official", Home: "https://www.jma.go.jp/", Terms: "Government of Japan standard terms", Every: 2 * minute,
 			Fetch: simple("https://www.jma.go.jp/bosai/quake/data/list.json", ParseJMA)},
@@ -101,7 +117,6 @@ func All() []Source {
 		{ID: "celestrak", Name: "Satellite orbits", Org: "CelesTrak", Class: "open", Home: "https://celestrak.org/", Terms: "Free to use", Every: 8 * time.Hour, Fetch: fetchSatellites},
 
 		// Society
-		{ID: "opensky", Name: "Global air traffic", Org: "OpenSky Network", Class: "academic", Home: "https://opensky-network.org/", Terms: "Research and personal use", Every: 15 * minute, Demand: true, Fetch: fetchOpenSky},
 		{ID: "news", Name: "Headlines from 16 newsrooms", Org: "Public broadcasters and newspapers", Class: "media", Home: "", Terms: "Headline and link only", Every: 10 * minute, Fetch: newHeadlines()},
 		{ID: "gdelt", Feeds: []string{"gdelt"}, Look: 24 * time.Hour, Name: "Coded news events", Org: "The GDELT Project", Class: "academic", Home: "https://www.gdeltproject.org/", Terms: "Free to use, credit GDELT", Every: 5 * minute, Fetch: newGDELT(30 * time.Hour)},
 		{ID: "ioda", Feeds: []string{"ioda"}, Look: 3 * days, Name: "Internet outages", Org: "IODA, Georgia Tech", Class: "academic", Home: "https://ioda.inetintel.cc.gatech.edu/", Terms: "Research and personal use", Every: 15 * minute, Fetch: fetchIODA(3)},
@@ -113,22 +128,27 @@ func All() []Source {
 			Fetch: simple("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", ParseKEV)},
 		{ID: "wiki", Name: "What the world is reading", Org: "Wikipedia (English)", Class: "open", Home: "https://en.wikipedia.org/", Terms: "CC BY-SA 4.0", Every: 3 * time.Hour, Demand: true, Fetch: fetchWikipedia},
 		{ID: "worldbank", Name: "Population and economy", Org: "World Bank", Class: "official", Home: "https://data.worldbank.org/", Terms: "CC BY 4.0", Every: 7 * 24 * time.Hour, Rev: 2, Fetch: fetchWorldBank},
-		{ID: "fx", Name: "Exchange rates", Org: "Frankfurter, central bank rates", Class: "open", Home: "https://frankfurter.dev/", Terms: "Free to use", Every: 12 * time.Hour, Fetch: fetchFX},
-
+	}
+	src = append(src, marketFeeds()...)
+	src = append(src, economyFeeds()...)
+	src = append(src, shipFeeds()...)
+	src = append(src, flightFeeds()...)
+	src = append(src, powerFeeds()...)
+	src = append(src, serviceFeeds()...)
+	return append(src,
 		// History, fetched once so the timeline and baselines work on day one.
 		// A spell already under way when a record opens has an unknown start, so
 		// some of these claim a day less than they fetch.
-		{ID: "usgs-year", Feeds: []string{"usgs"}, Look: 365 * days, Name: "Earthquakes, past year", Org: "US Geological Survey", Class: "official", Home: "https://earthquake.usgs.gov/", Terms: "Public domain", Once: true, Fetch: usgsHistory},
-		{ID: "kp-year", Feeds: []string{"kp"}, Look: 365 * days, Name: "Geomagnetic index, past year", Org: "GFZ Potsdam", Class: "academic", Home: "https://kp.gfz.de/", Terms: "CC BY 4.0", Once: true, Fetch: kpHistory},
-		{ID: "city-month", Feeds: []string{"aqi"}, Look: 29 * days, Name: "City baselines, past month", Org: "Open-Meteo", Class: "open", Home: "https://open-meteo.com/", Terms: "CC BY 4.0, non-commercial", Once: true, Fetch: cityHistory},
-		{ID: "ioda-month", Feeds: []string{"ioda"}, Look: 34 * days, Name: "Internet outages, past month", Org: "IODA, Georgia Tech", Class: "academic", Home: "https://ioda.inetintel.cc.gatech.edu/", Terms: "Research and personal use", Once: true, Fetch: fetchIODA(35)},
-		{ID: "gdelt-week", Feeds: []string{"gdelt"}, Look: 7 * days, Name: "Coded news events, past week", Org: "The GDELT Project", Class: "academic", Home: "https://www.gdeltproject.org/", Terms: "Free to use, credit GDELT", Once: true, Fetch: gdeltHistory(7 * days)},
-		{ID: "gdacs-year", Feeds: []string{"gdacs"}, Look: 364 * days, Name: "Disaster alerts, past year", Org: "United Nations / European Commission", Class: "official", Home: "https://www.gdacs.org/", Terms: "Free to use, credit GDACS", Once: true,
+		Source{ID: "usgs-year", Feeds: []string{"usgs"}, Look: 365 * days, Name: "Earthquakes, past year", Org: "US Geological Survey", Class: "official", Home: "https://earthquake.usgs.gov/", Terms: "Public domain", Once: true, Fetch: usgsHistory},
+		Source{ID: "kp-year", Feeds: []string{"kp"}, Look: 365 * days, Name: "Geomagnetic index, past year", Org: "GFZ Potsdam", Class: "academic", Home: "https://kp.gfz.de/", Terms: "CC BY 4.0", Once: true, Fetch: kpHistory},
+		Source{ID: "city-month", Feeds: []string{"aqi"}, Look: 29 * days, Name: "City baselines, past month", Org: "Open-Meteo", Class: "open", Home: "https://open-meteo.com/", Terms: "CC BY 4.0, non-commercial", Once: true, Fetch: cityHistory},
+		Source{ID: "ioda-month", Feeds: []string{"ioda"}, Look: 34 * days, Name: "Internet outages, past month", Org: "IODA, Georgia Tech", Class: "academic", Home: "https://ioda.inetintel.cc.gatech.edu/", Terms: "Research and personal use", Once: true, Fetch: fetchIODA(35)},
+		Source{ID: "gdelt-week", Feeds: []string{"gdelt"}, Look: 7 * days, Name: "Coded news events, past week", Org: "The GDELT Project", Class: "academic", Home: "https://www.gdeltproject.org/", Terms: "Free to use, credit GDELT", Once: true, Fetch: gdeltHistory(7 * days)},
+		Source{ID: "gdacs-year", Feeds: []string{"gdacs"}, Look: 364 * days, Name: "Disaster alerts, past year", Org: "United Nations / European Commission", Class: "official", Home: "https://www.gdacs.org/", Terms: "Free to use, credit GDACS", Once: true,
 			Fetch: fetchGDACS("TC;FL;VO;DR", 365, 14, "green;orange;red")},
-		{ID: "eonet-year", Feeds: []string{"eonet"}, Look: 364 * days, Name: "Natural events, past year", Org: "NASA Goddard", Class: "official", Home: "https://eonet.gsfc.nasa.gov/", Terms: "Public domain", Once: true, Fetch: eonetHistory},
-		{ID: "firms-week", Feeds: []string{"firms"}, Look: 6 * days, Then: "firms", Name: "Active fires, past week", Org: "NASA FIRMS", Class: "official", Home: "https://firms.modaps.eosdis.nasa.gov/", Terms: "Free to use, credit NASA FIRMS", Once: true, Fetch: firesWeekly},
-	}
-	return src
+		Source{ID: "eonet-year", Feeds: []string{"eonet"}, Look: 364 * days, Name: "Natural events, past year", Org: "NASA Goddard", Class: "official", Home: "https://eonet.gsfc.nasa.gov/", Terms: "Public domain", Once: true, Fetch: eonetHistory},
+		Source{ID: "firms-week", Feeds: []string{"firms"}, Look: 6 * days, Then: "firms", Name: "Active fires, past week", Org: "NASA FIRMS", Class: "official", Home: "https://firms.modaps.eosdis.nasa.gov/", Terms: "Free to use, credit NASA FIRMS", Once: true, Fetch: firesWeekly},
+	)
 }
 
 // Outlets lists the newsrooms behind the headline feed.

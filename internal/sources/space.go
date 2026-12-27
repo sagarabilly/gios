@@ -98,7 +98,7 @@ func fetchKp(ctx context.Context, env *Env) (*Result, error) {
 			}
 		}
 		if b, err := json.Marshal(ahead); err == nil {
-			res.Blobs = map[string]Blob{"kp-forecast": {"application/json", b, now}}
+			res.Blobs = map[string]Blob{"kp-forecast": {Type: "application/json", Data: b, At: now}}
 		}
 	}
 	var dst []struct {
@@ -387,7 +387,7 @@ func fetchSolarContext(ctx context.Context, env *Env) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	res.Blobs["solar"] = Blob{"application/json", b, now}
+	res.Blobs["solar"] = Blob{Type: "application/json", Data: b, At: now}
 
 	var ova struct {
 		Obs    string       `json:"Observation Time"`
@@ -401,7 +401,7 @@ func fetchSolarContext(ctx context.Context, env *Env) (*Result, error) {
 				grid[row*360+col] = byte(max(0, min(100, c[2])))
 			}
 		}
-		res.Blobs["aurora"] = Blob{"application/octet-stream", grid, unix(ova.Obs)}
+		res.Blobs["aurora"] = Blob{Type: "application/octet-stream", Data: grid, At: unix(ova.Obs)}
 	}
 	return res, nil
 }
@@ -540,7 +540,7 @@ func fetchDONKI(ctx context.Context, env *Env) (*Result, error) {
 			}
 		}
 		j, err := json.Marshal(list)
-		res.Blobs = map[string]Blob{"cme": {"application/json", j, now.Unix()}}
+		res.Blobs = map[string]Blob{"cme": {Type: "application/json", Data: j, At: now.Unix()}}
 		return err
 	}
 	_, a, _ := env.Store.GetKV("donki.storms")
@@ -615,7 +615,7 @@ func ParseCAD(b []byte, env *Env) (*Result, error) {
 		}
 	}
 	j, err := json.Marshal(list)
-	return &Result{Events: ev, Count: len(list), Blobs: map[string]Blob{"neo": {"application/json", j, env.Now().Unix()}}}, err
+	return &Result{Events: ev, Count: len(list), Blobs: map[string]Blob{"neo": {Type: "application/json", Data: j, At: env.Now().Unix()}}}, err
 }
 
 // ParseFireballs reads atmospheric impacts seen by US government sensors.
@@ -693,5 +693,5 @@ func fetchSatellites(ctx context.Context, env *Env) (*Result, error) {
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].ID < all[j].ID })
 	b, err := json.Marshal(all)
-	return &Result{Count: len(all), Blobs: map[string]Blob{"satellites": {"application/json", b, env.Now().Unix()}}}, err
+	return &Result{Count: len(all), Blobs: map[string]Blob{"satellites": {Type: "application/json", Data: b, At: env.Now().Unix()}}}, err
 }

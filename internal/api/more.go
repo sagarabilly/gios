@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -82,6 +83,22 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request, fetch func(conte
 		return
 	}
 	send(b)
+}
+
+// key keeps a free key that the user has got from a service. No route ever
+// gives it back.
+func (s *Server) key(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	b, err := io.ReadAll(io.LimitReader(r.Body, 400))
+	if err == nil {
+		err = s.Env.SetKey(name, string(b))
+	}
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.Hub.Wake(sources.Keys[name].Feed)
+	s.json(w, map[string]bool{"kept": len(b) > 0})
 }
 
 func (s *Server) guide(w http.ResponseWriter, r *http.Request) {

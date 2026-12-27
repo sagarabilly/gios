@@ -4,15 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"regexp"
 	"strings"
 	"time"
 
 	"gios/internal/model"
-
-	"github.com/coder/websocket"
 )
 
 func quakeTitle(mag float64, place string) string { return fmt.Sprintf("M %.1f, %s", mag, place) }
@@ -140,63 +137,19 @@ func ParseEMSC(b []byte, env *Env) (*Result, error) {
 // StreamEMSC holds the EMSC live socket open and delivers each earthquake as
 // soon as it is located, usually within a couple of minutes of the shaking.
 func StreamEMSC(ctx context.Context, env *Env, deliver func(*Result), status func(up bool, note string)) {
-	wait := 5 * time.Second
-	for ctx.Err() == nil {
-		err := func() error {
-			dial, cancel := context.WithTimeout(ctx, 20*time.Second)
-			defer cancel()
-			ws, _, err := websocket.Dial(dial, "wss://www.seismicportal.eu/standing_order/websocket", &websocket.DialOptions{HTTPClient: env.HTTP.HTTP})
-			if err != nil {
-				return err
-			}
-			defer ws.CloseNow()
-			ws.SetReadLimit(1 << 20)
-			status(true, "listening")
-			wait = 5 * time.Second
-			go func() {
-				for ctx.Err() == nil {
-					time.Sleep(45 * time.Second)
-					ping, stop := context.WithTimeout(ctx, 15*time.Second)
-					err := ws.Ping(ping)
-					stop()
-					if err != nil {
-						ws.CloseNow()
-						return
-					}
-				}
-			}()
-			for {
-				_, r, err := ws.Reader(ctx)
-				if err != nil {
-					return err
-				}
-				b, err := io.ReadAll(r)
-				if err != nil {
-					return err
-				}
-				var m struct {
-					Action string      `json:"action"`
-					Data   emscFeature `json:"data"`
-				}
-				if json.Unmarshal(b, &m) != nil {
-					continue
-				}
-				if e := m.Data.event(env); e != nil {
-					deliver(eventsResult([]*model.Event{e}))
-				}
-			}
-		}()
-		if ctx.Err() != nil {
-			return
+	listen(ctx, env, "wss://www.seismicportal.eu/standing_order/websocket", nil, status, nil, func(b []byte) error {
+		var m struct {
+			Action string      `json:"action"`
+			Data   emscFeature `json:"data"`
 		}
-		status(false, fmt.Sprintf("reconnecting: %v", err))
-		select {
-		case <-time.After(wait):
-			wait = min(wait*2, 5*time.Minute)
-		case <-ctx.Done():
-			return
+		if json.Unmarshal(b, &m) != nil {
+			return nil
 		}
-	}
+		if e := m.Data.event(env); e != nil {
+			deliver(eventsResult([]*model.Event{e}))
+		}
+		return nil
+	})
 }
 
 // ---------------------------------------------------------------- BMKG

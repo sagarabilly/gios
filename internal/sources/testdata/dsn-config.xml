@@ -1,0 +1,10 @@
+<config><spacecraftMap>
+		<spacecraft name="ace" explorerName="sc_ace" friendlyName="Advanced Composition Explorer" thumbnail="true"></spacecraft>
+		<spacecraft name="apm1" explorerName="" friendlyName="Astrobotic Peregrine 1 Mission" thumbnail="true"></spacecraft>
+		<spacecraft name="agm1" explorerName="" friendlyName="Astrobotic Griffin Lander" thumbnail="true"></spacecraft>
+		<spacecraft name="argo" explorerName="" friendlyName="ArgoMoon" thumbnail="true"></spacecraft>
+		<spacecraft name="atot" explorerName="" friendlyName="Advanced Tracking and Observational Techniques"></spacecraft>
+		<spacecraft name="bepi" explorerName="" friendlyName="BepiColombo" thumbnail="true"></spacecraft>
+		<spacecraft name="bios" explorerName="" friendlyName="BioSentinel" thumbnail="true"></spacecraft>
+		<spacecraft name="caps" explorerName="" friendlyName="CAPSTONE" thumbnail="true"></spacecraft>
+		<spacecraft name="sohō" friendlyName="x"></spacecraft></spacecraftMap></config>

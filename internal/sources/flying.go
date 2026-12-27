@@ -162,7 +162,7 @@ func ParseMETAR(b []byte, env *Env) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Count: len(a.ID), Blobs: map[string]Blob{"metar": {"application/json", data, now}}}, nil
+	return &Result{Count: len(a.ID), Blobs: map[string]Blob{"metar": {Type: "application/json", Data: data, At: now}}}, nil
 }
 
 // Limits outside which a reading is a broken sensor, not weather.
@@ -264,7 +264,7 @@ func ParseStations(b []byte, env *Env) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Count: len(out), Blobs: map[string]Blob{"airports": {"application/json", data, env.Now().Unix()}}}, nil
+	return &Result{Count: len(out), Blobs: map[string]Blob{"airports": {Type: "application/json", Data: data, At: env.Now().Unix()}}}, nil
 }
 
 var (
@@ -435,7 +435,7 @@ func fetchSigmets(ctx context.Context, env *Env) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Count: len(all), Blobs: map[string]Blob{"sigmet": {"application/json", data, now}}}, nil
+	return &Result{Count: len(all), Blobs: map[string]Blob{"sigmet": {Type: "application/json", Data: data, At: now}}}, nil
 }
 
 // Delay is one American airport that is closed, stopped or slow.
@@ -515,7 +515,7 @@ func ParseFAA(b []byte, env *Env) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Count: len(out), Blobs: map[string]Blob{"faa": {"application/json", data, env.Now().Unix()}}}, nil
+	return &Result{Count: len(out), Blobs: map[string]Blob{"faa": {Type: "application/json", Data: data, At: env.Now().Unix()}}}, nil
 }
 
 var icaoCode = regexp.MustCompile(`^[A-Z][A-Z0-9]{3}$`)

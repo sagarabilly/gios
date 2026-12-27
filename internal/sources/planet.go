@@ -26,7 +26,7 @@ func jsonBlob(name string, v any, at int64, count int) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Count: count, Blobs: map[string]Blob{name: {"application/json", data, at}}}, nil
+	return &Result{Count: count, Blobs: map[string]Blob{name: {Type: "application/json", Data: data, At: at}}}, nil
 }
 
 // freshReq asks for the whole file even if it has not changed, for answers

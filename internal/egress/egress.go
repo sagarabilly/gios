@@ -62,12 +62,11 @@ var Allow = map[string]Rule{
 	"ssd-api.jpl.nasa.gov":             {time.Second, 0, 8, "NASA Jet Propulsion Laboratory", "asteroids and fireballs"},
 	"celestrak.org":                    {3 * time.Second, 60, 16, "CelesTrak", "satellite orbits"},
 	"opensky-network.org":              {5 * time.Second, 400, 24, "OpenSky Network", "global air traffic"},
-	"api.adsb.lol":                     {2 * time.Second, 0, 8, "ADSB.lol (open data)", "local air traffic"},
 	"data.gdeltproject.org":            {100 * time.Millisecond, 0, 8, "The GDELT Project", "coded news events"},
 	"www.who.int":                      {2 * time.Second, 0, 8, "World Health Organization", "disease outbreaks"},
 	"api.ioda.inetintel.cc.gatech.edu": {time.Second, 0, 16, "IODA, Georgia Tech", "internet outages"},
 	"api.worldbank.org":                {500 * time.Millisecond, 0, 16, "World Bank", "population and economy"},
-	"api.frankfurter.dev":              {time.Second, 0, 2, "Frankfurter / central banks", "exchange rates"},
+	"api.frankfurter.dev":              {time.Second, 0, 8, "Frankfurter / central banks", "exchange rates"},
 	"firms.modaps.eosdis.nasa.gov":     {2 * time.Second, 0, 160, "NASA FIRMS", "active fires"},
 	"gibs.earthdata.nasa.gov":          {0, 0, 16, "NASA GIBS", "satellite imagery"},
 	"nowcoast.noaa.gov":                {2 * time.Second, 0, 16, "NOAA nowCOAST", "global cloud mosaic"},
@@ -97,6 +96,68 @@ var Allow = map[string]Rule{
 	"nagerholidays.com":                {500 * time.Millisecond, 0, 2, "Nager.Date (open source)", "public holidays"},
 	"api.rainviewer.com":               {time.Second, 0, 2, "RainViewer", "rain radar"},
 	"tilecache.rainviewer.com":         {50 * time.Millisecond, 0, 4, "RainViewer", "rain radar"},
+	"api.coingecko.com":                {4 * time.Second, 700, 8, "CoinGecko", "prices of share tokens, coins and currencies"},
+	"ws.kraken.com":                    {time.Second, 0, 1, "Kraken", "live prices"},
+	"api.kraken.com":                   {1100 * time.Millisecond, 0, 8, "Kraken", "price charts"},
+	"futures.kraken.com":               {time.Second, 0, 8, "Kraken Futures", "gold, silver, oil and gas"},
+	"forex-api.coin.z.com":             {300 * time.Millisecond, 0, 4, "GMO Coin (Japan)", "the currency market"},
+	"indodax.com":                      {time.Second, 0, 4, "Indodax (Indonesia)", "dollar in rupiah"},
+	"api.bitso.com":                    {time.Second, 0, 4, "Bitso (Mexico)", "dollar in pesos"},
+	"home.treasury.gov":                {2 * time.Second, 0, 8, "US Department of the Treasury", "borrowing rates"},
+	"api.fiscaldata.treasury.gov":      {time.Second, 0, 4, "US Department of the Treasury", "government debt"},
+	"data.bis.org":                     {2 * time.Second, 0, 24, "Bank for International Settlements", "central bank interest rates"},
+	"api.imf.org":                      {2 * time.Second, 0, 16, "International Monetary Fund", "economic forecasts"},
+	"sdmx.oecd.org":                    {2 * time.Second, 0, 8, "OECD", "share indexes by month"},
+	"www.fao.org":                      {2 * time.Second, 0, 4, "UN Food and Agriculture Organization", "world food prices"},
+	"www.newyorkfed.org":               {2 * time.Second, 0, 4, "Federal Reserve Bank of New York", "supply chain pressure"},
+	"www.federalreserve.gov":           {time.Second, 0, 4, "US Federal Reserve", "its announcements"},
+	"www.ecb.europa.eu":                {time.Second, 0, 4, "European Central Bank", "its announcements"},
+	"www.bankofengland.co.uk":          {time.Second, 0, 4, "Bank of England", "its announcements"},
+	"meri.digitraffic.fi":              {time.Second, 0, 16, "Fintraffic (Finland)", "ships and port calls"},
+	"kystdatahuset.kystverket.no":      {2 * time.Second, 0, 24, "Norwegian Coastal Administration", "ships"},
+	"stream.aisstream.io":              {time.Second, 0, 1, "aisstream.io", "ships, with a key of your own"},
+	"services9.arcgis.com":             {500 * time.Millisecond, 0, 24, "IMF PortWatch", "ports, straits and sea trade"},
+	"www.mardep.gov.hk":                {time.Second, 0, 4, "Hong Kong Marine Department", "arrivals of ships"},
+	"bwt.cbp.gov":                      {time.Second, 0, 4, "US Customs and Border Protection", "waits at land borders"},
+	"www.pegelonline.wsv.de":           {time.Second, 0, 4, "German Waterways Administration", "level of the Rhine"},
+	"evtms-rpts.pancanal.com":          {2 * time.Second, 0, 4, "Panama Canal Authority", "level of the canal's lake"},
+	"waterservices.usgs.gov":           {time.Second, 0, 8, "US Geological Survey", "level of the Mississippi"},
+	"opendata.adsb.fi":                 {2 * time.Second, 4000, 24, "adsb.fi", "aircraft near a place, second by second"},
+	"codeload.github.com":              {2 * time.Second, 0, 24, "Virtual Radar Server community", "which flight goes where"},
+	"www.hongkongairport.com":          {time.Second, 0, 8, "Hong Kong International Airport", "its board"},
+	"www.taoyuan-airport.com":          {time.Second, 0, 8, "Taoyuan International Airport", "its board"},
+	"asrv.avinor.no":                   {time.Second, 0, 4, "Avinor (Norway)", "boards of its airports"},
+	"data.elexon.co.uk":                {time.Second, 0, 8, "Elexon (Great Britain)", "electricity of Great Britain"},
+	"odre.opendatasoft.com":            {time.Second, 0, 8, "RTE (France)", "electricity of France"},
+	"www.smard.de":                     {400 * time.Millisecond, 0, 8, "Bundesnetzagentur (Germany)", "electricity of Germany"},
+	"api.energidataservice.dk":         {time.Second, 0, 8, "Energinet (Denmark)", "electricity of Denmark"},
+	"driftsdata.statnett.no":           {time.Second, 0, 8, "Statnett (Norway)", "electricity of the Nordic and Baltic countries"},
+	"tr.ons.org.br":                    {time.Second, 0, 8, "ONS (Brazil)", "electricity of Brazil"},
+	"www.caiso.com":                    {time.Second, 0, 8, "California ISO", "electricity of California"},
+	"public-api.misoenergy.org":        {time.Second, 0, 8, "MISO (United States)", "electricity of the US Midwest and South"},
+	"service.taipower.com.tw":          {time.Second, 0, 8, "Taiwan Power Company", "electricity of Taiwan"},
+	"erp.powergrid.gov.bd":             {time.Second, 0, 8, "Power Grid Bangladesh", "electricity of Bangladesh"},
+	"www.cenace.gob.mx":                {time.Second, 0, 8, "CENACE (Mexico)", "electricity of Mexico"},
+	"www.tepco.co.jp":                  {time.Second, 0, 8, "TEPCO Power Grid (Japan)", "electricity of the Tokyo region"},
+	"niggrid.org":                      {time.Second, 0, 8, "Nigerian Independent System Operator", "electricity of Nigeria"},
+	"www.cloudflarestatus.com":         {time.Second, 0, 4, "Cloudflare", "how its service is doing"},
+	"status.aws.amazon.com":            {time.Second, 0, 4, "Amazon Web Services", "how its service is doing"},
+	"azure.status.microsoft":           {time.Second, 0, 4, "Microsoft Azure", "how its service is doing"},
+	"status.cloud.google.com":          {time.Second, 0, 4, "Google Cloud", "how its service is doing"},
+	"status.digitalocean.com":          {time.Second, 0, 4, "DigitalOcean", "how its service is doing"},
+	"www.githubstatus.com":             {time.Second, 0, 4, "GitHub", "how its service is doing"},
+	"status.openai.com":                {time.Second, 0, 4, "OpenAI", "how its service is doing"},
+	"status.claude.com":                {time.Second, 0, 4, "Anthropic", "how its service is doing"},
+	"www.wikimediastatus.net":          {time.Second, 0, 4, "Wikimedia", "how its service is doing"},
+	"www.redditstatus.com":             {time.Second, 0, 4, "Reddit", "how its service is doing"},
+	"discordstatus.com":                {time.Second, 0, 4, "Discord", "how its service is doing"},
+	"slack-status.com":                 {time.Second, 0, 4, "Slack", "how its service is doing"},
+	"www.zoomstatus.com":               {time.Second, 0, 4, "Zoom", "how its service is doing"},
+	"status.dropbox.com":               {time.Second, 0, 4, "Dropbox", "how its service is doing"},
+	"status.proton.me":                 {time.Second, 0, 4, "Proton", "how its service is doing"},
+	"www.canvastatus.com":              {time.Second, 0, 4, "Canva", "how its service is doing"},
+	"status.epicgames.com":             {time.Second, 0, 4, "Epic Games", "how its service is doing"},
+	"eyes.nasa.gov":                    {time.Second, 0, 2, "NASA Deep Space Network", "contact with spacecraft"},
 	"feeds.bbci.co.uk":                 {time.Second, 0, 4, "BBC", "headlines"},
 	"www.aljazeera.com":                {time.Second, 0, 4, "Al Jazeera", "headlines"},
 	"www.theguardian.com":              {time.Second, 0, 4, "The Guardian", "headlines"},
@@ -253,7 +314,11 @@ func (c *Client) host(name string) *hostState {
 	defer c.mu.Unlock()
 	h := c.hosts[name]
 	if h == nil {
-		r := Allow[name]
+		host, purse, _ := strings.Cut(name, " ")
+		r := Allow[host]
+		if purse != "" {
+			r.For = purse
+		}
 		h = &hostState{usage: Usage{Host: name, Org: r.Org, For: r.For, Daily: r.Daily}}
 		c.hosts[name] = h
 	}
@@ -268,6 +333,7 @@ func (c *Client) host(name string) *hostState {
 // spends; Open-Meteo, for instance, counts every location in a batch.
 type Req struct {
 	URL     string
+	Purse   string // a budget of its own, where a host gives one to part of its service
 	Cost    int
 	Fresh   bool // skip the conditional-request shortcut
 	Timeout time.Duration
@@ -301,7 +367,7 @@ func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
 	}
 	rule := Allow[u.Hostname()]
 	cost := max(1, q.Cost)
-	h := c.host(u.Hostname())
+	h := c.host(strings.TrimSpace(u.Hostname() + " " + q.Purse))
 
 	c.mu.Lock()
 	if h.usage.Quiet > c.now().Unix() {
@@ -524,7 +590,8 @@ func (c *Client) Usage() []Usage {
 func (c *Client) Restore(day string, spent map[string]Usage) {
 	today := day == c.now().UTC().Format(time.DateOnly)
 	for name, u := range spent {
-		if _, ok := Allow[name]; !ok && name != Radio {
+		host, _, _ := strings.Cut(name, " ")
+		if _, ok := Allow[host]; !ok && name != Radio {
 			continue
 		}
 		h := c.host(name)

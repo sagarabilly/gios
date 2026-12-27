@@ -56,10 +56,12 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/tile/{layer}/{date}/{z}/{row}/{col}", s.imagery)
 	m.HandleFunc("GET /api/map/{z}/{x}/{y}", s.streets)
 	m.HandleFunc("GET /api/sources", s.sources)
+	m.HandleFunc("POST /api/key/{name}", s.key)
 	m.HandleFunc("GET /api/reports", s.reports)
 	m.HandleFunc("GET /api/report", s.report)
 	m.HandleFunc("POST /api/report", s.write)
 	s.more(m)
+	s.live(m)
 	m.HandleFunc("GET /", s.static)
 	return guard(m)
 }

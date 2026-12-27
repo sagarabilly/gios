@@ -19,6 +19,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -40,7 +41,11 @@ func main() {
 	data := flag.String("data", filepath.Join(filepath.Dir(exe), "data"), "folder for the database, tile cache and log")
 	models := flag.String("runtime", filepath.Join(filepath.Dir(exe), "runtime"), "folder with the optional local AI writer")
 	serve := flag.Bool("serve", false, "keep running without opening a window")
+	only := flag.String("only", "", "run only these feeds, by their ids with commas between, while working on one")
 	flag.Parse()
+	if *only != "" {
+		sources.Only(strings.Split(*only, ","))
+	}
 	if err := run(*port, *data, *models, *serve); err != nil {
 		if !*serve {
 			complain(err.Error())
