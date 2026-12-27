@@ -180,15 +180,15 @@ func TestDistortionsAreCaught(t *testing.T) {
 	ways := map[string]Fact{
 		"S1": {ID: "S1", Topic: "seismic", Text: "There were 18 earthquakes of magnitude 4.5 or more in the past 24 hours, close to the daily average of 21 over the past year."},
 		"F4": {ID: "F4", Topic: "fire", Text: "42 of the 144 monitored cities are above the unhealthy air threshold (US AQI 150)."},
-		"F6": {ID: "F6", Topic: "fire", Text: "The largest temperature departure is in Irkutsk, 16°C colder than its 30-day average for this hour."},
+		"F6": {ID: "F6", Topic: "fire", Text: "The largest temperature departure is in Irkutsk, Russia, 16°C colder than its 30-day average for this hour."},
 	}
 	for text, fine := range map[string]bool{
 		"18 earthquakes of magnitude 4.5 or more occurred in the past 24 hours, exceeding the daily average of 21 [S1].": false,
 		"18 earthquakes of magnitude 4.5 or more occurred in the past 24 hours, below the daily average of 21 [S1].":     false,
 		"Forty-two of the 144 monitored cities exceed the unhealthy air threshold (US AQI 150) [F4].":                    true,
 		"Forty-two of the 144 monitored cities are below the unhealthy air threshold (US AQI 150) [F4].":                 false,
-		"The largest temperature departure is in Irkutsk, 16°C below its 30-day average for this hour [F6].":             true,
-		"The largest temperature departure is in Irkutsk, 16°C above its 30-day average for this hour [F6].":             false,
+		"The largest temperature departure is in Irkutsk, Russia, 16°C below its 30-day average for this hour [F6].":             true,
+		"The largest temperature departure is in Irkutsk, Russia, 16°C above its 30-day average for this hour [F6].":             false,
 	} {
 		if _, err := verify(text, ways); (err == nil) != fine {
 			t.Errorf("%q: %v", text, err)
@@ -463,6 +463,7 @@ func TestSilenceProvesNothing(t *testing.T) {
 			}
 			p.feeds = append(p.feeds, f)
 		}
+		p.feeds = append(p.feeds, hub.Health{ID: "inside", Name: "inside", Every: 600, State: "ok", Last: now, Own: true, Note: "Worked out here."})
 		p.seismic()
 		p.storms()
 		p.society()
@@ -483,6 +484,9 @@ func TestSilenceProvesNothing(t *testing.T) {
 			t.Errorf("with every feed silent, %q was said", c)
 		}
 	}
+	if s := told(nil); !strings.Contains(s, "No feed has answered lately") || strings.Contains(s, "Worked out here") {
+		t.Errorf("what is kept inside the program is no answer from outside: %s", s)
+	}
 	without := func(ids ...string) string {
 		age := maps.Clone(fine)
 		for _, id := range ids {
@@ -502,7 +506,7 @@ func TestSilenceProvesNothing(t *testing.T) {
 			t.Errorf("%v silent: %q said: %v", c.silent, c.claim, !c.said)
 		}
 	}
-	feeds := []hub.Health{{ID: "a", Every: 60, Last: now - 30}, {ID: "b", Every: 60, Last: now - 7200}, {ID: "c", Every: 43200, Last: now - 7200}, {ID: "d", Every: 60, State: "idle"}, {ID: "e", Last: now}, {ID: "f", Every: 60}}
+	feeds := []hub.Health{{ID: "a", Every: 60, Last: now - 30}, {ID: "b", Every: 60, Last: now - 7200}, {ID: "c", Every: 43200, Last: now - 7200}, {ID: "d", Every: 60, State: "idle"}, {ID: "e", Last: now}, {ID: "f", Every: 60}, {ID: "g", Every: 60, Last: now, Own: true}}
 	if asked, heard := answering(feeds, now); asked != 4 || heard != 2 {
 		t.Errorf("asked %d, heard %d", asked, heard)
 	}

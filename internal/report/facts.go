@@ -446,7 +446,7 @@ func (p *pack) fires(ctx context.Context) {
 	if len(hot) > 0 && math.Abs(anomaly(hot[0])) >= 6 && p.heard("openmeteo") {
 		if g := p.env.Geo.City(hot[0].ID); g != nil {
 			d := anomaly(hot[0])
-			p.add("fire", model.Info, false, "", []string{"Open-Meteo"}, "The largest temperature departure is in %s, %.0f°C %s than its 30-day average for this hour.", g.Name, math.Abs(d), pick(d > 0, "warmer", "colder"))
+			p.add("fire", model.Info, false, "", []string{"Open-Meteo"}, "The largest temperature departure is in %s, %s, %.0f°C %s than its 30-day average for this hour.", g.Name, p.env.Geo.ByISO3(g.ISO3).Name, math.Abs(d), pick(d > 0, "warmer", "colder"))
 		}
 	}
 }
@@ -684,7 +684,7 @@ func (p *pack) gaps() {
 		p.add("gaps", model.Info, false, "", []string{"GIOS"}, "Every feed has answered on schedule.")
 	}
 	for _, f := range p.feeds {
-		if f.Note != "" && f.Every > 0 {
+		if f.Note != "" && f.Every > 0 && !f.Own {
 			p.add("gaps", model.Info, false, "", []string{f.Org}, "%s: %s", f.Name, f.Note)
 		}
 	}

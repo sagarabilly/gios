@@ -161,10 +161,11 @@ func (d *Desk) Run(ctx context.Context) {
 	}
 }
 
-// answering counts the live feeds, and those that have delivered lately.
+// answering counts the live feeds, and those that have delivered lately. What
+// is kept inside the program always delivers, which proves nothing.
 func answering(feeds []hub.Health, now int64) (asked, heard int) {
 	for _, f := range feeds {
-		if f.Every == 0 || f.State == "idle" { // history, or read only while someone watches
+		if f.Every == 0 || f.State == "idle" || f.Own { // history, or read only while someone watches
 			continue
 		}
 		asked++
