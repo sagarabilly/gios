@@ -154,15 +154,16 @@ func ParseMETAR(b []byte, env *Env) (*Result, error) {
 		}
 		a.ID = append(a.ID, strings.Clone(f("station_id")))
 		a.Lat, a.Lon = append(a.Lat, round(lat, 3)), append(a.Lon, round(lon, 3))
-		a.Elev = append(a.Elev, numOr(f("elevation_m"), 0))
+		elev, qnh := numOr(f("elevation_m"), 0), optRound(opt(f("altim_in_hg")), 33.8639, 0)
+		a.Elev = append(a.Elev, elev)
 		a.At = append(a.At, t)
 		a.Temp, a.Dew = append(a.Temp, opt(f("temp_c"))), append(a.Dew, opt(f("dewpoint_c")))
 		wind, gust := opt(f("wind_speed_kt")), opt(f("wind_gust_kt"))
-		if mistyped.MatchString(f("raw_text")) {
+		if mistyped.MatchString(f("raw_text")) || wind != nil && *wind >= 50 && gust == nil && elev < 1000 && qnh != nil && *qnh >= 1000 {
 			wind, gust = nil, nil
 		}
 		a.Dir, a.Speed, a.Gust = append(a.Dir, opt(f("wind_dir_degrees"))), append(a.Speed, wind), append(a.Gust, gust)
-		a.Vis, a.QNH = append(a.Vis, vis), append(a.QNH, optRound(opt(f("altim_in_hg")), 33.8639, 0))
+		a.Vis, a.QNH = append(a.Vis, vis), append(a.QNH, qnh)
 		a.Wx, a.Ceil, a.Cat = append(a.Wx, strings.Clone(f("wx_string"))), append(a.Ceil, ceil), append(a.Cat, category(f("flight_category")))
 		a.Raw = append(a.Raw, plain(f("raw_text"), 400))
 	}
@@ -178,8 +179,11 @@ func ParseMETAR(b []byte, env *Env) (*Result, error) {
 }
 
 // Reports are typed by hand in many places. A wind below 100 has two digits, so
-// "070090KT" was meant to be 9 knots and not 90, or something else again.
-var mistyped = regexp.MustCompile(`\b(?:\d{3}|VRB)0\d\d(?:G\d+)?(?:KT|MPS)\b`)
+// "070090KT" was meant to be 9 knots and not 90, or something else again. Half
+// an hour later it was "07090KT", which only gives itself away because a storm
+// comes in gusts and under low pressure. Some stations say themselves that
+// their winds are unreliable.
+var mistyped = regexp.MustCompile(`\b(?:\d{3}|VRB)0\d\d(?:G\d+)?(?:KT|MPS)\b|\bWI?NDS? UN-?RELIABLE`)
 
 // Limits outside which a reading is a broken sensor, not weather.
 var sane = map[string][2]float64{"temp": {-70, 54}, "spd": {0, 110}, "qnh": {900, 1070}}

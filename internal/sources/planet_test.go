@@ -84,16 +84,24 @@ func TestAirportReports(t *testing.T) {
 // Port Blair once typed a zero too many and had the strongest wind on Earth.
 func TestAMistypedWindIsNoWind(t *testing.T) {
 	var b strings.Builder
-	b.WriteString("raw_text,station_id,observation_time,latitude,longitude,temp_c,wind_dir_degrees,wind_speed_kt,wind_gust_kt,flight_category\n")
+	b.WriteString("raw_text,station_id,observation_time,latitude,longitude,temp_c,wind_dir_degrees,wind_speed_kt,wind_gust_kt,flight_category,altim_in_hg,elevation_m\n")
 	for i := range 25 {
-		wind, speed := "07009KT", 9
+		wind, speed, gust, inch, up := "07009KT", 9, "", "29.88", 5
 		switch i {
 		case 3:
 			wind, speed = "070090KT", 90
 		case 4:
-			wind, speed = "090105G130KT", 105 // a real hurricane
+			wind, speed, gust, inch = "090105G130KT", 105, "130", "28.05" // a real hurricane
+		case 6:
+			wind, speed = "07090KT", 90
+		case 7:
+			wind, speed, inch = "09065KT", 65, "28.90" // a cold wind down from the ice of Antarctica
+		case 8:
+			wind, speed, up = "28070KT", 70, 1911 // a summit
+		case 9:
+			wind, speed, gust = "35033G39KT 10SM CLR 19/07 A3025 RMK A01 WINDS UN-RELIABLE", 33, "39"
 		}
-		fmt.Fprintf(&b, "METAR AA%02d 250700Z %s 5000 HZ 30/23 Q1012,AA%02d,2026-12-25T07:00:00Z,%d,90,20,70,%d,,VFR\n", i, wind, i, i*3, speed)
+		fmt.Fprintf(&b, "METAR AA%02d 250700Z %s 5000 HZ 30/23,AA%02d,2026-12-25T07:00:00Z,%d,90,20,70,%d,%s,VFR,%s,%d\n", i, wind, i, i*3, speed, gust, inch, up)
 	}
 	r, err := ParseMETAR([]byte(b.String()), christmas())
 	if err != nil {
@@ -101,8 +109,8 @@ func TestAMistypedWindIsNoWind(t *testing.T) {
 	}
 	var a Airports
 	_ = json.Unmarshal(r.Blobs["metar"].Data, &a)
-	if a.Speed[3] != nil || a.Speed[4] == nil || *a.Speed[4] != 105 || *a.Speed[5] != 9 || a.Windy[0] != 4 || slices.Contains(a.Windy, 3) {
-		t.Errorf("winds %v, windiest %v", a.Speed[:6], a.Windy)
+	if a.Speed[3] != nil || a.Speed[6] != nil || a.Speed[9] != nil || a.Gust[9] != nil || *a.Speed[5] != 9 || !slices.Equal(a.Windy[:3], []int{4, 8, 7}) {
+		t.Errorf("winds %v, windiest %v", a.Speed[:10], a.Windy)
 	}
 }
 
@@ -123,7 +131,7 @@ func TestBrokenSensorIsNotARecord(t *testing.T) {
 		case 17:
 			temp, wind, elev, altim = 9, 49, 1900, "30.50" // a summit
 		case 19:
-			wind = 60 // in the plain
+			wind = 45 // in the plain
 		case 21:
 			temp, elev = 22, 900 // no colder than the valleys around it
 		case 23:
