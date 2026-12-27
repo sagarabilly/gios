@@ -247,10 +247,13 @@ func TestAWarIsNotWhereOneSpeaksOfIt(t *testing.T) {
 		title                     string // nothing if it must not be shown
 	}{
 		{"19", "White House, District of Columbia, United States", "USA", "USA", "IRN", capitol, ""},
-		{"19", "White House, District of Columbia, United States", "USA", "", "USA", capitol, ""},
+		{"19", "The White House, District of Columbia, United States", "USA", "", "USA", capitol, ""},
 		{"14", "White House, District of Columbia, United States", "USA", "", "USA", capitol, "Protest reports, White House, United States"},
 		{"19", "Washington, District of Columbia, United States", "USA", "USA", "", capitol, ""},
-		{"19", "Washington, District of Columbia, United States", "USA", "", "USA", capitol, "Armed violence reports, Washington, United States"},
+		{"19", "Washington, District of Columbia, United States", "USA", "", "USA", capitol, "Armed violence reports, Washington, United States"}, // shots
+		{"190", "Washington, District of Columbia, United States", "USA", "USA", "USA", capitol, ""},                                              // parties
+		{"190", "Kyiv, Kyyiv, Misto, Ukraine", "UKR", "RUS", "UKR", kyiv, "Armed violence reports, Kyiv, Ukraine"},
+		{"190", "Gulma, Kebbi, Nigeria", "NGA", "", "", [2]float64{12.64, 4.36}, "Armed violence reports, Gulma, Nigeria"},
 		{"19", "Moscow, Moskva, Russia", "RUS", "RUS", "UKR", moscow, ""},
 		{"19", "Moscow, Moskva, Russia", "RUS", "UKR", "RUS", moscow, "Armed violence reports, Moscow, Russia"},
 		{"14", "Kremlin, Moskva, Russia", "RUS", "", "", moscow, "Protest reports, Moscow, Russia"},
@@ -263,12 +266,12 @@ func TestAWarIsNotWhereOneSpeaksOfIt(t *testing.T) {
 	} {
 		var rows []CodedEvent
 		for _, d := range []string{"a.com", "b.com", "c.com"} {
-			rows = append(rows, CodedEvent{Root: c.root, By: c.by, On: c.on, GeoType: 4, Place: c.place, ISO3: c.iso3, Lat: c.at[0], Lon: c.at[1], T: captured.Unix(), Domain: d, URL: "https://" + d + "/x"})
+			rows = append(rows, CodedEvent{Root: c.root[:2], Base: c.root, By: c.by, On: c.on, GeoType: 4, Place: c.place, ISO3: c.iso3, Lat: c.at[0], Lon: c.at[1], T: captured.Unix(), Domain: d, URL: "https://" + d + "/x"})
 		}
 		got := ""
 		for _, e := range Unrest(rows, world) {
 			got = e.Title
-			if e.Props = map[string]any{"rule": float64(newsRule)}; !Renew(&Env{Geo: world}, e) {
+			if e.Props = map[string]any{"rule": float64(newsRule)}; !Renew(testEnv(), e) {
 				t.Errorf("%s does not survive a restart", e.Title)
 			}
 		}
@@ -276,17 +279,24 @@ func TestAWarIsNotWhereOneSpeaksOfIt(t *testing.T) {
 			t.Errorf("%s against %q in %s: %q, want %q", c.by, c.on, c.place, got, c.title)
 		}
 	}
-	for place, stays := range map[string]bool{"White House, United States": false, "Washington, United States": false, "Chicago, United States": true} {
-		at := capitol
-		if place[0] == 'C' {
-			at = [2]float64{41.88, -87.63}
+	chicago := [2]float64{41.88, -87.63}
+	for _, c := range []struct { // stored by version 2
+		place string
+		at    [2]float64
+		days  int
+		stays bool
+	}{
+		{"White House, United States", capitol, 20, false},
+		{"Washington, United States", capitol, 20, false},
+		{"Chicago, United States", chicago, 20, true},
+		{"Chicago, United States", chicago, 2, false}, // read once more
+	} {
+		e := &model.Event{Src: "gdelt", Kind: model.Unrest, Place: c.place, ISO3: "USA", Lat: c.at[0], Lon: c.at[1], T1: captured.AddDate(0, 0, -c.days).Unix(), Props: map[string]any{"type": "Armed violence"}}
+		if Renew(testEnv(), e) != c.stays {
+			t.Errorf("violence in %s, %d days ago: stays %v", c.place, c.days, !c.stays)
 		}
-		e := &model.Event{Src: "gdelt", Kind: model.Unrest, Place: place, ISO3: "USA", Lat: at[0], Lon: at[1], Props: map[string]any{"type": "Armed violence"}}
-		if Renew(&Env{Geo: world}, e) != stays {
-			t.Errorf("stored by version 2: %s stays %v", place, !stays)
-		}
-		if e.Props["type"] = "Protest"; !Renew(&Env{Geo: world}, e) {
-			t.Errorf("a protest in %s was left behind", place)
+		if e.Props["type"] = "Protest"; !Renew(testEnv(), e) {
+			t.Errorf("a protest in %s was left behind", c.place)
 		}
 	}
 }

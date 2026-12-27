@@ -152,21 +152,33 @@ func Unrest(rows []CodedEvent, g *geo.DB) []*model.Event {
 	return out
 }
 
-// Places that stand in the news for those who speak there.
-var speakers = map[string]bool{"White House": true, "Pentagon": true, "Capitol Hill": true, "State Department": true, "Kremlin": true, "Downing Street": true, "Whitehall": true, "Westminster": true}
+// Places that stand in the news for those who speak, or act, there.
+var speakers = map[string]bool{"White House": true, "Capitol Hill": true, "Pentagon": true, "Kremlin": true, "Buckingham Palace": true, "Downing Street": true, "Hollywood": true}
+
+func ofSpeakers(place string) bool {
+	name, _, _ := strings.Cut(place, ",")
+	return speakers[strings.TrimPrefix(name, "The ")]
+}
 
 // elsewhere tells whether violence was hardly where the software has placed it.
 // Governments speak about wars far away, and the software then often takes the
 // place of the speaker for the place of the war: strikes on Iran came from the
-// White House. What is aimed at another country did not happen here, and in a
-// capital only what is aimed at the country itself counts.
+// White House. What is aimed at another country did not happen here. In a
+// capital only what is aimed at the country itself counts, and the vaguest
+// code, 190, only if another country does it: parties and parliaments "fight"
+// every day.
 func elsewhere(r CodedEvent, g *geo.DB) bool {
 	land := r.ISO3
 	if c := g.At(r.Lat, r.Lon); c != nil {
 		land = c.ISO3
 	}
-	name, _, _ := strings.Cut(r.Place, ",")
-	return speakers[name] || r.On != land && (g.ByISO3(r.On) != nil || inCapital(g, land, r.Lat, r.Lon))
+	switch foreign := r.By != land && g.ByISO3(r.By) != nil; {
+	case ofSpeakers(r.Place):
+		return true
+	case r.On == land:
+		return r.Base == "190" && !foreign && inCapital(g, land, r.Lat, r.Lon)
+	}
+	return g.ByISO3(r.On) != nil || inCapital(g, land, r.Lat, r.Lon)
 }
 
 func inCapital(g *geo.DB, land string, lat, lon float64) bool {
@@ -178,18 +190,18 @@ func inCapital(g *geo.DB, land string, lat, lon float64) bool {
 const newsRule = 2
 
 // renewNews tells whether a report of violence that an older version stored
-// may stay. In a capital nobody can know any more whom it was aimed at. The
-// past week is read once more, which brings back what was true.
+// may stay. The past week is read once more, so its old counts must not stand
+// in the way. Before that, nobody can know any more whom the violence in a
+// capital was aimed at.
 func renewNews(env *Env, e *model.Event) bool {
 	if e.Props["rule"] != nil || e.Props["type"] == "Protest" {
 		return true
 	}
-	name, _, _ := strings.Cut(e.Place, ",")
-	return !speakers[name] && !inCapital(env.Geo, e.ISO3, e.Lat, e.Lon)
+	return e.T1 < env.Now().Unix()-6*86400 && !ofSpeakers(e.Place) && !inCapital(env.Geo, e.ISO3, e.Lat, e.Lon)
 }
 
 // Names on the map of the software that nobody uses for the place today.
-var presentNames = map[string]string{"Kiev": "Kyiv", "Kremlin": "Moscow", "Petersburg": "Saint Petersburg"}
+var presentNames = map[string]string{"Kiev": "Kyiv", "Kremlin": "Moscow", "Peking": "Beijing", "Petersburg": "Saint Petersburg"}
 
 const gdeltStep = 15 * 60
 
