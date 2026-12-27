@@ -1,7 +1,7 @@
 /** What makes electricity, grouped so that every group can be told apart in a drawing. */
 import { createRoot } from 'solid-js'
 import type { Fuel, PowerGrid } from './types'
-import { data } from '../state'
+import { data, now } from '../state'
 import { pen } from './theme'
 
 /** In the order of the drawing: first what burns nothing, then what does. The last has no colour, because nobody knows what it is. */
@@ -21,9 +21,15 @@ export const SOURCES: { name: string; of: Fuel[]; low: boolean; readonly ink: st
 export const parts = (g: PowerGrid): number[] => SOURCES.map((s) => s.of.reduce((n, f) => n + Math.max(0, g.mw[f] ?? 0), 0))
 /** Whether the operator tells how all of its electricity is made, and not only one part of it. */
 export const complete = (g: PowerGrid) => g.make > 0 && parts(g).filter((v) => v > 0).length > 1
+/** Recent enough to be called the present. Some operators report two hours late. */
+export const recent = (g: PowerGrid) => now() - g.t < 4 * 3600
+/** Fit to be added up with others: all of it, and of now. */
+export const counts = (g: PowerGrid) => complete(g) && !g.lack && recent(g)
+/** What an operator usually tells but does not at the moment, in words. */
+export const lacks = (g: PowerGrid) => SOURCES.filter((s) => s.of.some((f) => g.lack?.includes(f))).map((s) => s.name.toLowerCase()).join(' and ')
 /** Percent made without burning coal, oil or gas, or nothing if the operator does not tell enough. */
 export function lowCarbon(g: PowerGrid): number | null {
-  if (!complete(g)) return null
+  if (!complete(g) || g.lack) return null
   const p = parts(g), all = p.reduce((a, b) => a + b, 0)
   return all ? (p.reduce((a, v, i) => a + (SOURCES[i].low ? v : 0), 0) / all) * 100 : null
 }

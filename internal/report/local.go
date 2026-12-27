@@ -204,7 +204,7 @@ func (l *local) rewrite(ctx context.Context, r *Report, phase func(string)) erro
 	wrote := false
 	for i := range r.Sections {
 		s := &r.Sections[i]
-		if s.ID == "links" || s.ID == "gaps" { // the engine's exact wording stands
+		if s.ID == "links" || s.ID == "gaps" || s.ID == "trade" { // exact wording: the engine's, and prices that could be turned upside down
 			continue
 		}
 		var facts []Fact

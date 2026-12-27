@@ -10,7 +10,7 @@ import { Icon, Live, Out } from './bits'
 import { homeCity } from '../lib/home'
 import { ownPair } from '../lib/market'
 import { setSeaView } from '../lib/chosen'
-import { ships } from '../lib/sea'
+import { hush, ships } from '../lib/sea'
 import { sky as aircraft } from '../lib/sky'
 import { PriceGauge } from './quote'
 
@@ -62,7 +62,7 @@ export function Strip() {
         <span>Aircraft{nowadays()}</span><b><Live v={num(craft())} /></b><span>in the air</span>
       </button>
       <button class="gauge" onClick={() => { setSeaView('ships'); setPage('shipping') }} title="Ships heard live by the coast stations of Finland and Norway, and with a free key by those of volunteers all over the world">
-        <span>Ships{nowadays()}</span><b><Live v={ships() && beat() - ships()!.t < 3600 ? num(ships()!.id.length) : '–'} /></b><span>heard live</span>
+        <span>Ships{nowadays()}</span><b><Live v={num(ships()?.id.length)} /></b><span>heard {hush() ? `${hush()} ago` : 'live'}</span>
       </button>
       <PriceGauge id="SPY" />
       <PriceGauge id="GOLD" />

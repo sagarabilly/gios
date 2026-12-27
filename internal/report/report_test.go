@@ -93,6 +93,7 @@ var day = func() map[string]Fact {
 		{"N4", "society", "Armed violence reports, Kyiv, Ukraine: 69 outlets."},
 		{"N5", "society", "Armed violence reports, Gaza, Palestine: 61 outlets."},
 		{"N9", "society", "WHO outbreak notice of 18 Dec: \"Ebola disease caused by Bundibugyo virus, Democratic Republic of the Congo\"."},
+		{"M1", "trade", "On average 3.7 ships a day passed the Strait of Hormuz in the week to 20 December, against 89 usually."},
 		{"A2", "ahead", "The closest asteroid pass in the next three days is 2026 YP at 1.4 lunar distances on 27 Dec 10:05 UTC. It poses no danger."},
 	} {
 		m[f[0]] = Fact{ID: f[0], Topic: f[1], Text: f[2]}
@@ -119,6 +120,7 @@ var faithful = []string{
 	"Armed violence was reported in Kyiv, Ukraine, by 69 outlets and in Gaza, Palestine, by 61 outlets [N4, N5].",
 	"The WHO outbreak notice of 18 Dec names Ebola disease caused by Bundibugyo virus in the Democratic Republic of the Congo [N9].",
 	"The closest asteroid pass in the next three days is 2026 YP at 1.4 lunar distances on 27 Dec 10:05 UTC. It poses no danger [A2].",
+	"In the week to 20 December, an average of 3.7 ships a day passed the Strait of Hormuz, against 89 usually [M1].",
 }
 
 func TestFaithfulRewritesPass(t *testing.T) {
@@ -160,6 +162,8 @@ func TestDistortionsAreCaught(t *testing.T) {
 		"The planetary Kp index peaked at 5.7, which triggered a G2 geomagnetic storm [K1].":                                                         "a claimed cause",
 		"Forty-four of the 144 monitored cities are above the unhealthy air threshold [F5].":                                                         "a changed number in words",
 		"The closest asteroid pass in the next three days is 2026 YP at 1.4 lunar distances on 27 Dec 10:05 UTC. It could hit the Pacific [A2].":     "an added threat",
+		"On average 89 ships a day passed the Strait of Hormuz in the week to 20 December, against 3.7 usually [M1].":                                "the present and the usual swapped",
+		"On average 3.7 ships a day passed the Strait of Hormuz in the week to 20 December, against 89 before the war [M1].":                         "an added reason",
 		"Tropical Cyclone Zita is expected to intensify over the coming days [W1].":                                                                  "an added forecast",
 		"Fourteen volcanoes are erupting, with elevated aviation colour codes for Sheveluch and Great Sitkin [S3].":                                  "a stronger claim",
 		"Nine fire clusters radiated more than 1,000 MW in the past 24 hours. The situation in Ghana is deteriorating after months of drought [F1].": "an uncited claim carried along",

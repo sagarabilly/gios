@@ -12,7 +12,12 @@ import (
 	"gios/internal/model"
 )
 
-func quakeTitle(mag float64, place string) string { return fmt.Sprintf("M %.1f, %s", mag, place) }
+func quakeTitle(mag float64, place string) string {
+	return fmt.Sprintf("M %.1f, %s", mag, strings.Replace(place, "Close to", "close to", 1))
+}
+
+// onTop is how the USGS puts a quake right under a town.
+var onTop = regexp.MustCompile(`^0 km [NESW]{1,3} of `)
 
 // ---------------------------------------------------------------- USGS
 
@@ -52,6 +57,7 @@ func ParseUSGS(b []byte, env *Env) (*Result, error) {
 			continue
 		}
 		lon, lat, depth := q.Geometry.Coordinates[0], q.Geometry.Coordinates[1], q.Geometry.Coordinates[2]
+		p.Place = onTop.ReplaceAllString(p.Place, "Close to ")
 		e := &model.Event{
 			ID: "usgs:" + q.ID, Src: "usgs", Kind: model.Quake, Title: quakeTitle(*p.Mag, p.Place), Place: p.Place,
 			T0: p.Time / 1000, T1: p.Time / 1000, Upd: p.Updated / 1000, Geo: true, Lat: round(lat, 4), Lon: round(lon, 4),

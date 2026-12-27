@@ -6,7 +6,7 @@ import { Choice, Key } from '../ui/bits'
 
 const NAMES: Record<LogCat, string> = { event: 'Events', notice: 'Changes', engine: 'Engine', report: 'Report', feed: 'Feeds', radio: 'Radio', system: 'System' }
 const ABOUT: Record<LogCat, string> = {
-  event: 'New events and events that became more serious', notice: 'Changes in slow lists, such as travel advice and exploited flaws', engine: 'Links found or withdrawn', report: 'The daily report',
+  event: 'New events and events that became more serious', notice: 'Changes in what is not an event: travel advice, aircraft calling for help, sea routes, interest rates, prices, online services', engine: 'Links found or withdrawn', report: 'The daily report',
   feed: 'Every fetch, and every failure', radio: 'Stations played', system: 'Starts, stops and settings',
 }
 const STEP = 300

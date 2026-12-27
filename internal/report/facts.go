@@ -42,6 +42,7 @@ var Topics = []struct{ ID, Code, Title string }{
 	{"fire", "F", "Fires and air quality"},
 	{"space", "K", "Space weather"},
 	{"society", "N", "Networks, unrest, health and news"},
+	{"trade", "M", "Markets, trade and traffic"},
 	{"links", "L", "Relationships under watch"},
 	{"ahead", "A", "The next three days"},
 	{"gaps", "G", "What this report cannot see"},
@@ -189,16 +190,6 @@ func a(noun string) string {
 	return "A " + noun
 }
 
-// near describes a point by the closest town, or by its coordinates far out.
-func (p *pack) near(lat, lon float64) string {
-	if name, iso, at, km := p.env.Geo.NearestPlace(lat, lon); km <= 1500 {
-		if c := p.env.Geo.ByISO3(iso); c != nil {
-			return fmt.Sprintf("%s km %s of %s, %s", group(math.Round(km/10)*10), geo.Compass(geo.Bearing(at[0], at[1], lat, lon)), name, c.Name)
-		}
-	}
-	return fmt.Sprintf("%.1f°%s %.1f°%s", math.Abs(lat), pick(lat >= 0, "N", "S"), math.Abs(lon), pick(lon >= 0, "E", "W"))
-}
-
 func gather(ctx context.Context, h *hub.Hub, env *sources.Env, now int64) []Fact {
 	p := &pack{h: h, env: env, now: now, from: now - 86400, feeds: h.Health(), n: map[string]int{}}
 	p.seismic()
@@ -206,6 +197,7 @@ func gather(ctx context.Context, h *hub.Hub, env *sources.Env, now int64) []Fact
 	p.fires(ctx)
 	p.space(ctx)
 	p.society()
+	p.trade()
 	p.links()
 	p.ahead()
 	p.gaps()
@@ -243,8 +235,8 @@ func (p *pack) seismic() {
 			note = " " + e.Why + "."
 		}
 		where := "at a depth of %.0f km. Location: " + strings.ReplaceAll(e.Place, "%", "")
-		if e.Place != "" && e.Place[0] >= '0' && e.Place[0] <= '9' { // "78 km WSW of Tuapejat, Indonesia"
-			where = strings.ReplaceAll(e.Place, "%", "") + ", at a depth of %.0f km"
+		if strings.HasPrefix(e.Place, "Close to ") || e.Place != "" && e.Place[0] >= '0' && e.Place[0] <= '9' { // "78 km WSW of Tuapejat, Indonesia"
+			where = lower(strings.ReplaceAll(e.Place, "%", "")) + ", at a depth of %.0f km"
 		}
 		p.add("seismic", e.Level, true, e.ID, srcsOf(e), "A magnitude %.1f earthquake struck at %s, "+where+".%s", e.Mag, p.at(e.T0), e.Depth, note)
 	}
@@ -292,7 +284,7 @@ func winds(e *event) string {
 func (p *pack) storms() {
 	cyc := p.events(model.Storm, p.from, func(e *event) bool { return e.Open || e.T1 > p.from })
 	for _, e := range cyc[:min(5, len(cyc))] {
-		p.add("storms", e.Level, true, e.ID, srcsOf(e), "%s %s. It was last reported at %s, %s.", e.Title, winds(e), p.at(min(p.now, max(e.T1, e.T0))), p.near(e.Lat, e.Lon))
+		p.add("storms", e.Level, true, e.ID, srcsOf(e), "%s %s. It was last reported at %s, %s.", e.Title, winds(e), p.at(min(p.now, max(e.T1, e.T0))), p.env.Geo.Whereabouts(e.Lat, e.Lon))
 	}
 	if len(cyc) == 0 && p.heard("gdacs") {
 		p.add("storms", model.Info, false, "", []string{"GDACS", "NOAA NHC"}, "No active tropical cyclone is listed.")

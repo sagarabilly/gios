@@ -136,6 +136,22 @@ func (h *Hub) compare(name string, old, new []byte) []notice {
 		return skyNews(old, new)
 	case "faa":
 		return stopNews(old, new)
+	case "alarms":
+		return h.alarmNews(old, new)
+	case "services":
+		return h.serviceNews(old, new)
+	case "policy":
+		return h.rateNews(old, new)
+	case "fx":
+		return moneyNews(old, new)
+	case "quotes":
+		return h.priceNews(old, new)
+	case "straits":
+		return straitNews(old, new)
+	case "disruptions":
+		return routeNews(old, new, h.now())
+	case "waterways":
+		return levelNews(old, new)
 	}
 	return nil
 }

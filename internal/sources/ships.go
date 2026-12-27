@@ -623,6 +623,33 @@ type Strait struct {
 	Goods   []string `json:"goods"`
 }
 
+// Passages is the count of ships through all of them, day by day.
+type Passages struct {
+	T0 int64    `json:"t0"`
+	T1 int64    `json:"t1"`
+	Of []Strait `json:"of"`
+}
+
+// Lately tells how many ships a day passed in the last week that was counted,
+// and what share of the usual number that is.
+func (s Strait) Lately() (aDay, share float64) {
+	l := s.N[max(0, len(s.N)-7):]
+	if len(l) == 0 || s.Usual <= 0 {
+		return 0, 1
+	}
+	for _, n := range l {
+		aDay += float64(n) / float64(len(l))
+	}
+	return aDay, aDay / s.Usual
+}
+
+// Empty marks a passage that has lost most of its traffic. One that never had
+// much cannot tell.
+func (s Strait) Empty() bool {
+	_, share := s.Lately()
+	return s.Usual >= 3 && share < 0.5
+}
+
 type passage struct {
 	Date string  `json:"date"`
 	ID   string  `json:"portid"`
@@ -671,7 +698,7 @@ func straitsOf(list []place, days []passage, then []tally) (*Result, error) {
 		}
 		out = append(out, s)
 	}
-	return jsonBlob("straits", map[string]any{"t0": t0, "t1": t1, "of": out}, t1, len(out))
+	return jsonBlob("straits", Passages{t0, t1, out}, t1, len(out))
 }
 
 func fetchStraits(ctx context.Context, env *Env) (*Result, error) {
@@ -1146,6 +1173,14 @@ type Waterway struct {
 	Mean  float64      `json:"mean,omitempty"` // the usual level, where the agency gives one
 	Low   float64      `json:"low,omitempty"`  // the level at which big ships load less
 	Line  [][2]float64 `json:"line"`
+}
+
+// Last is the newest reading.
+func (w Waterway) Last() (float64, bool) {
+	if len(w.Line) == 0 {
+		return 0, false
+	}
+	return w.Line[len(w.Line)-1][1], true
 }
 
 // everySo keeps one value per step, so a month of quarter hours stays small.

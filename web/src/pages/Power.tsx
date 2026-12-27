@@ -2,7 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { PowerGrid, Series } from '../lib/types'
 import { grid, setGrid } from '../lib/chosen'
 import { num, span } from '../lib/fmt'
-import { complete, grids, lowCarbon, parts, PLACE, size, SOURCES } from '../lib/power'
+import { complete, counts, grids, lacks, lowCarbon, parts, PLACE, recent, size, SOURCES } from '../lib/power'
 import { asleep, beat, countryName, feeds, get, live, now, place, theatre } from '../state'
 import { Spark, TimeChart, type Pt } from '../ui/chart'
 import { Choice, Live, Out } from '../ui/bits'
@@ -19,7 +19,8 @@ export function Power() {
     const iso = theatre()
     return [...all()].sort((a, b) => Number(b.iso3 === iso) - Number(a.iso3 === iso) || (by() === 'name' ? a.name.localeCompare(b.name) : by() === 'clean' ? (lowCarbon(b) ?? -1) - (lowCarbon(a) ?? -1) : size(b) - size(a)))
   })
-  const told = createMemo(() => all().filter(complete))
+  const present = createMemo(() => all().filter(recent))
+  const told = createMemo(() => all().filter(counts))
   const share = () => { let low = 0, sum = 0; for (const g of told()) parts(g).forEach((v, i) => ((sum += v), (low += SOURCES[i].low ? v : 0))); return sum ? (low / sum) * 100 : null }
   const ranked = createMemo(() => [...told()].sort((a, b) => lowCarbon(b)! - lowCarbon(a)!))
   const every = createMemo(() => SOURCES.map((_, i) => told().reduce((n, g) => n + parts(g)[i], 0)))
@@ -37,8 +38,8 @@ export function Power() {
       <div class="scroll"><div class="page">
         <Show when={!live()}><p class="note">These figures stay live while the globe replays the past.</p></Show>
         <div class="quad">
-          <div><span>Grids that tell</span><b>{all().length || '–'}</b></div>
-          <div><span>Used right now, together</span><b><Live v={all().length ? gw(all().reduce((n, g) => n + size(g), 0)) : '–'} /><small>GW</small></b></div>
+          <div><span>Grids that tell</span><b>{present().length || '–'}<small>{present().length < all().length ? `of ${all().length}` : ''}</small></b></div>
+          <div><span>Used right now, together</span><b><Live v={present().length ? gw(present().reduce((n, g) => n + size(g), 0)) : '–'} /><small>GW</small></b></div>
           <div><span>Made without coal, oil, gas</span><b>{share() === null ? '–' : `${num(share())}%`}</b></div>
           <div><span>Cleanest now</span><b>{ranked()[0]?.name ?? '–'}<small>{ranked()[0] ? `${num(lowCarbon(ranked()[0]))}%` : ''}</small></b></div>
         </div>
@@ -72,11 +73,11 @@ function Row(p: { g: PowerGrid; day: Pt[] }) {
   return (
     <div classList={{ open: on() }}>
       <button class="gridrow" aria-expanded={on()} onClick={() => { setGrid(grid() === p.g.id ? '' : p.g.id); const at = PLACE[p.g.id]; if (grid() && at) lookAt(at[0], at[1], 0.7) }}>
-        <span class="cut">{p.g.name}<Show when={now() - p.g.t > 5400}><small class="dim"> {span(now() - p.g.t)} old</small></Show></span>
+        <span class="cut">{p.g.name}<Show when={now() - p.g.t > 5400}><small class={recent(p.g) ? 'dim' : 'l2'}> {span(now() - p.g.t)} old</small></Show><Show when={p.g.lack}><small class="dim"> without {lacks(p.g)}</small></Show></span>
         <Show when={complete(p.g)} fallback={<span class="dim cut" style={{ 'font-size': '10px' }}>{v()[3] > 0 ? `Sun ${gw(v()[3])} GW. ` : ''}{p.g.note}</span>}>
           <Bars v={v()} />
         </Show>
-        <span><Show when={p.day.length > 2}><Spark pts={p.day} width={72} height={15} /></Show></span>
+        <span><Show when={p.day.length > 2}><Spark pts={p.day} width={72} height={15} gap={5400} /></Show></span>
         <span class="mono n"><Live v={gw(size(p.g))} /><small> GW</small></span>
         <span class="mono n">{low() === null ? <span class="dim">–</span> : `${num(low())}%`}</span>
       </button>
@@ -105,6 +106,7 @@ function Detail(p: { g: PowerGrid }) {
         <div class="spans" style={{ 'grid-template-columns': '150px minmax(0, 1fr) 62px 34px', 'margin-top': '4px' }}><For each={SOURCES}>{(s, i) => <Show when={v()[i()] > 0}><span class="cut"><i class="spot" style={{ background: s.ink }} />{s.name}</span><i><b style={{ width: `${(v()[i()] / Math.max(...v())) * 100}%`, background: s.ink }} /></i><span class="mono" style={{ 'text-align': 'right' }}>{num(v()[i()])} <small class="dim">MW</small></span><span class="mono dim" style={{ 'text-align': 'right' }}>{num((v()[i()] / sum()) * 100, v()[i()] / sum() < 0.01 ? 1 : 0)}%</span></Show>}</For></div>
       </Show>
       <Show when={p.g.note && complete(p.g)}><p class="note">{p.g.note}</p></Show>
+      <Show when={p.g.lack}><p class="note">The operator has published nothing about {lacks(p.g)} for a while, so nobody can tell its share now.</p></Show>
       <Show when={line(0).length > 3}>
         <div class="two" style={{ 'margin-top': '5px' }}>
           <TimeChart title={p.g.load ? 'Used' : 'Made'} unit="GW" height={70} from={Math.max(now() - 3 * 86400, line(0)[0][0])} to={now()} tracks={[{ name: 'GW', pts: line(0).map(([t, x]): Pt => [t, x / 1000]), area: true }]} />

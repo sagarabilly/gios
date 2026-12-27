@@ -4,8 +4,8 @@ import type { Airport, Outlook, Policy, Straits, Trade, Yields } from '../lib/ty
 import { setAirView, setBoardAt, setExchange, setGrid, setHarbour, setMarketView, setMoney, setSeaView, setStrait } from '../lib/chosen'
 import { num, short, signed, span, utcDay } from '../lib/fmt'
 import { amount, bell, change, exchangeOf, exchanges, gained, leading, openNow, pairOf, purse, quotes, trading } from '../lib/market'
-import { complete, grids, lowCarbon, parts, size, SOURCES } from '../lib/power'
-import { against, empty, lately, ports, ships } from '../lib/sea'
+import { counts, grids, lowCarbon, parts, recent, size, SOURCES } from '../lib/power'
+import { against, empty, hush, lately, ports, ships } from '../lib/sea'
 import { code, landOf, sky } from '../lib/sky'
 import { asleep, beat, countryName, data, now, setPage, theatre } from '../state'
 import { Kv, Tile } from '../ui/tile'
@@ -116,7 +116,7 @@ export function ShipTile() {
           </>
         )}</Show>
       }>
-        <div class="big"><Live v={ships() ? num(ships()!.id.length) : '–'} /><small>ships heard live</small></div>
+        <div class="big"><Live v={ships() ? num(ships()!.id.length) : '–'} /><small>ships heard {hush() ? `${hush()} ago` : 'live'}</small></div>
         <Show when={worst()}>{(s) => <Kv k={s().name} v={`${num(lately(s().n), lately(s().n) < 20 ? 1 : 0)} a day, ${pct(against(s()), 1)}`} ink="l2" title={`Ships a day in the latest week that is counted. Usually ${num(s().usual)}`} go={strait(s().id)} />}</Show>
         <Show when={suez()}>{(s) => <Kv k="Suez Canal" v={`${num(lately(s().n))} a day, ${pct(against(s()), 1)}`} ink={empty(s()) ? 'l2' : ''} go={strait(s().id)} />}</Show>
       </Show>
@@ -128,7 +128,7 @@ export function ShipTile() {
 export const hasGrid = (iso: string | null) => !!iso && (grids() ?? []).some((g) => g.iso3 === iso)
 export function PowerTile() {
   const list = () => (grids() ?? []).filter((g) => !theatre() || g.iso3 === theatre())
-  const told = createMemo(() => list().filter(complete))
+  const told = createMemo(() => list().filter(counts))
   const mix = createMemo(() => SOURCES.map((_, i) => told().reduce((n, g) => n + parts(g)[i], 0)))
   const all = () => mix().reduce((a, b) => a + b, 0)
   const low = () => (all() ? (mix().reduce((n, v, i) => n + (SOURCES[i].low ? v : 0), 0) / all()) * 100 : null)
@@ -139,7 +139,7 @@ export function PowerTile() {
     <Tile name="Power" page="power" side={list().length ? (theatre() ? list().map((g) => g.name).join(', ') : `${list().length} grids`) : ''}>
       <Show when={list().length} fallback={<p class="dim">{asleep('power-gb', 'power-fr', 'power-de') ? 'No grid has answered lately.' : 'Asking the grids.'}</p>}>
         <Show when={all()}><div class="bars" style={{ margin: '2px 0 3px' }}><For each={SOURCES}>{(s, i) => <Show when={mix()[i()] > 0}><i title={`${s.name}: ${num((mix()[i()] / all()) * 100)}%`} style={{ flex: mix()[i()], background: s.ink }} /></Show>}</For></div></Show>
-        <Kv k="Used right now" v={`${num(list().reduce((n, g) => n + size(g), 0) / 1000)} GW`} />
+        <Kv k="Used right now" v={`${num(list().filter(recent).reduce((n, g) => n + size(g), 0) / 1000)} GW`} />
         <Show when={low() !== null} fallback={<Kv k="Made from" v="not told" />}>
           <Kv k="Without coal, oil, gas" v={`${num(low())}%`} />
           <Show when={!theatre()} fallback={<Kv k={`Most from ${SOURCES[first()[1]].name.toLowerCase()}`} v={`${num((first()[0] / all()) * 100)}%`} />}>

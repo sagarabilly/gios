@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"sort"
@@ -295,6 +296,27 @@ func (db *DB) NearestPlace(lat, lon float64) (name, iso3 string, at [2]float64, 
 		words[i] = strings.ToUpper(w[:1]) + w[1:]
 	}
 	return strings.Join(words, " "), iso3, at, km
+}
+
+// Whereabouts describes a point by the closest town, or by its coordinates far out.
+func (db *DB) Whereabouts(lat, lon float64) string {
+	if name, iso, at, km := db.NearestPlace(lat, lon); km <= 1500 {
+		if c := db.ByISO3(iso); c != nil {
+			d := fmt.Sprintf("%.0f", math.Round(km/10)*10)
+			if len(d) > 3 {
+				d = d[:len(d)-3] + "," + d[len(d)-3:]
+			}
+			return fmt.Sprintf("%s km %s of %s, %s", d, Compass(Bearing(at[0], at[1], lat, lon)), name, c.Name)
+		}
+	}
+	ns, ew := "N", "E"
+	if lat < 0 {
+		ns = "S"
+	}
+	if lon < 0 {
+		ew = "W"
+	}
+	return fmt.Sprintf("%.1f°%s %.1f°%s", math.Abs(lat), ns, math.Abs(lon), ew)
 }
 
 var foldMap = map[rune]string{

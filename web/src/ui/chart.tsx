@@ -214,7 +214,8 @@ export function BarChart(p: {
 }
 
 /** A bare trend line for tight places. Its numbers are always shown beside it. */
-export function Spark(p: { pts: Pt[]; width: number; height: number; ink?: string; zero?: boolean; log?: boolean }) {
+/** A small line without axes. Where more than `gap` seconds are missing it breaks off, for nobody knows how it went there. */
+export function Spark(p: { pts: Pt[]; width: number; height: number; ink?: string; zero?: boolean; log?: boolean; gap?: number }) {
   const d = createMemo(() => {
     const v = p.pts.map((q) => (p.log ? Math.log10(Math.max(q[1], 1e-9)) : q[1]))
     if (v.length < 2) return { line: '', zero: null as number | null }
@@ -223,7 +224,7 @@ export function Spark(p: { pts: Pt[]; width: number; height: number; ink?: strin
     if (hi - lo < 1e-9) (lo -= 1), (hi += 1)
     const t0 = p.pts[0][0], t1 = p.pts[p.pts.length - 1][0]
     const Y = (x: number) => 1.5 + (1 - (x - lo) / (hi - lo)) * (p.height - 3)
-    return { line: v.map((x, i) => `${i ? 'L' : 'M'}${(((p.pts[i][0] - t0) / (t1 - t0 || 1)) * p.width).toFixed(1)} ${Y(x).toFixed(1)}`).join(''), zero: p.zero ? Y(0) : null }
+    return { line: v.map((x, i) => `${i && !(p.gap && p.pts[i][0] - p.pts[i - 1][0] > p.gap) ? 'L' : 'M'}${(((p.pts[i][0] - t0) / (t1 - t0 || 1)) * p.width).toFixed(1)} ${Y(x).toFixed(1)}`).join(''), zero: p.zero ? Y(0) : null }
   })
   return (
     <svg width={p.width} height={p.height} aria-hidden="true">

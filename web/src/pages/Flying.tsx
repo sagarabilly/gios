@@ -1,8 +1,9 @@
 import { createEffect, createMemo, createResource, createSignal, For, Show } from 'solid-js'
-import type { Airports, Faa, Fleet, Metar, Sigmet } from '../lib/types'
+import type { Airports, Faa, Metar, Sigmet } from '../lib/types'
 import { airportName, CATEGORIES, CATEGORY, feet, flightLevel, grave, hazard, inCountry, warning, weatherWords } from '../lib/flying'
 import { compass, km, num, span, stamp } from '../lib/fmt'
 import { port, setPort } from '../lib/chosen'
+import { sky } from '../lib/sky'
 import { distance } from '../lib/sphere'
 import { asleep, beat, city, countryName, data, get, now, place, theatre } from '../state'
 import { Choice, Key, Out } from '../ui/bits'
@@ -16,7 +17,6 @@ export function Flying() {
   const ports = data<Airports>('airports')
   const warn = data<Sigmet[]>('sigmet')
   const faa = data<Faa[]>('faa')
-  const fleet = data<Fleet>('flights')
   const [sort, setSort] = createSignal<Sort | null>(null)
   const [q, setQ] = createSignal('')
   const [pointed, setPointed] = createSignal(port())
@@ -68,7 +68,7 @@ export function Flying() {
           <div><span>Fly by sight</span><b>{told() ? `${num(((count().VFR ?? 0) / told()) * 100)}%` : '–'}</b></div>
           <div><span>Instruments only</span><b class={((count().IFR ?? 0) + (count().LIFR ?? 0)) > told() * 0.2 ? 'l2' : ''}>{told() ? num((count().IFR ?? 0) + (count().LIFR ?? 0)) : '–'}</b></div>
           <div><span>Warnings in the air</span><b>{warn() ? num(warnings().length) : '–'}</b></div>
-          <div><span>Aircraft located</span><b>{fleet() && beat() - fleet()!.t < 3600 ? num(fleet()!.lat.length) : '–'}</b></div>
+          <div><span>Aircraft in the air</span><b>{sky() && beat() - sky()!.t < 3600 ? num(sky()!.lat.length) : '–'}</b></div>
         </div>
         <Show when={told()}>
           <div>

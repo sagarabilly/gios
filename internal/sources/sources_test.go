@@ -107,6 +107,19 @@ func TestParsersRejectGarbage(t *testing.T) {
 	}
 }
 
+func TestQuakeRightUnderATown(t *testing.T) {
+	b := bytes.Replace(fixture(t, "usgs.json"), []byte("76 km SSE of Pondaguitan"), []byte("0 km WNW of Pondaguitan"), 1)
+	r, err := ParseUSGS(b, testEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range r.Events {
+		if e.ID == "usgs:us7000u8bk" && (e.Place != "Close to Pondaguitan, Philippines" || e.Title != "M 5.3, close to Pondaguitan, Philippines") {
+			t.Errorf("%q at %q", e.Title, e.Place)
+		}
+	}
+}
+
 func TestBMKGIsTranslated(t *testing.T) {
 	r, err := ParseBMKG(fixture(t, "bmkg_auto.json"), testEnv())
 	if err != nil {

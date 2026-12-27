@@ -348,7 +348,8 @@ func readPolicy(from io.Reader, since string) (map[string]*Policy, error) {
 	return out, nil
 }
 
-var euro = strings.Fields("AUT BEL BGR HRV CYP EST FIN FRA DEU GRC IRL ITA LVA LTU LUX MLT NLD PRT SVK SVN ESP")
+// Euro lists the countries whose money the European Central Bank makes.
+var Euro = strings.Fields("AUT BEL BGR HRV CYP EST FIN FRA DEU GRC IRL ITA LVA LTU LUX MLT NLD PRT SVK SVN ESP")
 
 func fetchPolicy(ctx context.Context, env *Env) (*Result, error) {
 	r, err := env.HTTP.Get(ctx, egress.Req{URL: "https://data.bis.org/static/bulk/WS_CBPOL_csv_flat.zip", Timeout: 3 * time.Minute})
@@ -374,7 +375,7 @@ func fetchPolicy(ctx context.Context, env *Env) (*Result, error) {
 	out := map[string]*Policy{}
 	for iso2, p := range byArea {
 		if iso2 == "XM" {
-			for _, iso := range euro {
+			for _, iso := range Euro {
 				out[iso] = p
 			}
 		} else if c := env.Geo.ByISO2(iso2); c != nil {

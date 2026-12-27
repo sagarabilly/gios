@@ -81,6 +81,19 @@ func TestGermanyWaitsForAllItsSeries(t *testing.T) {
 	if err != nil || l[0].T != 100 || l[0].MW["coal"] != 20 || l[0].MW["solar"] != 4 || l[0].Load != 100 || *l[0].Net != 100-94-10 {
 		t.Errorf("%+v %v", l, err)
 	}
+	// Days later the sun is still missing: the rest goes on without it, and says so.
+	for code := range german {
+		if code != "4068" {
+			all[code][180000] = 10
+		}
+	}
+	l, err = joinSMARD(all)
+	if err != nil || l[0].T != 180000 || len(l[0].Lack) != 1 || l[0].Lack[0] != "solar" || l[0].Net != nil || l[0].Load != 10 || l[0].MW["wind"] != 20 {
+		t.Errorf("%+v %v", l, err)
+	}
+	if s := l[0].samples(); len(s) != 1 {
+		t.Errorf("a share of clean power was worked out without the sun: %+v", s)
+	}
 	delete(all, "4067")
 	if _, err := joinSMARD(all); err == nil {
 		t.Error("a missing series went unnoticed")

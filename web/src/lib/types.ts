@@ -195,7 +195,7 @@ export interface Hubs { icao: string[]; iata: string[]; name: string[]; city: st
 // --------------------------------------------------------- power and services
 
 export type Fuel = 'coal' | 'gas' | 'oil' | 'fuel' | 'nuclear' | 'hydro' | 'wind' | 'solar' | 'bio' | 'geo' | 'other' | 'storage'
-export interface PowerGrid { id: string; name: string; iso3: string; org: string; home: string; t: number; mw: Partial<Record<Fuel, number>>; make: number; load: number; net?: number; co2?: number; note?: string }
+export interface PowerGrid { id: string; name: string; iso3: string; org: string; home: string; t: number; mw: Partial<Record<Fuel, number>>; make: number; load: number; net?: number; co2?: number; note?: string; lack?: Fuel[] }
 export interface Service { id: string; name: string; about: string; home: string; state: 'ok' | 'minor' | 'major' | 'critical' | 'silent'; text: string; open: string[] | null; since?: number }
 export interface Craft { name: string; up?: boolean; down?: boolean; rate?: number; band?: string; km?: number; rtlt?: number }
 export interface Dsn { t: number; dishes: { name: string; site: string; lat: number; lon: number; az: number; el: number; wind?: number; doing?: string; with: Craft[] | null }[] }

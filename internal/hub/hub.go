@@ -66,6 +66,8 @@ type Hub struct {
 	subs    map[chan Message]struct{}
 	kick    chan struct{}
 	saved   map[string]int64 // when each short-lived data set was last written to disk
+	told    map[string]int64 // when the journal last mentioned something that comes and goes
+	said    map[string]int   // how online services last said they were
 }
 
 // Message is one push to the interface.
@@ -79,7 +81,7 @@ func New(env *sources.Env, logf func(string, ...any)) *Hub {
 	return &Hub{
 		env: env, log: logf, raw: map[model.Kind]map[string]*event{}, sum: map[string]uint64{}, latest: map[string]string{}, fused: map[model.Kind][]*event{},
 		byID: map[string]*event{}, alias: map[string]string{}, print: map[string]uint64{}, dirty: map[model.Kind]bool{}, blobs: map[string]sources.Blob{},
-		health: map[string]*Health{}, wake: map[string]chan struct{}{}, runs: map[string]int64{}, since: map[string]int64{}, subs: map[chan Message]struct{}{}, kick: make(chan struct{}, 1), saved: map[string]int64{},
+		health: map[string]*Health{}, wake: map[string]chan struct{}{}, runs: map[string]int64{}, since: map[string]int64{}, subs: map[chan Message]struct{}{}, kick: make(chan struct{}, 1), saved: map[string]int64{}, told: map[string]int64{}, said: map[string]int{},
 	}
 }
 

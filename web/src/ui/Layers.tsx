@@ -7,7 +7,7 @@ import { KIND_ORDER } from '../lib/glyph'
 import { openNow } from '../lib/market'
 import { OVERLAYS } from '../lib/overlays'
 import { SOURCES } from '../lib/power'
-import { KINDS, ships } from '../lib/sea'
+import { hush, KINDS, ships } from '../lib/sea'
 import { sky } from '../lib/sky'
 import type { Shading } from '../lib/shading'
 import { FIELDS } from '../globe/globe'
@@ -150,7 +150,7 @@ export function Legends(p: { date: string; state: 'here' | 'coming' | 'missing';
         <div class="signs"><span><svg width="8" height="8" viewBox="0 0 8 8"><path d="M4 .8 7.2 4 4 7.2.8 4Z" fill="none" stroke="var(--water)" stroke-width="1.2" /></svg>ship that measures the weather</span></div>
       </Show>
       <Show when={layers.ships && live()}>
-        <div class="signs"><For each={KINDS.slice(0, 4)}>{(k, i) => <span><i style={{ background: k.ink }} />{i() < 3 ? k.name : 'Other ships'}</span>}</For><Show when={asleep('ships-fi', 'ships-no')}><span class="l2">no ships heard lately</span></Show></div>
+        <div class="signs"><For each={KINDS.slice(0, 4)}>{(k, i) => <span><i style={{ background: k.ink }} />{i() < 3 ? k.name : 'Other ships'}</span>}</For><Show when={hush()}><span class="l2">heard {hush()} ago</span></Show></div>
       </Show>
       <Show when={layers.harbours}>
         <div class="signs"><span>Ports this week <i style={{ background: pen.around[1] }} />quieter</span><span><i style={{ background: 'var(--hull)' }} />as usual</span><span><i style={{ background: pen.around[4] }} />busier</span><Show when={data<Straits>('straits')()}>{(s) => <span>counted until {utcDay(s().t1)}</span>}</Show></div>

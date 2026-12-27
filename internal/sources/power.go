@@ -37,6 +37,7 @@ type PowerGrid struct {
 	Net  *float64           `json:"net,omitempty"`  // brought in from outside, negative when sent out
 	CO2  float64            `json:"co2,omitempty"`  // grams for each kilowatt hour, when the operator works it out
 	Note string             `json:"note,omitempty"` // what the figures leave out
+	Lack []string           `json:"lack,omitempty"` // sources that the operator usually tells, but not this time
 }
 
 type operator struct {
@@ -148,36 +149,44 @@ func parseSMARD(body []byte) (map[int64]float64, error) {
 	return out, nil
 }
 
-// joinSMARD takes the quarter hours that every series has reached.
+// joinSMARD takes the quarter hours that every series has reached. One that has
+// fallen far behind, as over holidays, does not hold up the others: it is
+// named as missing.
 func joinSMARD(all map[string]map[int64]float64) ([]PowerGrid, error) {
-	last := int64(math.MaxInt64)
-	for _, s := range all {
-		end := int64(0)
-		for t := range s {
-			end = max(end, t)
+	end := map[string]int64{}
+	for code := range german {
+		if len(all[code]) == 0 {
+			return nil, errGrid
 		}
-		last = min(last, end)
+		end[code] = slices.Max(slices.Collect(maps.Keys(all[code])))
 	}
-	if len(all) < len(german) || last == 0 {
-		return nil, errGrid
+	usual := slices.Sorted(maps.Values(end))[len(end)/2]
+	last := usual
+	for code, t := range end {
+		if german[code] == "load" || t > usual-6*3600 {
+			last = min(last, t)
+		}
 	}
 	out := []PowerGrid{}
 	for t := last; t > last-86400; t -= 900 {
-		g, told := PowerGrid{T: t, MW: map[string]float64{}}, 0
-		for code, s := range all {
-			v, ok := s[t]
-			if !ok {
-				break
-			}
-			told++
-			if kind := german[code]; kind == "load" {
+		g, whole := PowerGrid{T: t, MW: map[string]float64{}}, true
+		for code, kind := range german {
+			v, ok := all[code][t]
+			switch {
+			case ok && kind == "load":
 				g.Load = v
-			} else {
+			case ok:
 				g.MW[kind] += v
+			case end[code] < t && !slices.Contains(g.Lack, kind):
+				g.Lack = append(g.Lack, kind)
+			case end[code] >= t:
+				whole = false
 			}
 		}
-		if told == len(all) {
-			g.Net = ptr(g.Load - total(g.MW) - g.MW["storage"])
+		if whole {
+			if g.Lack == nil { // what is used and not made here must have come from outside
+				g.Net = ptr(g.Load - total(g.MW) - g.MW["storage"])
+			}
 			out = append(out, g)
 		}
 	}
@@ -640,7 +649,7 @@ func (x PowerGrid) samples() []model.Sample {
 			low += v
 		}
 	}
-	if kinds > 1 {
+	if kinds > 1 && x.Lack == nil {
 		out = append(out, model.Sample{Series: "power." + x.ID + ".low", T: t, V: round(low/all*100, 1)})
 	}
 	return out

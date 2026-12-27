@@ -6,6 +6,7 @@
 import { batch, createMemo, createResource, createRoot, createSignal, untrack, type Accessor } from 'solid-js'
 import { createStore, reconcile } from 'solid-js/store'
 import type { Analysis, Boot, City, CityNow, Desk, Entry, Ev, Feed, Kind, Land, Level, Relation, Safety, Stats, Theatre } from './lib/types'
+import { setAirView, setMarketView, setMoney, setPlane, setQuote, setSeaView, setStrait } from './lib/chosen'
 import { distance } from './lib/sphere'
 import { isOver } from './lib/spell'
 import { merge } from './lib/journal'
@@ -504,6 +505,11 @@ export function follow(ref?: string) {
   if (what === 'page') setPage(id as Page)
   else if (what === 'guide') batch(() => (chooseTheatre(id), setPage('guide')))
   else if (what === 'rel') batch(() => (setPage('links'), chooseRelation(id)))
+  else if (what === 'plane') batch(() => (setPlane(id), setAirView('air'), setPage('flights')))
+  else if (what === 'strait') batch(() => (setStrait(id), setSeaView('straits'), setPage('shipping')))
+  else if (what === 'price') batch(() => (setQuote(id), setMarketView('prices'), setPage('markets')))
+  else if (what === 'money') batch(() => (setMoney(id), setMarketView('money'), setPage('markets')))
+  else if (what === 'land') batch(() => (chooseTheatre(id), setMarketView('lands'), setPage('markets')))
   else chooseEvent(ref)
 }
 

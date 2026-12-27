@@ -1,7 +1,8 @@
 /** Ships by their own radio reports, and the ports they call at. */
 import { createRoot } from 'solid-js'
 import type { PortList, Ships, Strait } from './types'
-import { countryName, data } from '../state'
+import { countryName, data, now } from '../state'
+import { span } from './fmt'
 import { distance } from './sphere'
 import { pen } from './theme'
 
@@ -33,6 +34,8 @@ export const lies = (s: Ships, i: number) => s.nav[i] === 1 || s.nav[i] === 5 ||
 
 export const ships = createRoot(() => data<Ships>('ships'))
 export const ports = createRoot(() => data<PortList>('ports'))
+/** How long ago the ships were heard, if that is too long to call it live. */
+export const hush = () => { const s = ships(); return s && now() - s.t > 900 ? span(now() - s.t) : '' }
 
 export interface Goal { name: string; at?: [lat: number, lon: number]; km: number | null }
 /** Where a ship is bound for, as far as what her crew typed could be understood. The way is measured in a straight line. */
