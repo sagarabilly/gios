@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -508,24 +510,65 @@ func parseWeatherShips(body []byte, env *Env) (*Result, error) {
 
 const portwatch = "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/"
 
+// talk is one download that takes several questions. PortWatch answers so many
+// a minute for all the world together and refuses the others, however few of
+// them were ours. So its answers are kept until the last one is in.
+type talk struct {
+	env  *Env
+	from time.Time
+	said map[string][]byte
+	get  func(ctx context.Context, link string) ([]byte, error)
+}
+
+// patient makes a download go on where it was refused.
+func patient(fetch func(context.Context, *talk) (*Result, error)) func(context.Context, *Env) (*Result, error) {
+	var t talk
+	return func(ctx context.Context, env *Env) (*Result, error) {
+		if now := env.Now(); t.said == nil || now.Sub(t.from) > 3*time.Hour {
+			t = talk{env, now, map[string][]byte{}, func(ctx context.Context, link string) ([]byte, error) {
+				r, err := env.HTTP.Get(ctx, egress.Req{URL: link, Fresh: true, Timeout: 40 * time.Second})
+				if err != nil {
+					return nil, err
+				}
+				return r.Body, nil
+			}}
+		}
+		r, err := fetch(ctx, &t)
+		if p := (*egress.Pause)(nil); err == nil || !errors.As(err, &p) && !egress.Unreached(err) {
+			t.said = nil
+		}
+		return r, err
+	}
+}
+
 // ask gets every row that answers a question to PortWatch, page by page.
-func ask[T any](ctx context.Context, env *Env, table string, q url.Values, order string) ([]T, error) {
+func ask[T any](ctx context.Context, t *talk, table string, q url.Values, order string) ([]T, error) {
 	q.Set("f", "json")
 	q.Set("returnGeometry", "false")
+	// Every GIOS asks the same on the same day. What the server may keep for
+	// the next one it hardly ever refuses, and 5,000 rows at once take fewer
+	// questions.
+	q.Set("cacheHint", "true")
+	q.Set("maxRecordCountFactor", "5")
 	if order != "" { // pages only fit together in a fixed order
 		q.Set("orderByFields", order)
 	}
 	var out []T
 	for page := 0; page < 12; page++ {
 		q.Set("resultOffset", strconv.Itoa(len(out)))
-		r, err := env.HTTP.Get(ctx, egress.Req{URL: portwatch + table + "/FeatureServer/0/query?" + q.Encode(), Fresh: true, Timeout: 40 * time.Second})
+		link := portwatch + table + "/FeatureServer/0/query?" + q.Encode()
+		body := t.said[link]
+		if body == nil {
+			var err error
+			if body, err = t.get(ctx, link); err != nil {
+				return nil, err
+			}
+		}
+		l, more, err := rows[T](body, t.env.Now())
 		if err != nil {
 			return nil, err
 		}
-		l, more, err := rows[T](r.Body)
-		if err != nil {
-			return nil, err
-		}
+		t.said[link] = body
 		out = append(out, l...)
 		if !more || len(l) == 0 {
 			break
@@ -534,9 +577,12 @@ func ask[T any](ctx context.Context, env *Env, table string, q url.Values, order
 	return out, nil
 }
 
-func rows[T any](body []byte) (out []T, more bool, err error) {
+var inSeconds = regexp.MustCompile(`(?i)retry after (\d{1,3}) sec`)
+
+func rows[T any](body []byte, now time.Time) (out []T, more bool, err error) {
 	var d struct {
 		Error *struct {
+			Code    int
 			Message string
 			Details []string
 		}
@@ -547,7 +593,15 @@ func rows[T any](body []byte) (out []T, more bool, err error) {
 		return nil, false, err
 	}
 	if d.Error != nil {
-		return nil, false, errors.New("PortWatch says: " + plain(d.Error.Message+" "+strings.Join(d.Error.Details, " "), 120))
+		text := d.Error.Message + " " + strings.Join(d.Error.Details, " ")
+		if d.Error.Code == http.StatusTooManyRequests {
+			wait := 60.0
+			if m := inSeconds.FindStringSubmatch(text); m != nil {
+				wait = max(num(m[1]), 30)
+			}
+			return nil, false, &egress.Pause{Host: "PortWatch", Until: now.Add(time.Duration(wait) * time.Second)}
+		}
+		return nil, false, errors.New("PortWatch says: " + plain(text, 120))
 	}
 	for _, f := range d.Features {
 		out = append(out, f.Attributes)
@@ -700,13 +754,13 @@ func straitsOf(list []place, days []passage, then []tally) (*Result, error) {
 	return jsonBlob("straits", Passages{t0, t1, out}, t1, len(out))
 }
 
-func fetchStraits(ctx context.Context, env *Env) (*Result, error) {
-	list, err := ask[place](ctx, env, "PortWatch_chokepoints_database", url.Values{"where": {"1=1"}, "outFields": {"*"}}, "")
+func fetchStraits(ctx context.Context, t *talk) (*Result, error) {
+	list, err := ask[place](ctx, t, "PortWatch_chokepoints_database", url.Values{"where": {"1=1"}, "outFields": {"*"}}, "")
 	if err != nil {
 		return nil, err
 	}
-	from := env.Now().UTC().AddDate(0, 0, -100)
-	days, err := ask[passage](ctx, env, "Daily_Chokepoints_Data", url.Values{"where": {"date >= DATE '" + from.Format(time.DateOnly) + "'"}, "outFields": {"date,portid,n_total,n_container,n_tanker,capacity"}}, "ObjectId")
+	from := t.env.Now().UTC().AddDate(0, 0, -100)
+	days, err := ask[passage](ctx, t, "Daily_Chokepoints_Data", url.Values{"where": {"date >= DATE '" + from.Format(time.DateOnly) + "'"}, "outFields": {"date,portid,n_total,n_container,n_tanker,capacity"}}, "ObjectId")
 	if err != nil {
 		return nil, err
 	}
@@ -719,7 +773,7 @@ func fetchStraits(ctx context.Context, env *Env) (*Result, error) {
 		return nil, errors.New("unexpected format: no ships counted")
 	}
 	end = end.AddDate(0, 0, -364) // the same days of the week
-	then, err := ask[tally](ctx, env, "Daily_Chokepoints_Data", sums(within(end.AddDate(0, 0, -6), end), "portid", map[string]string{"n": "avg n_total", "c": "avg capacity"}), "portid")
+	then, err := ask[tally](ctx, t, "Daily_Chokepoints_Data", sums(within(end.AddDate(0, 0, -6), end), "portid", map[string]string{"n": "avg n_total", "c": "avg capacity"}), "portid")
 	if err != nil {
 		return nil, err
 	}
@@ -784,9 +838,9 @@ func portsOf(list []place, week, before []tally, t0, t1 int64) (*Result, error) 
 }
 
 // lastDay finds how far PortWatch has counted.
-func lastDay(ctx context.Context, env *Env, table, iso string) (time.Time, error) {
-	since := env.Now().UTC().AddDate(0, 0, -30).Format(time.DateOnly)
-	l, err := ask[tally](ctx, env, table, sums("date >= DATE '"+since+"' AND ISO3 = '"+iso+"'", "ISO3", map[string]string{"d": "max date"}), "")
+func lastDay(ctx context.Context, t *talk, table, iso string) (time.Time, error) {
+	since := t.env.Now().UTC().AddDate(0, 0, -30).Format(time.DateOnly)
+	l, err := ask[tally](ctx, t, table, sums("date >= DATE '"+since+"' AND ISO3 = '"+iso+"'", "ISO3", map[string]string{"d": "max date"}), "")
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -798,23 +852,23 @@ func lastDay(ctx context.Context, env *Env, table, iso string) (time.Time, error
 	return time.Time{}, errors.New("unexpected format: no last day")
 }
 
-func fetchPorts(ctx context.Context, env *Env) (*Result, error) {
-	list, err := ask[place](ctx, env, "PortWatch_ports_database", url.Values{"where": {"1=1"}, "outFields": {"*"}}, "ObjectId")
+func fetchPorts(ctx context.Context, t *talk) (*Result, error) {
+	list, err := ask[place](ctx, t, "PortWatch_ports_database", url.Values{"where": {"1=1"}, "outFields": {"*"}}, "ObjectId")
 	if err != nil {
 		return nil, err
 	}
 	const table = "Daily_Ports_Data"
-	end, err := lastDay(ctx, env, table, "SGP")
+	end, err := lastDay(ctx, t, table, "SGP")
 	if err != nil {
 		return nil, err
 	}
 	start := end.AddDate(0, 0, -6)
 	of := map[string]string{"n": "sum portcalls", "i": "sum import", "e": "sum export"}
-	week, err := ask[tally](ctx, env, table, sums(within(start, end), "portid", of), "portid")
+	week, err := ask[tally](ctx, t, table, sums(within(start, end), "portid", of), "portid")
 	if err != nil {
 		return nil, err
 	}
-	before, err := ask[tally](ctx, env, table, sums(within(start.AddDate(0, 0, -56), start.AddDate(0, 0, -1)), "portid", map[string]string{"n": "sum portcalls"}), "portid")
+	before, err := ask[tally](ctx, t, table, sums(within(start.AddDate(0, 0, -56), start.AddDate(0, 0, -1)), "portid", map[string]string{"n": "sum portcalls"}), "portid")
 	if err != nil {
 		return nil, err
 	}
@@ -873,28 +927,28 @@ func tradeOf(env *Env, now, then []tally, days []tradeDay, t0, t1 int64) (*Resul
 	return jsonBlob("trade", map[string]any{"t0": t0, "t1": t1, "of": out}, t1, len(out))
 }
 
-func fetchTrade(ctx context.Context, env *Env) (*Result, error) {
+func fetchTrade(ctx context.Context, t *talk) (*Result, error) {
 	const table = "Daily_Trade_Data_REG"
-	end, err := lastDay(ctx, env, table, "USA")
+	end, err := lastDay(ctx, t, table, "USA")
 	if err != nil {
 		return nil, err
 	}
 	of := map[string]string{"n": "avg portcalls", "i": "avg import", "e": "avg export"}
-	now, err := ask[tally](ctx, env, table, sums(within(end.AddDate(0, 0, -29), end), "ISO3", of), "ISO3")
+	now, err := ask[tally](ctx, t, table, sums(within(end.AddDate(0, 0, -29), end), "ISO3", of), "ISO3")
 	if err != nil {
 		return nil, err
 	}
 	old := end.AddDate(-1, 0, 0)
-	then, err := ask[tally](ctx, env, table, sums(within(old.AddDate(0, 0, -29), old), "ISO3", of), "ISO3")
+	then, err := ask[tally](ctx, t, table, sums(within(old.AddDate(0, 0, -29), old), "ISO3", of), "ISO3")
 	if err != nil {
 		return nil, err
 	}
 	start := end.AddDate(0, 0, -89)
-	days, err := ask[tradeDay](ctx, env, table, url.Values{"where": {within(start, end) + " AND ISO3 IN ('" + strings.Join(env.Geo.Watched(), "','") + "')"}, "outFields": {"ISO3,date,portcalls,import,export"}}, "ObjectId")
+	days, err := ask[tradeDay](ctx, t, table, url.Values{"where": {within(start, end) + " AND ISO3 IN ('" + strings.Join(t.env.Geo.Watched(), "','") + "')"}, "outFields": {"ISO3,date,portcalls,import,export"}}, "ObjectId")
 	if err != nil {
 		return nil, err
 	}
-	return tradeOf(env, now, then, days, start.Unix(), end.Unix())
+	return tradeOf(t.env, now, then, days, start.Unix(), end.Unix())
 }
 
 // Disruption is something that keeps ships from their usual way.
@@ -947,14 +1001,14 @@ func disruptionsOf(l []trouble, env *Env) (*Result, error) {
 	return jsonBlob("disruptions", out, env.Now().Unix(), len(out))
 }
 
-func fetchDisruptions(ctx context.Context, env *Env) (*Result, error) {
-	since := env.Now().UTC().AddDate(0, 0, -120).Format(time.DateOnly)
-	l, err := ask[trouble](ctx, env, "portwatch_disruptions_database", url.Values{"where": {"todate IS NULL OR todate >= DATE '" + since + "'"},
+func fetchDisruptions(ctx context.Context, t *talk) (*Result, error) {
+	since := t.env.Now().UTC().AddDate(0, 0, -120).Format(time.DateOnly)
+	l, err := ask[trouble](ctx, t, "portwatch_disruptions_database", url.Values{"where": {"todate IS NULL OR todate >= DATE '" + since + "'"},
 		"outFields": {"eventid,eventtype,eventname,htmldescription,alertlevel,fromdate,todate,lat,long,affectedports"}}, "ObjectId")
 	if err != nil {
 		return nil, err
 	}
-	return disruptionsOf(l, env)
+	return disruptionsOf(l, t.env)
 }
 
 // ---------------------------------------------------------------- arrivals and departures of ships
@@ -1312,10 +1366,10 @@ func shipFeeds() []Source {
 		{ID: "havens", Name: "Codes of the world's ports", Org: "Fintraffic (Finland)", Class: "official", Home: "https://www.digitraffic.fi/en/marine-traffic/", Terms: "CC BY 4.0", Every: 30 * 24 * time.Hour, Fetch: s.fetchRegister},
 		{ID: "wxships", Name: "Ships that report the weather", Org: "NOAA National Data Buoy Center", Class: "official", Home: "https://www.ndbc.noaa.gov/ship_obs.php", Terms: "Public domain", Every: 30 * time.Minute,
 			Fetch: simple("https://www.ndbc.noaa.gov/data/realtime2/ship_obs.txt", parseWeatherShips)},
-		{ID: "straits", Name: "Ships through 28 straits and canals", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 12 * time.Hour, Fetch: fetchStraits},
-		{ID: "ports", Name: "Ships and goods at 2,000 ports", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 24 * time.Hour, Fetch: fetchPorts},
-		{ID: "trade", Name: "Sea trade of every country", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 24 * time.Hour, Fetch: fetchTrade},
-		{ID: "disruptions", Name: "Disrupted sea routes", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 6 * time.Hour, Fetch: fetchDisruptions},
+		{ID: "straits", Name: "Ships through 28 straits and canals", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 12 * time.Hour, Fetch: patient(fetchStraits)},
+		{ID: "ports", Name: "Ships and goods at 2,000 ports", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 24 * time.Hour, Fetch: patient(fetchPorts)},
+		{ID: "trade", Name: "Sea trade of every country", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 24 * time.Hour, Fetch: patient(fetchTrade)},
+		{ID: "disruptions", Name: "Disrupted sea routes", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 6 * time.Hour, Fetch: patient(fetchDisruptions)},
 		{ID: "portcalls", Name: "Arrivals at ports of Finland and Hong Kong", Org: "Fintraffic and Hong Kong Marine Department", Class: "official", Home: "https://www.mardep.gov.hk/en/public-services/enquiry-services/arrival-departure/index.html", Terms: "CC BY 4.0 and DATA.GOV.HK terms", Every: 10 * time.Minute, Demand: true, Fetch: fetchPortCalls},
 		{ID: "borders", Name: "Waits at US land borders", Org: "US Customs and Border Protection", Class: "official", Home: "https://bwt.cbp.gov/", Terms: "Public domain", Every: 15 * time.Minute, Demand: true,
 			Fetch: simple("https://bwt.cbp.gov/api/waittimes", parseBorders)},

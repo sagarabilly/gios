@@ -353,9 +353,15 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int, retry ti
 	}
 	took := time.Since(began).Milliseconds()
 	if p := (*egress.Pause)(nil); errors.As(err, &p) {
-		h.note(s.ID, func(x *Health) { x.State, x.Err, x.Took = "resting", clip(err.Error()), took })
-		h.log("%s: %v", s.ID, err)
-		h.Journal.Addf("feed", journal.Note, s.ID, "page:system", "%s rests: %s", s.Name, clip(err.Error()))
+		again := false
+		h.note(s.ID, func(x *Health) {
+			again = x.Err != "" && x.Fails == 0 // one pause after another is no news
+			x.State, x.Err, x.Took = "resting", clip(err.Error()), took
+		})
+		if !again {
+			h.log("%s: %v", s.ID, err)
+			h.Journal.Addf("feed", journal.Note, s.ID, "page:system", "%s rests: %s", s.Name, clip(err.Error()))
+		}
 		return 0, time.Until(p.Until) + time.Duration(5+rand.IntN(60))*time.Second
 	}
 	if err != nil {

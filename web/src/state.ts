@@ -147,8 +147,11 @@ const SPEAKS: Record<Kind, string[][]> = {
  * and until a month of air is known, nobody can say what is usual in a city.
  */
 const LEARNS: Record<string, string> = { firms: 'firms-week', 'openmeteo-air': 'city-month' }
-/** A feed that rests, or that failed more than once in a row. A single broken answer is asked for again at once. */
-export const inTrouble = (f: Feed) => f.state === 'resting' || (f.fails > 1 && awake(f))
+/**
+ * A feed that failed more than once in a row, or that was told to rest until long after its data was due.
+ * A single broken answer is asked for again at once, and a pause of a minute on a busy day is nothing.
+ */
+export const inTrouble = (f: Feed) => (f.state === 'resting' && f.next - f.last > f.every + 900) || (f.fails > 1 && awake(f))
 /** Meant to be asked now: not one that is only read while needed, or that waits for a key. */
 export const awake = (f: Feed) => f.state !== 'idle' && f.state !== 'off'
 const fresh = (f: Feed, t: number) => f.last > 0 && t - f.last <= Math.max(4 * f.every, 3600)

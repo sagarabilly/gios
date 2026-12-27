@@ -1,16 +1,21 @@
 package sources
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"gios/internal/egress"
 )
 
 func TestFlags(t *testing.T) {
@@ -169,7 +174,7 @@ func TestWeatherShips(t *testing.T) {
 
 func fromPortWatch[T any](t *testing.T, name string) []T {
 	t.Helper()
-	l, _, err := rows[T](fixture(t, name))
+	l, _, err := rows[T](fixture(t, name), sunday().Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,12 +209,78 @@ func TestStraitsAndPorts(t *testing.T) {
 	if len(p.ID) != 2 || p.Name[0] != "Tsuruga" || p.ISO3[0] != "JPN" || p.Year[0] != 529 || p.Week[0] != 4 || p.Usual[0] != 10 || p.Tin[0] != 59820 || p.Mix[0] != [5]int{15, 18, 22, 35, 10} || p.In[0] != 0.42 || p.Code[0] != "JP TRG" {
 		t.Errorf("%+v", p)
 	}
-	if _, _, err := rows[place]([]byte(`{"error":{"code":400,"message":"Cannot perform query. Invalid query parameters."}}`)); err == nil {
+	if _, _, err := rows[place]([]byte(`{"error":{"code":400,"message":"Cannot perform query. Invalid query parameters."}}`), sunday().Now()); err == nil {
 		t.Error("a refusal passed for an empty table")
 	}
 	q := sums("1=1", "portid", map[string]string{"n": "sum portcalls"})
 	if got := q.Get("outStatistics"); got != `[{"statisticType":"sum","onStatisticField":"portcalls","outStatisticFieldName":"n"}]` {
 		t.Error(got)
+	}
+}
+
+// TestPortsOnACrowdedDay: on 27 December 2026 the service refused every second
+// question, and no download of four questions ever came to its end.
+func TestPortsOnACrowdedDay(t *testing.T) {
+	const busy = `{"error":{"code":429,"message":"Unable to perform query. Too many requests.","details":["API calls quota exceeded (9439 request units)! maximum allowed request units (6000) per Minute. Retry after 60 sec."]}}`
+	env, asked, answered := sunday(), 0, map[string]int{}
+	d := &talk{env: env, said: map[string][]byte{}, get: func(_ context.Context, link string) ([]byte, error) {
+		if asked++; asked%2 == 1 {
+			return []byte(busy), nil
+		}
+		answered[link]++
+		name := "ports-week.json"
+		u, _ := url.Parse(link)
+		if u.Query().Get("cacheHint") != "true" {
+			t.Errorf("the server may not keep the answer to %s", link)
+		}
+		switch {
+		case strings.Contains(u.Query().Get("outStatistics"), "max"):
+			return []byte(`{"features":[{"attributes":{"ISO3":"SGP","d":"2026-12-20"}}]}`), nil
+		case strings.Contains(u.Path, "PortWatch_ports_database"):
+			name = "ports.json"
+		}
+		return bytes.Replace(fixture(t, name), []byte(`"exceededTransferLimit":true`), []byte(`"exceededTransferLimit":false`), 1), nil
+	}}
+	tries := 0
+	for {
+		r, err := fetchPorts(t.Context(), d)
+		if err == nil {
+			if p := unpack[Ports](t, r, "ports"); len(p.ID) != 2 {
+				t.Errorf("%d ports", len(p.ID))
+			}
+			break
+		}
+		p := (*egress.Pause)(nil)
+		if !errors.As(err, &p) || p.Until.Sub(env.Now()) != time.Minute {
+			t.Fatalf("a refusal is %v", err)
+		}
+		if tries++; tries > 10 {
+			t.Fatal("it never comes to an end")
+		}
+	}
+	if tries != 4 || len(answered) != 4 {
+		t.Errorf("%d refusals, %d answers", tries, len(answered))
+	}
+	for link, n := range answered {
+		if n > 1 {
+			t.Errorf("asked %d times: %s", n, link)
+		}
+	}
+}
+
+func TestPatientForgetsWhatItNoLongerNeeds(t *testing.T) {
+	var had []int
+	var end error
+	f := patient(func(_ context.Context, d *talk) (*Result, error) {
+		had = append(had, len(d.said))
+		d.said["question"] = []byte("answer")
+		return nil, end
+	})
+	for _, end = range []error{&egress.Pause{Host: "PortWatch"}, nil, errors.New("unexpected format"), nil} {
+		_, _ = f(t.Context(), sunday())
+	}
+	if !slices.Equal(had, []int{0, 1, 0, 0}) { // kept after a pause, and neither after a good end nor a broken answer
+		t.Errorf("%v answers were at hand", had)
 	}
 }
 

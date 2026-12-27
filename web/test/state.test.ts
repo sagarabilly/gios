@@ -162,7 +162,9 @@ describe('silence is not calm', () => {
   })
   it('counts a feed as down only after a second failure', () => {
     const f = (o: object) => s.inTrouble(feed('usgs', 60, o) as never)
-    expect([f({}), f({ state: 'failing', fails: 1 }), f({ state: 'failing', fails: 2 }), f({ state: 'running', fails: 2 }), f({ state: 'resting' }), f({ state: 'idle', fails: 3 })]).toEqual([false, false, true, true, true, false])
+    expect([f({}), f({ state: 'failing', fails: 1 }), f({ state: 'failing', fails: 2 }), f({ state: 'running', fails: 2 }), f({ state: 'resting', next: T + 8 * 3600 }), f({ state: 'idle', fails: 3 })]).toEqual([false, false, true, true, true, false])
+    // Told to wait a minute: only bad if there is nothing yet, or if it goes on and on.
+    expect([f({ state: 'resting', last: T - 660, next: T + 60 }), f({ state: 'resting', last: 0, next: T + 60 }), f({ state: 'resting', last: T - 2400, next: T + 60 })]).toEqual([false, true, true])
   })
   it('counts the feeds that keep coming, not the one-off readings', () => {
     s.setFeeds([feed('usgs', 60), feed('usgs-year', 60, { every: 0, state: 'done' }), feed('emsc-live', 60, { every: 0, live: true }), feed('metar', -1, { state: 'idle' })] as never)
