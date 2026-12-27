@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"gios/internal/model"
@@ -104,13 +105,23 @@ func (s *Store) Lines(n int) ([]Line, error) {
 
 // TrimLines forgets entries older than a moment in milliseconds.
 func (s *Store) TrimLines(before int64) error {
-	_, err := s.db.Exec(`DELETE FROM log WHERE t < ?`, before)
-	return err
+	return s.exec(`DELETE FROM log WHERE t < ?`, before)
 }
 
-// Store wraps the SQLite database. One writer connection avoids lock
-// contention; WAL lets readers carry on meanwhile.
-type Store struct{ db *sql.DB }
+// Store wraps the SQLite database. Readers carry on while somebody writes, but
+// writers have to take turns. SQLite does not keep them in order, so one with
+// bad luck could wait until it gave up and lost what it had; the lock does.
+type Store struct {
+	db   *sql.DB
+	turn sync.Mutex
+}
+
+func (s *Store) exec(query string, args ...any) error {
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	_, err := s.db.Exec(query, args...)
+	return err
+}
 
 // Open creates or opens the database at path.
 func Open(path string) (*Store, error) {
@@ -126,7 +137,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
-	return &Store{db}, nil
+	return &Store{db: db}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -153,6 +164,8 @@ func SetAside(path string, now time.Time) (string, error) {
 }
 
 func (s *Store) tx(fn func(*sql.Tx) error) error {
+	s.turn.Lock()
+	defer s.turn.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -259,8 +272,7 @@ func (s *Store) Series(ctx context.Context, name string, from, to int64) ([]Poin
 
 // SetKV stores a named blob with its time.
 func (s *Store) SetKV(k string, at int64, v []byte) error {
-	_, err := s.db.Exec(`INSERT INTO kv(k,at,v) VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET at=excluded.at, v=excluded.v`, k, at, v)
-	return err
+	return s.exec(`INSERT INTO kv(k,at,v) VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET at=excluded.at, v=excluded.v`, k, at, v)
 }
 
 // GetKV reads a named blob; a missing key returns nil and zero.
@@ -276,8 +288,7 @@ func (s *Store) GetKV(k string) ([]byte, int64, error) {
 
 // PutReport files a daily situation report.
 func (s *Store) PutReport(day string, at int64, body []byte) error {
-	_, err := s.db.Exec(`INSERT INTO reports(day,at,body) VALUES(?,?,?) ON CONFLICT(day) DO UPDATE SET at=excluded.at, body=excluded.body`, day, at, string(body))
-	return err
+	return s.exec(`INSERT INTO reports(day,at,body) VALUES(?,?,?) ON CONFLICT(day) DO UPDATE SET at=excluded.at, body=excluded.body`, day, at, string(body))
 }
 
 // Report reads the report for a day, or the latest one when day is empty.
@@ -315,9 +326,8 @@ func (s *Store) ReportDays() ([]string, error) {
 // Prune drops detail nobody will look at again: raw events after keepDays and
 // minute-level samples after ninety days.
 func (s *Store) Prune(now time.Time, keepDays int) error {
-	if _, err := s.db.Exec(`DELETE FROM events WHERE t1 < ?`, now.AddDate(0, 0, -keepDays).Unix()); err != nil {
+	if err := s.exec(`DELETE FROM events WHERE t1 < ?`, now.AddDate(0, 0, -keepDays).Unix()); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(`DELETE FROM samples WHERE t < ? AND series NOT IN ('kp','dst')`, now.AddDate(0, 0, -90).Unix())
-	return err
+	return s.exec(`DELETE FROM samples WHERE t < ? AND series NOT IN ('kp','dst')`, now.AddDate(0, 0, -90).Unix())
 }
