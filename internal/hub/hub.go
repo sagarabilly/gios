@@ -67,6 +67,7 @@ type Hub struct {
 	viewers int
 	subs    map[chan Message]struct{}
 	kick    chan struct{}
+	disk    sync.Mutex       // held while a data set is written
 	saved   map[string]int64 // when each short-lived data set was last written to disk
 	told    map[string]int64 // when the journal last mentioned something that comes and goes
 	said    map[string]int   // how online services last said they were
@@ -311,8 +312,12 @@ func (h *Hub) ingest(s *sources.Source, r *sources.Result) int {
 	}
 	was := map[string][]byte{}
 	for name, b := range r.Blobs {
-		was[name] = h.blobs[name].Data
-		h.blobs[name] = b
+		old := h.blobs[name]
+		if b.Turn > 0 && b.Turn < old.Turn { // overtaken by another feed's version, which has all of this
+			delete(r.Blobs, name)
+			continue
+		}
+		was[name], h.blobs[name] = old.Data, b
 	}
 	if r.Grid != nil {
 		h.grid = r.Grid
@@ -328,9 +333,9 @@ func (h *Hub) ingest(s *sources.Source, r *sources.Result) int {
 	}
 	for name, b := range r.Blobs {
 		if b.Brief && s.Every < seldom {
-			h.shelve(name, b, now)
+			h.shelve(name, now)
 		} else {
-			h.write(name, b)
+			h.write(name)
 		}
 		h.push("blob", map[string]any{"name": name, "at": b.At})
 		h.remark(name, was[name], b.Data)
@@ -356,7 +361,7 @@ const (
 )
 
 // shelve writes a data set to disk, or holds it back if that was just done.
-func (h *Hub) shelve(name string, b sources.Blob, now int64) {
+func (h *Hub) shelve(name string, now int64) {
 	h.mu.Lock()
 	wait := now-h.saved[name] < brief
 	if !wait {
@@ -364,12 +369,18 @@ func (h *Hub) shelve(name string, b sources.Blob, now int64) {
 	}
 	h.mu.Unlock()
 	if !wait {
-		h.write(name, b)
+		h.write(name)
 	}
 }
 
-// write keeps a data set for the next start.
-func (h *Hub) write(name string, b sources.Blob) {
+// write keeps a data set for the next start: one at a time and always as it is
+// now, so that the last version on disk is never an older one.
+func (h *Hub) write(name string) {
+	h.disk.Lock()
+	defer h.disk.Unlock()
+	h.mu.RLock()
+	b := h.blobs[name]
+	h.mu.RUnlock()
 	if err := h.env.Store.SetKV("blob:"+name, b.At, append([]byte(Label(name, b.Type)+"\n"), b.Data...)); err != nil {
 		h.trouble("storing %s: %v", name, err)
 	}
@@ -377,17 +388,17 @@ func (h *Hub) write(name string, b sources.Blob) {
 
 // flush writes what has been held back for so many seconds.
 func (h *Hub) flush(held int64) {
-	late := map[string]sources.Blob{}
+	late := []string{}
 	now := h.now()
 	h.mu.Lock()
 	for name, at := range h.saved {
-		if b := h.blobs[name]; now-at >= held && b.At > at {
-			late[name], h.saved[name] = b, now
+		if now-at >= held && h.blobs[name].At >= at { // it may have changed in the second in which it was written
+			late, h.saved[name] = append(late, name), now
 		}
 	}
 	h.mu.Unlock()
-	for name, b := range late {
-		h.write(name, b)
+	for _, name := range late {
+		h.write(name)
 	}
 }
 

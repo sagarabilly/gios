@@ -55,6 +55,22 @@ describe('connecting', () => {
     await settle()
     expect([server.asked, [...s.events.keys()]]).toEqual([2, ['x', 'y']])
   })
+  it('keeps the newest version of a data set when an older answer comes in last', async () => {
+    const answers: ((v: number) => void)[] = []
+    vi.stubGlobal('fetch', (path: string) => new Promise((done) => {
+      if (path === '/api/blob/power') answers.push((v) => done({ ok: true, status: 200, headers: new Headers({ 'X-At': '' + v }), json: async () => v }))
+    }))
+    const read = s.data<number>('power') // asks for the first time
+    push('blob', { name: 'power' })
+    push('blob', { name: 'power' })
+    const seen: unknown[] = []
+    for (const [nth, v] of [[1, 2], [0, 1], [2, 3]]) {
+      answers[nth](v)
+      await settle()
+      seen.push(read())
+    }
+    expect([seen, s.dataAt('power')]).toEqual([[2, 2, 3], 3])
+  })
   it('keeps asking when the line is open but the server does not answer', async () => {
     server.up = false
     push('hello', { seq: 0 })

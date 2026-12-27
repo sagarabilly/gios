@@ -658,6 +658,59 @@ func TestCityFeedsDoNotOverwriteEachOther(t *testing.T) {
 	}
 }
 
+// TestSharedDataSetsTakeTurns: a data set that several feeds fill says which
+// version was made last, so that one which arrives late cannot undo it.
+func TestSharedDataSetsTakeTurns(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "gios.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	env := &Env{Store: st, Geo: world, Now: func() time.Time { return captured }}
+	g, b, s := &grids{of: map[string]PowerGrid{}, asked: map[string]int64{}}, newBoard(), newSea()
+	blob := func(name string, r *Result, err error) Blob {
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		return r.Blobs[name]
+	}
+	for name, next := range map[string]func() Blob{
+		"cities": func() Blob {
+			c, err := mergeCities(env, nil)
+			return blob("cities", &Result{Blobs: map[string]Blob{"cities": c}}, err)
+		},
+		"power": func() Blob {
+			r, err := g.add(env, operators[0], []PowerGrid{{T: captured.Unix(), MW: map[string]float64{"wind": 1}}})
+			return blob("power", r, err)
+		},
+		"quotes": func() Blob { r, err := b.result(env, 1, ""); return blob("quotes", r, err) },
+		"ships":  func() Blob { r, err := s.result(env, 1, ""); return blob("ships", r, err) },
+	} {
+		if one, two := next().Turn, next().Turn; one <= 0 || two <= one {
+			t.Errorf("%s: version %d, then %d", name, one, two)
+		}
+	}
+
+	// All operators answering at once: the last version made holds every one of them.
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var last Blob
+	for i := range 40 {
+		wg.Go(func() {
+			r, err := g.add(env, operators[0], []PowerGrid{{ID: fmt.Sprint("grid", i), T: captured.Unix(), MW: map[string]float64{"wind": 1}}})
+			mu.Lock()
+			defer mu.Unlock()
+			if x := blob("power", r, err); x.Turn > last.Turn {
+				last = x
+			}
+		})
+	}
+	wg.Wait()
+	if l := unpack[[]PowerGrid](t, &Result{Blobs: map[string]Blob{"power": last}}, "power"); len(l) != 41 {
+		t.Errorf("%d of 41 grids", len(l))
+	}
+}
+
 func TestWindFile(t *testing.T) {
 	got := parseWind([]byte(`[["time_tag","speed","density","temperature","bx","by","bz","bt"],
 		["2026-12-17T20:20:00Z",344.7,1.04,75672.0,-2.11,1.31,-4.81,5.45],

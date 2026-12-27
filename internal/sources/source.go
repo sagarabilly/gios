@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -43,7 +44,13 @@ type Blob struct {
 	Data  []byte
 	At    int64 // time the data describes
 	Brief bool  // replaced every few seconds or minutes, so not every version is worth writing to disk
+	Turn  int64 // the order of making, for data sets that several feeds fill
 }
+
+// made counts the versions of data sets. Two feeds that fill the same one may
+// be ready at the same moment, and then the version made first can arrive last.
+// It must not replace the newer one, which holds what both of them said.
+var made atomic.Int64
 
 // Result is what one fetch produced.
 type Result struct {

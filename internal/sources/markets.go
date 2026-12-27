@@ -249,7 +249,7 @@ func (b *board) result(env *Env, n int, note string) (*Result, error) {
 		}
 	}
 	data, err := json.Marshal(l)
-	return &Result{Count: n, Note: note, Blobs: map[string]Blob{"quotes": {Type: "application/json", Data: data, At: env.Now().Unix(), Brief: true}}}, err
+	return &Result{Count: n, Note: note, Blobs: map[string]Blob{"quotes": {Type: "application/json", Data: data, At: env.Now().Unix(), Brief: true, Turn: made.Add(1)}}}, err
 }
 
 func percent(now, then float64) *float64 {

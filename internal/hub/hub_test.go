@@ -194,6 +194,38 @@ func TestFastDataOutlivesARestart(t *testing.T) {
 	}
 }
 
+// TestTheNewestVersionWins: two feeds that fill the same data set may be ready
+// at the same moment, and then the version made first arrives last.
+func TestTheNewestVersionWins(t *testing.T) {
+	r := newRig(t)
+	fast, slow := &sources.Source{ID: "fast", Every: time.Minute}, &sources.Source{ID: "slow", Every: time.Hour}
+	say := func(s *sources.Source, words string, turn int64) {
+		r.ingest(s, &sources.Result{Blobs: map[string]sources.Blob{"power": {Type: "text/plain", Data: []byte(words), At: r.clock, Brief: true, Turn: turn}}})
+	}
+	holds := func(want string) {
+		t.Helper()
+		b, _ := r.Blob("power")
+		kept, _, _ := r.Store().GetKV("blob:power")
+		if _, disk, _ := strings.Cut(string(kept), "\n"); string(b.Data) != want || disk != want {
+			t.Errorf("%q in memory and %q on disk, not %q", b.Data, disk, want)
+		}
+	}
+	say(slow, "France and Norway", 2)
+	say(slow, "France", 1)
+	holds("France and Norway")
+	say(fast, "France", 1)
+	holds("France and Norway")
+	r.Store().Close()
+	r.open() // what is read back from disk has no turn, and gives way to anything new
+	say(slow, "Norway", 1)
+	holds("Norway")
+	// Everything within the second in which it was last written is written at the end.
+	say(fast, "Norway and Spain", 2)
+	say(fast, "Norway, Spain and Japan", 3)
+	r.flush(0)
+	holds("Norway, Spain and Japan")
+}
+
 func TestFireKeepsBurningAsOneEvent(t *testing.T) {
 	r := newRig(t)
 	fire := func(id string, from, to int64, lat, mw float64) *event {

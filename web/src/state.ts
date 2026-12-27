@@ -223,14 +223,16 @@ export const [analysis, setAnalysis] = createSignal<Analysis | null>(null)
 export const [desk, setDesk] = createSignal<Desk>()
 export const [reportDays, setReportDays] = createSignal<string[]>([])
 
-interface Slot { read: Accessor<unknown>; write: (v: unknown) => void; at: Accessor<number>; stamp: (t: number) => void; bin: boolean }
+interface Slot { read: Accessor<unknown>; write: (v: unknown) => void; at: Accessor<number>; stamp: (t: number) => void; bin: boolean; asked: number; shown: number }
 const slots = new Map<string, Slot>()
 
 async function pull(name: string) {
-  const s = slots.get(name)!
+  const s = slots.get(name)!, turn = ++s.asked
   const r = await fetch('/api/blob/' + name)
   if (!r.ok || r.status === 204) return // nothing received yet
   const v = s.bin ? await r.arrayBuffer() : await r.json()
+  if (turn < s.shown) return // a later question has been answered already
+  s.shown = turn
   batch(() => {
     s.write(v)
     s.stamp(Number(r.headers.get('X-At')) || wall())
@@ -242,7 +244,7 @@ function slot(name: string, bin: boolean): Slot {
     s = createRoot(() => {
       const [read, write] = createSignal<unknown>(undefined, { equals: false })
       const [at, stamp] = createSignal(0)
-      return { read, write: (v: unknown) => write(() => v), at, stamp, bin }
+      return { read, write: (v: unknown) => write(() => v), at, stamp, bin, asked: 0, shown: 0 }
     })
     slots.set(name, s)
     void pull(name)

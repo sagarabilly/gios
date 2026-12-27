@@ -455,7 +455,7 @@ func mergeCities(env *Env, changes map[int]func(*CityNow)) (Blob, error) {
 		return Blob{}, err
 	}
 	at := env.Now().Unix()
-	return Blob{Type: "application/json", Data: b, At: at}, env.Store.SetKV("cities", at, b)
+	return Blob{Type: "application/json", Data: b, At: at, Turn: made.Add(1)}, env.Store.SetKV("cities", at, b)
 }
 
 func fetchCityWeather(ctx context.Context, env *Env) (*Result, error) {
