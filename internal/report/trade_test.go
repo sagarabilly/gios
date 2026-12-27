@@ -36,7 +36,7 @@ func TestTradeInTheReport(t *testing.T) {
 		"services":    `[{"id":"a","name":"Cloud A","state":"major","text":"Partial System Outage"},{"id":"b","name":"Cloud B","state":"ok"},{"id":"c","name":"Cloud C","state":"ok"},{"id":"d","name":"Cloud D","state":"silent"}]`,
 		"flights":     `{"t":1798149000,"hex":["a","b","c"]}`,
 	} {
-		if err := st.SetKV("blob:"+name, now, []byte("application/json\n"+body)); err != nil {
+		if err := st.SetKV("blob:"+name, now, []byte(hub.Label(name, "application/json")+"\n"+body)); err != nil {
 			t.Fatal(err)
 		}
 	}

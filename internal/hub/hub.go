@@ -109,7 +109,7 @@ func (h *Hub) Load(ctx context.Context) error {
 		if b, at, err := h.env.Store.GetKV("blob:" + name); err == nil && b != nil {
 			head, data, _ := strings.Cut(string(b), "\n")
 			kind, _, _ := strings.Cut(head, "; form=")
-			if head != label(name, kind) {
+			if head != Label(name, kind) {
 				continue // stored by an older version in another form
 			}
 			h.blobs[name] = sources.Blob{Type: kind, Data: []byte(data), At: at}
@@ -134,8 +134,8 @@ var blobNames = []string{"fires", "gfs", "aurora", "cities", "kp-forecast", "sol
 // once and brings the new form.
 var forms = map[string]int{"flights": 1, "fx": 1}
 
-// label is the first line of a stored data set: the kind of data and its form.
-func label(name, kind string) string {
+// Label is the first line of a stored data set: the kind of data and its form.
+func Label(name, kind string) string {
 	if n := forms[name]; n > 0 {
 		return fmt.Sprintf("%s; form=%d", kind, n)
 	}
@@ -370,7 +370,7 @@ func (h *Hub) shelve(name string, b sources.Blob, now int64) {
 
 // write keeps a data set for the next start.
 func (h *Hub) write(name string, b sources.Blob) {
-	if err := h.env.Store.SetKV("blob:"+name, b.At, append([]byte(label(name, b.Type)+"\n"), b.Data...)); err != nil {
+	if err := h.env.Store.SetKV("blob:"+name, b.At, append([]byte(Label(name, b.Type)+"\n"), b.Data...)); err != nil {
 		h.trouble("storing %s: %v", name, err)
 	}
 }
