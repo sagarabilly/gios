@@ -81,6 +81,31 @@ func TestAirportReports(t *testing.T) {
 	}
 }
 
+// Port Blair once typed a zero too many and had the strongest wind on Earth.
+func TestAMistypedWindIsNoWind(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("raw_text,station_id,observation_time,latitude,longitude,temp_c,wind_dir_degrees,wind_speed_kt,wind_gust_kt,flight_category\n")
+	for i := range 25 {
+		wind, speed := "07009KT", 9
+		switch i {
+		case 3:
+			wind, speed = "070090KT", 90
+		case 4:
+			wind, speed = "090105G130KT", 105 // a real hurricane
+		}
+		fmt.Fprintf(&b, "METAR AA%02d 250700Z %s 5000 HZ 30/23 Q1012,AA%02d,2026-12-25T07:00:00Z,%d,90,20,70,%d,,VFR\n", i, wind, i, i*3, speed)
+	}
+	r, err := ParseMETAR([]byte(b.String()), christmas())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a Airports
+	_ = json.Unmarshal(r.Blobs["metar"].Data, &a)
+	if a.Speed[3] != nil || a.Speed[4] == nil || *a.Speed[4] != 105 || *a.Speed[5] != 9 || a.Windy[0] != 4 || slices.Contains(a.Windy, 3) {
+		t.Errorf("winds %v, windiest %v", a.Speed[:6], a.Windy)
+	}
+}
+
 // One broken thermometer must not become the hottest place on Earth.
 func TestBrokenSensorIsNotARecord(t *testing.T) {
 	head := "raw_text,station_id,observation_time,latitude,longitude,temp_c,dewpoint_c,wind_dir_degrees,wind_speed_kt,wind_gust_kt,visibility_statute_mi,altim_in_hg,sky_cover,cloud_base_ft_agl,flight_category,vert_vis_ft,elevation_m\n"

@@ -157,7 +157,11 @@ func ParseMETAR(b []byte, env *Env) (*Result, error) {
 		a.Elev = append(a.Elev, numOr(f("elevation_m"), 0))
 		a.At = append(a.At, t)
 		a.Temp, a.Dew = append(a.Temp, opt(f("temp_c"))), append(a.Dew, opt(f("dewpoint_c")))
-		a.Dir, a.Speed, a.Gust = append(a.Dir, opt(f("wind_dir_degrees"))), append(a.Speed, opt(f("wind_speed_kt"))), append(a.Gust, opt(f("wind_gust_kt")))
+		wind, gust := opt(f("wind_speed_kt")), opt(f("wind_gust_kt"))
+		if mistyped.MatchString(f("raw_text")) {
+			wind, gust = nil, nil
+		}
+		a.Dir, a.Speed, a.Gust = append(a.Dir, opt(f("wind_dir_degrees"))), append(a.Speed, wind), append(a.Gust, gust)
 		a.Vis, a.QNH = append(a.Vis, vis), append(a.QNH, optRound(opt(f("altim_in_hg")), 33.8639, 0))
 		a.Wx, a.Ceil, a.Cat = append(a.Wx, strings.Clone(f("wx_string"))), append(a.Ceil, ceil), append(a.Cat, category(f("flight_category")))
 		a.Raw = append(a.Raw, plain(f("raw_text"), 400))
@@ -172,6 +176,10 @@ func ParseMETAR(b []byte, env *Env) (*Result, error) {
 	}
 	return &Result{Count: len(a.ID), Blobs: map[string]Blob{"metar": {Type: "application/json", Data: data, At: now}}}, nil
 }
+
+// Reports are typed by hand in many places. A wind below 100 has two digits, so
+// "070090KT" was meant to be 9 knots and not 90, or something else again.
+var mistyped = regexp.MustCompile(`\b(?:\d{3}|VRB)0\d\d(?:G\d+)?(?:KT|MPS)\b`)
 
 // Limits outside which a reading is a broken sensor, not weather.
 var sane = map[string][2]float64{"temp": {-70, 54}, "spd": {0, 110}, "qnh": {900, 1070}}
