@@ -110,8 +110,9 @@ func (h *Hub) Load(ctx context.Context) error {
 		if b, at, err := h.env.Store.GetKV("blob:" + name); err == nil && b != nil {
 			head, data, _ := strings.Cut(string(b), "\n")
 			kind, _, _ := strings.Cut(head, "; form=")
-			if head != Label(name, kind) {
-				continue // stored by an older version in another form
+			if head != Label(name, kind) { // stored by an older version in another form: asked for anew
+				delete(h.runs, forms[name].feed)
+				continue
 			}
 			h.blobs[name] = sources.Blob{Type: kind, Data: []byte(data), At: at}
 		}
@@ -131,13 +132,15 @@ var blobNames = []string{"fires", "gfs", "aurora", "cities", "kp-forecast", "sol
 
 // forms counts how often the form of a stored data set has changed. What an
 // older version has stored is left behind, because the interface would not
-// understand it. Raise the Rev of its feed along with it, so that it runs at
-// once and brings the new form.
-var forms = map[string]int{"flights": 1, "fx": 1}
+// understand it, and the feed that fills it runs at once.
+var forms = map[string]struct {
+	changed int
+	feed    string
+}{"flights": {1, "opensky"}, "fx": {1, "fx"}}
 
 // Label is the first line of a stored data set: the kind of data and its form.
 func Label(name, kind string) string {
-	if n := forms[name]; n > 0 {
+	if n := forms[name].changed; n > 0 {
 		return fmt.Sprintf("%s; form=%d", kind, n)
 	}
 	return kind

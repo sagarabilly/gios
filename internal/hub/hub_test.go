@@ -136,10 +136,16 @@ func TestOldFormsAreLeftBehind(t *testing.T) {
 	}
 	put("flights", "application/json\n{\"t\":1,\"call\":[\"KLM1\"]}") // as version 2 wrote it
 	put("power", "application/json\n{\"form\":\"as ever\"}")
+	r.succeeded(&sources.Source{ID: "opensky", Every: time.Hour, Rev: 2}) // yet the feed has run, as when someone went back to version 2 for a while
+	r.succeeded(&sources.Source{ID: "power-gb", Every: time.Hour})
+	r.save("runs", r.runs)
 	r.Store().Close()
 	r.open()
 	if b, ok := r.Blob("flights"); ok {
 		t.Errorf("hands out an old form: %s", b.Data)
+	}
+	if r.lastRun("opensky") != 0 || r.lastRun("power-gb") == 0 {
+		t.Errorf("last runs %d and %d: only the feed of what was left behind must run again", r.lastRun("opensky"), r.lastRun("power-gb"))
 	}
 	if b, ok := r.Blob("power"); !ok || b.Type != "application/json" || string(b.Data) != `{"form":"as ever"}` {
 		t.Errorf("lost what has not changed: %v %s %q", ok, b.Type, b.Data)
@@ -153,9 +159,9 @@ func TestOldFormsAreLeftBehind(t *testing.T) {
 	if b, ok := r.Blob("flights"); !ok || b.Type != "application/json" || string(b.Data) != `{"dst":[]}` {
 		t.Errorf("lost its own: %v %s %q", ok, b.Type, b.Data)
 	}
-	for name := range forms {
-		if !slices.Contains(blobNames, name) {
-			t.Errorf("%s has a form but is never loaded", name)
+	for name, f := range forms {
+		if !slices.Contains(blobNames, name) || !slices.ContainsFunc(sources.All(), func(s sources.Source) bool { return s.ID == f.feed }) {
+			t.Errorf("%s has a form but is never loaded, or no feed is called %s", name, f.feed)
 		}
 	}
 }
