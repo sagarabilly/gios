@@ -131,7 +131,7 @@ function Trip(p: { iso: string }) {
   return (
     <Tile name="Travel advice" page="guide" side={a() && utcDay(a()!.t)}>
       <Show when={a()} fallback={<p class="dim">{advice() ? 'The US publishes none for this place.' : 'Not received yet'}</p>}>{(x) => <><div class="row" style={{ gap: '6px' }}><Steps level={x().level} /><span class={`cut l${adviceLevel(x().level)}`}>{ADVICE[x().level]}</span></div><p class="dim" style={{ 'font-size': '10px', display: '-webkit-box', '-webkit-line-clamp': 2, '-webkit-box-orient': 'vertical', overflow: 'hidden', margin: '2px 0' }}>{x().why}</p></>}</Show>
-      <Show when={day()}>{(h) => <Kv k={`Next holiday: ${h().name}`} v={h().date === isoDay(now()) ? 'today' : utcDay(Date.parse(h().date + 'T00:00Z') / 1000)} />}</Show>
+      <Show when={day()}>{(h) => <Kv k={`Next holiday${h().parts ? ', in parts' : ''}: ${h().name}`} v={h().date === isoDay(now()) ? 'today' : utcDay(Date.parse(h().date + 'T00:00Z') / 1000)} />}</Show>
     </Tile>
   )
 }

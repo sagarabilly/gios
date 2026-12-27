@@ -506,6 +506,12 @@ func TestHolidays(t *testing.T) {
 	if err != nil || len(h) < 8 || h[0].Date != "2026-01-01" || h[0].Local != "Tahun Baru Masehi" || h[0].Parts {
 		t.Errorf("%v, %v", h, err)
 	}
+	const day = `[{"date":"2026-12-28","localName":"%s","name":"St. Stephen's Day","countryCode":"%s","global":true,"types":["Public"]}]`
+	for _, c := range [][3]string{{"GB", "Boxing Day", "Boxing Day"}, {"IE", "Lá Fhéile Stiofáin", "St. Stephen's Day"}, {"CA", "Lendemain de Noël", "St. Stephen's Day"}, {"DE", "Zweiter Weihnachtstag", "St. Stephen's Day"}, {"", "Boxing Day", "St. Stephen's Day"}} {
+		if h, err := ParseHolidays(fmt.Appendf(nil, day, c[1], c[0])); err != nil || len(h) != 1 || h[0].Name != c[2] || h[0].Local != c[1] {
+			t.Errorf("%s: %+v, %v", c[0], h, err)
+		}
+	}
 }
 
 func TestVolcanoCameras(t *testing.T) {

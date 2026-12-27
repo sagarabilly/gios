@@ -2,6 +2,7 @@ package sources
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -605,11 +606,12 @@ type Holiday struct {
 
 func ParseHolidays(b []byte) ([]Holiday, error) {
 	var in []struct {
-		Date   string
-		Local  string `json:"localName"`
-		Name   string
-		Global bool
-		Types  []string
+		Date    string
+		Local   string `json:"localName"`
+		Name    string
+		Country string `json:"countryCode"`
+		Global  bool
+		Types   []string
 	}
 	if err := json.Unmarshal(b, &in); err != nil {
 		return nil, fmt.Errorf("unexpected format: %w", err)
@@ -619,6 +621,10 @@ func ParseHolidays(b []byte) ([]Holiday, error) {
 		public := false
 		for _, t := range h.Types {
 			public = public || t == "Public"
+		}
+		// Where most people speak English, their own name of a day is the better one: Boxing Day, Labor Day.
+		if strings.Contains("AU CA GB JM NZ US", cmp.Or(h.Country, "-")) && !strings.ContainsFunc(h.Local, func(r rune) bool { return r > 126 }) {
+			h.Name = cmp.Or(h.Local, h.Name)
 		}
 		if public && unix(h.Date) > 0 {
 			out = append(out, Holiday{h.Date, plain(h.Name, 80), plain(h.Local, 80), !h.Global})
