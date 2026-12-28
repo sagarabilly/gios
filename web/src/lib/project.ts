@@ -3,6 +3,7 @@ declare const __REPO__: string
 export const REPO = __REPO__
 /** What each version brought, in a few words. CHANGELOG.md tells all of it. */
 export const NEWS: readonly [version: string, what: string][] = [
+  ['4.0', 'Politics, Culture, Life, Food, Industry, Supply and Compare: who governs, who lives where, how people live, what they grow, make and sell, and countries side by side.'],
   ['3.0', 'Flights, Shipping, Markets and Power. Online services, and the antennas that talk to spacecraft. Up to eight more countries on the list. Nine looks, with the key T. A search that also finds flights, ships, ports, shares and currencies.'],
   ['2.0', 'Overview, Safety, Radio, Airports, Planet, Networks, the log and this page. Satellite layers, rain radar, and any country by a click.'],
   ['1.0', 'The globe, the timeline, links between events and the daily report.'],

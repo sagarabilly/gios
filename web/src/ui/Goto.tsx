@@ -1,11 +1,13 @@
 import { batch, createMemo, createSignal, For, onMount, untrack } from 'solid-js'
 import type { Airports, Ev, Metar, Station, Straits } from '../lib/types'
-import { lookUp, setAirView, setBoardAt, setExchange, setGrid, setHarbour, setMarketView, setMoney, setPlane, setSeaView, setShip, setStrait } from '../lib/chosen'
+import { lookUp, setChosenPlant, setChosenSite, setCrop, setGood, setTrade, setAirView, setBoardAt, setExchange, setGrid, setHarbour, setMarketView, setMoney, setPlane, setSeaView, setShip, setStrait } from '../lib/chosen'
 import { otherNames } from '../lib/countries'
 import { fit, plain, wordsOf } from '../lib/find'
 import { describeAge, num } from '../lib/fmt'
 import { airportName } from '../lib/flying'
 import { PAGE } from '../lib/icons'
+import { FACTS } from '../lib/facts'
+import { atTheTop, goods, harvests, heritage, leaders, plants } from '../lib/nations'
 import { bell, exchanges, price, purse, quoteIds, quotes } from '../lib/market'
 import { grids, PLACE } from '../lib/power'
 import { kindOf, ports as harbours, ships } from '../lib/sea'
@@ -13,7 +15,7 @@ import { services } from '../lib/services'
 import { airport, hubs, reckon, sky } from '../lib/sky'
 import { AUTO, setTheme, THEMES } from '../lib/theme'
 import { play, where } from '../lib/tuner'
-import { alerts, boot, chooseCity, chooseEvent, chooseTheatre, countryName, data, events, get, now, PAGES, serious, setPage } from '../state'
+import { alerts, boot, chooseCity, chooseEvent, chooseTheatre, countryName, data, events, get, now, PAGES, serious, setLayer, setPage } from '../state'
 import { Glyph } from './bits'
 import { openQuote } from './quote'
 import { lookAt } from './Scope'
@@ -22,12 +24,14 @@ import { lookAt } from './Scope'
 const CALLED: Partial<Record<(typeof PAGES)[number], string>> = {
   alerts: 'alarm alarms', seismic: 'earthquake earthquakes quake quakes tsunami volcano volcanoes eruption', weather: 'storm storms flood floods cyclone cyclones hurricane typhoon drought warning warnings forecast', fire: 'fire fires wildfire wildfires smoke air quality air pollution aqi',
   flights: 'flight flights plane planes aircraft airplane airplanes', flying: 'airport airports', shipping: 'ship ships vessel vessels port ports cargo logistics', planet: 'climate co2 ice ocean', space: 'aurora iss space station astronauts rocket launches', society: 'news refugees health unrest',
+  politics: 'leader leaders government president king election elections parliament democracy minister', culture: 'religion religions ethnic race races language languages heritage tradition people peoples', life: 'happiness habits health lifestyle obesity alcohol smoking diet', food: 'agriculture farming crop crops harvest hunger rice wheat', industry: 'factory factories manufacturing steel mine mines works', supply: 'supply chain supply chains import imports export exports trade goods', compare: 'rank ranking versus statistics',
   markets: 'market stock stocks share shares currency currencies economy exchange rates', power: 'electricity energy', networks: 'internet outage outages cyber', guide: 'emergency police ambulance travel advice', radio: 'music', system: 'settings setting options', about: 'help keys licence',
 }
 /** Words people type for a page that its name does not contain. */
 const ALSO: Partial<Record<(typeof PAGES)[number], string>> = {
   guide: 'emergency numbers 911 112 999 000 110 118 119 113 115 117 190 192 193 100 102 108 police ambulance fire travel advice sos phone', log: 'journal history logs', about: 'licence license credits help keys version privacy', system: 'settings options sound notifications home sources',
   flights: 'planes aircraft live tracker arrivals departures schedule board airline emergency squawk military', shipping: 'ships vessels cargo ports logistics straits canal suez hormuz tanker container trade border trucks marine ais', markets: 'stocks shares prices currency exchange rates forex crypto bitcoin gold oil economy inflation interest gdp', power: 'electricity grid energy coal gas nuclear solar wind',
+  politics: 'prime minister monarch party parties vote voting turnout corruption politics policy republic', culture: 'unesco unesco sites muslim christian hindu buddhist ethnicity anthem flag holiday customs', life: 'smoke drink suicide diabetes trust work hours stereotypes behaviour', food: 'agriculture calories meat fish vegetables prices fao', industry: 'cement aluminium refinery car chip semiconductor shipyard coal iron copper', supply: 'logistics chips oil gas medicine fertiliser comtrade', compare: 'countries table side by side',
   flying: 'airports metar aviation sigmet weather', planet: 'climate co2 ice ocean warming el nino', networks: 'internet outage cyber vulnerability cloud status down aws github', radio: 'music listen stations', space: 'aurora launch rocket moon asteroid spacecraft voyager dish',
 }
 
@@ -99,6 +103,7 @@ export function Goto(p: { onClose: () => void }) {
       for (const s of radio() ?? []) add(s.name, `${s.place ?? ''} ${s.about ?? ''} radio`, `Play, ${where(s)}`, 1, () => play(s))
     }
     trade(add)
+    if (words[0].length > 2) world(add)
     traffic(words, q(), add, (h) => out.push(h))
     let n = 0
     for (const e of [...events.values()].sort((a, b) => Number(b.open ?? 0) - Number(a.open ?? 0) || b.t0 - a.t0)) {
@@ -116,6 +121,18 @@ export function Goto(p: { onClose: () => void }) {
     for (const x of exchanges() ?? []) add(x.name, `${x.city} ${countryName(x.iso3)} stock exchange shares ${INDEX[x.code] ?? ''}`, `Exchange, ${bell(x, now())}`, 1, market('hours', () => setExchange(x.code)))
     for (const g of grids() ?? []) add(`Power, ${g.name}`, `${g.org} electricity grid ${countryName(g.iso3)}`, 'Power grid', 1, () => { setGrid(g.id); setPage('power'); const at = PLACE[g.id]; if (at) lookAt(at[0], at[1], 0.7) })
     for (const s of services() ?? []) add(s.name, `${s.about} online service status`, 'Online service', 1, () => setPage('networks'))
+  }
+  /** Leaders, places of heritage, works, foods, goods and figures. */
+  function world(add: Add) {
+    const go = (iso: string, page: 'politics' | 'culture') => () => batch(() => { chooseTheatre(iso); setPage(page) })
+    for (const [iso, h] of Object.entries(leaders() ?? {})) for (const x of atTheTop(h)) if (iso === 'GBR' || x.name !== 'Charles III') add(x.name, `${x.role ?? ''} ${countryName(iso)} leader ${x.party ?? ''}`, `${x.role ?? 'Leader'}, ${countryName(iso)}`, 10, go(iso, 'politics'))
+    for (const x of harvests() ?? []) add(`${x.name}, who grows it`, 'harvest crop food production farming', `Harvest ${x.year}`, 1, () => batch(() => { setCrop(x.key); chooseTheatre(null); setPage('food') }))
+    for (const x of goods()?.of ?? []) add(`${x.name}, who sells it`, `${x.about} export import trade supply`, 'Goods', 1, () => batch(() => { setGood(x.code); chooseTheatre(null); setPage('supply') }))
+    for (const x of FACTS) add(`${x.name}, all countries`, `${x.about} compare rank`, 'Figure', -2, () => batch(() => { setPage('compare'); setLayer('shade', x.key) }))
+    let n = 0
+    for (const s of heritage()?.sites ?? []) if (add(s.name, `${s.iso3.map(countryName).join(' ')} unesco world heritage`, `World Heritage, ${countryName(s.iso3[0])}`, 0, () => batch(() => { setPage('culture'); chooseTheatre(s.iso3[0] ?? null); setChosenSite(s.id); lookAt(s.lat, s.lon, 0.3) })) && ++n > 12) break
+    const p = plants()
+    if (p) for (let k = 0, m = 0; k < p.name.length && m < 10; k++) if (add(p.name[k], `${p.owner[k]} ${p.kinds[p.kind[k]]} ${countryName(p.iso3[k])} factory works`, `${p.kinds[p.kind[k]]}, ${countryName(p.iso3[k])}`, -3, () => batch(() => { setTrade(null); setChosenPlant(k); setPage('industry'); lookAt(p.lat[k], p.lon[k], 0.12) }))) m++
   }
   /** Flights, aircraft in the air, boards of airports, ports, straits and ships. */
   function traffic(words: string[], typed: string, add: Add, put: (h: Hit) => void) {
@@ -149,7 +166,7 @@ export function Goto(p: { onClose: () => void }) {
   return (
     <div class="veil" onPointerDown={(e) => e.target === e.currentTarget && p.onClose()}>
       <div class="sheet goto" style={{ position: 'static' }} role="dialog" aria-label="Go to">
-        <input ref={input} type="text" placeholder="Country, city, flight, ship, port, share, currency, event" aria-label="Country, city, flight, ship, port, share, currency, event or page" spellcheck={false} value={q()}
+        <input ref={input} type="text" placeholder="Country, city, leader, flight, ship, share, food, factory, event" aria-label="Country, city, leader, flight, ship, port, share, currency, food, factory, event or page" spellcheck={false} value={q()}
           onInput={(e) => { setQ(e.currentTarget.value); setI(0) }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') setI(Math.min(hits().length - 1, i() + 1))

@@ -3,6 +3,11 @@ import { createMemo, For, Show } from 'solid-js'
 import type { Airport, Outlook, Policy, Straits, Trade, Yields } from '../lib/types'
 import { setAirView, setBoardAt, setExchange, setGrid, setHarbour, setMarketView, setMoney, setSeaView, setStrait } from '../lib/chosen'
 import { num, plural, short, signed, span, utcDay } from '../lib/fmt'
+import { HABITS, HEALTH } from '../lib/facts'
+import { absent, living } from '../state'
+import { dayAt, due, elections, goods, harvests, heritage, leaders, nations, outstanding, regime, REGIMES, tenure, leader } from '../lib/nations'
+import { firstOf } from './Supply'
+import { shareOf } from './Food'
 import { amount, bell, change, dollar, exchangeOf, exchanges, gained, leading, openNow, pairOf, priceAge, purse, quotes, trading } from '../lib/market'
 import { counts, grids, lowCarbon, parts, recent, size, SOURCES } from '../lib/power'
 import { against, empty, hush, lately, ports, ships } from '../lib/sea'
@@ -170,6 +175,72 @@ export function MoneyTile(p: { iso: string }) {
       <Show when={x()}>{(e) => <Kv k={`${e().city} exchange`} v={trading(e(), now()).open ? 'open' : bell(e(), now())} ink={trading(e(), now()).open ? 'good' : ''} go={() => { setExchange(e().code); setMarketView('hours'); setPage('markets') }} title={`${e().name}, ${bell(e(), now())}`} />}</Show>
       <Show when={next('growth') != null}><Kv k={`Growth, prices ’${String(year()).slice(2)}`} v={`${change(next('growth'), 1)}, ${change(next('prices'), 1)}`} ink="calc" title="Forecast of the International Monetary Fund" go={() => { setMarketView('lands'); setPage('markets') }} /></Show>
       <Show when={!m() && !policy()?.[p.iso] && !x()}><p class="dim">{purse() ? 'No list tells about its money.' : 'Not received yet'}</p></Show>
+    </Tile>
+  )
+}
+
+/** Who governs here, or what changed lately in the governments of the world. */
+export function PoliticsTile() {
+  const iso = theatre
+  const lead = () => leader(iso())
+  const soon = createMemo(() => { const d = new Date(now() * 1000).toISOString().slice(0, 10); return (elections() ?? []).filter((e) => e.next && e.next >= d && (!iso() || e.iso3 === iso())).sort((a, b) => a.next!.localeCompare(b.next!)) })
+  const fresh = createMemo(() => Object.keys(leaders() ?? {}).flatMap((k) => { const x = leader(k); return x?.since ? [{ k, x }] : [] }).sort((a, b) => b.x.since!.localeCompare(a.x.since!)).slice(0, 3))
+  const free = () => Object.entries(living() ?? {}).filter(([k, c]) => k !== 'WLD' && REGIMES.indexOf(c.words?.regime?.v as (typeof REGIMES)[number]) >= 2).length
+  const go = () => setPage('politics')
+  return (
+    <Tile name="Politics" page="politics">
+      <Show when={iso()} fallback={
+        <>
+          <For each={fresh()} fallback={<p class="dim">{absent('Nothing here.', 'leaders')}</p>}>{(f) => <Kv k={`New in ${countryName(f.k)}`} v={f.x.name} title={`${f.x.role}, since ${utcDay(dayAt(f.x.since!), true)}`} go={go} />}</For>
+          <Kv k="Democracies" v={free() ? `${free()} countries` : '–'} title="Electoral and liberal democracies by the measure of V-Dem" go={go} />
+          <Show when={soon()[0]}>{(e) => <Kv k={`Votes next, ${countryName(e().iso3)}`} v={due(e().next!)} title={e().chamber} go={go} />}</Show>
+        </>
+      }>
+        <Kv k={lead()?.role ?? 'Led by'} v={lead()?.name ?? '–'} go={go} />
+        <Kv k="In office" v={lead()?.since ? tenure(lead()!.since!, now()) : '–'} go={go} />
+        <Kv k="Party" v={lead()?.party || '–'} title={lead()?.party} go={go} />
+        <Kv k="V-Dem calls it" v={regime(iso()!)?.v ?? '–'} title="By the measure of V-Dem" go={go} />
+        <Kv k="Next election" v={soon()[0] ? due(soon()[0].next!) : '–'} title={soon()[0]?.chamber} go={go} />
+      </Show>
+    </Tile>
+  )
+}
+
+export function CultureTile(p: { iso: string }) {
+  const n = () => nations()?.[p.iso], first = (l?: { text?: string; of?: [string, number][] }) => (l?.of?.[0] ? `${l.of[0][0]} ${num(l.of[0][1])}%` : l?.text?.split(/[,;(]/)[0].trim() || '–'), go = () => setPage('culture')
+  const count = (l?: { iso3: string[] }[]) => (l ? num(l.filter((x) => x.iso3.includes(p.iso)).length) : '–')
+  return (
+    <Tile name="Culture" page="culture">
+      <Kv k="Largest people" v={first(n()?.peoples)} title={n()?.peoples?.text} go={go} /><Kv k="Language" v={first(n()?.tongues)} title={n()?.tongues?.text} go={go} /><Kv k="Religion" v={first(n()?.faiths)} title={n()?.faiths?.text} go={go} />
+      <Kv k="World Heritage" v={count(heritage()?.sites)} go={go} /><Kv k="Living traditions" v={count(heritage()?.customs)} go={go} />
+    </Tile>
+  )
+}
+
+export function LifeTile(p: { iso: string }) {
+  const rows = createMemo(() => outstanding(p.iso, [...HABITS, ...HEALTH].map((f) => f.key), 5))
+  return (
+    <Tile name="What sets it apart" page="life">
+      <For each={rows()} fallback={<p class="dim">{absent('Close to the middle of the world in everything that is measured.', 'habits')}</p>}>{(r) => <Kv k={<>{r.share > 0.5 ? '▲' : '▼'} {r.fact.name}</>} v={r.fact.show(r.v)} title={`${r.fact.about}. The middle of the world is ${r.fact.show(r.middle)}`} go={() => setPage('life')} />}</For>
+    </Tile>
+  )
+}
+
+/** On whom the world depends, or what a country grows and sells more than others. */
+export function SupplyTile() {
+  const tight = createMemo(() => [...(goods()?.of ?? [])].sort((a, b) => firstOf(b, 1) - firstOf(a, 1)).slice(0, 5))
+  const own = createMemo(() => {
+    const iso = theatre()
+    if (!iso) return []
+    const a = (goods()?.of ?? []).flatMap((g) => { const i = g.out.iso3.indexOf(iso); return i < 0 ? [] : [{ name: `${g.name} sold`, share: (g.out.v[i] / g.out.total) * 100, how: 'of world exports', page: 'supply' as const }] })
+    const b = (harvests() ?? []).flatMap((h) => { const s = shareOf(h, iso); return s ? [{ name: `${h.name} grown`, share: s.share, how: 'of the world’s harvest', page: 'food' as const }] : [] })
+    return [...a, ...b].sort((x, y) => y.share - x.share).slice(0, 5)
+  })
+  return (
+    <Tile name={theatre() ? 'What it gives the world' : 'Who supplies the world'} page="supply">
+      <Show when={theatre()} fallback={<For each={tight()} fallback={<p class="dim">{absent('Nothing here.', 'goods')}</p>}>{(g) => <Kv k={g.name} v={`${countryName(g.out.iso3[0])} ${num(firstOf(g, 1))}%`} title={`Its part of all exports in ${goods()!.year}`} go={() => setPage('supply')} />}</For>}>
+        <For each={own()} fallback={<p class="dim">{absent('Nothing here.', 'harvests')}</p>}>{(x) => <Kv k={x.name} v={`${x.share < 0.1 ? '<0.1' : num(x.share, 1)}%`} title={x.how} go={() => setPage(x.page)} />}</For>
+      </Show>
     </Tile>
   )
 }

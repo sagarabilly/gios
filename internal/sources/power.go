@@ -203,7 +203,14 @@ func fetchSMARD(ctx context.Context, env *Env) ([]PowerGrid, error) {
 	monday := time.Date(now.Year(), now.Month(), now.Day()-(int(now.Weekday())+6)%7, 0, 0, 0, 0, berlin)
 	all := map[string]map[int64]float64{}
 	for code := range german {
-		r, err := env.HTTP.Get(ctx, egress.Req{URL: fmt.Sprintf("https://www.smard.de/app/chart_data/%s/DE/%s_DE_quarterhour_%d.json", code, code, monday.UnixMilli()), Fresh: true, Timeout: 20 * time.Second})
+		get := func() (*egress.Resp, error) {
+			return env.HTTP.Get(ctx, egress.Req{URL: fmt.Sprintf("https://www.smard.de/app/chart_data/%s/DE/%s_DE_quarterhour_%d.json", code, code, monday.UnixMilli()), Fresh: true, Timeout: 20 * time.Second})
+		}
+		r, err := get()
+		if len(all) == 0 && r != nil && r.Status == 404 { // the file of a new week sometimes comes a day late
+			monday = monday.AddDate(0, 0, -7)
+			r, err = get()
+		}
 		if err != nil {
 			return nil, err
 		}

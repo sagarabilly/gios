@@ -196,8 +196,8 @@ func TestPausesAreHonoured(t *testing.T) {
 		t.Errorf("after the pause: %d calls, %v", f.calls, err)
 	}
 	for after, want := range map[string]time.Duration{
-		"": 5 * time.Minute, "0": 30 * time.Second, "600": 10 * time.Minute, "99999999": 24 * time.Hour, "-5": 30 * time.Second, "soon": 5 * time.Minute,
-		clock.Add(time.Hour).Format(http.TimeFormat): time.Hour, clock.Add(-time.Hour).Format(http.TimeFormat): 30 * time.Second,
+		"": 5 * time.Minute, "0": 5 * time.Second, "600": 10 * time.Minute, "99999999": 24 * time.Hour, "-5": 5 * time.Second, "soon": 5 * time.Minute,
+		clock.Add(time.Hour).Format(http.TimeFormat): time.Hour, clock.Add(-time.Hour).Format(http.TimeFormat): 5 * time.Second,
 	} {
 		if got := pauseFor(after, clock); got != want {
 			t.Errorf("Retry-After %q: %v, want %v", after, got, want)
@@ -361,5 +361,17 @@ func TestDeadConnectionIsReplaced(t *testing.T) {
 	}
 	if _, err := get(); err != nil {
 		t.Errorf("still on the dead connection: %v", err)
+	}
+}
+
+// TestShortErrors: what went wrong is shown to people, and the question is not.
+func TestShortErrors(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	c := New()
+	c.HTTP.Transport = roundTrip(func(*http.Request) (*http.Response, error) { return nil, errors.New("connection lost") })
+	defer cancel()
+	_, err := c.Get(ctx, Req{URL: "https://query.wikidata.org/sparql?query=" + strings.Repeat("x", 4000), Fresh: true})
+	if err == nil || err.Error() != `Get "query.wikidata.org": connection lost` {
+		t.Errorf("%.200v", err)
 	}
 }

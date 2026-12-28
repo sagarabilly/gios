@@ -64,4 +64,4 @@ They use the Edge or Chrome that is installed and download no browser of their o
 
 1. Change the version in `internal/api/more.go` and `web/package.json`, and describe it in `CHANGELOG.md`.
 2. Run `node tools/icon.mjs`, `node tools/notices.mjs` and the build with `-Test`.
-3. Commit, then push a tag such as `v3.0.0`. GitHub tests and builds the program and publishes it with its checksum.
+3. Commit, then push a tag such as `v4.0.0`. GitHub tests and builds the program and publishes it with its checksum.

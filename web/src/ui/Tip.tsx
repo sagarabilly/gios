@@ -11,8 +11,10 @@ import { ALARM, pace, rowOf, sky as fleet } from '../lib/sky'
 import { distance, EARTH_KM } from '../lib/sphere'
 import type { Globe, Target } from '../globe/globe'
 import { Tide } from '../pages/Closer'
-import { activeAll, boot, cityNow, countryName, data, layers, now, stats, theatre, time } from '../state'
+import { activeAll, boot, cityNow, countryName, data, layers, now, living, stats, theatre, time } from '../state'
 import { factOf } from '../lib/facts'
+import { capacity, SITE_KIND } from '../lib/nations'
+import { isWord, WORDS } from '../lib/shading'
 import { Glyph, Key, Out } from './bits'
 import { NumberLine } from './safe'
 
@@ -39,7 +41,7 @@ export function Tip(p: { t: Target; globe: Globe | null }) {
         {(t) => {
           const iso = () => boot()?.ids[t().id]
           const n = createMemo(() => activeAll().filter((e) => e.iso3 === iso() && e.level >= 1).length)
-          const fact = () => { const f = factOf(layers.shade), v = f && stats()?.[iso() ?? '']?.facts[f.key]; return f && (v ? `${f.name} ${f.show(v.v)} (${v.y})` : `${f.name}: no figure`) }
+          const fact = () => { if (isWord(layers.shade)) { const w = living()?.[iso() ?? '']?.words?.[layers.shade]; return `${WORDS[layers.shade].name}: ${w ? w.v.toLowerCase().replace('religiously unaffiliated', 'no religion') : 'not told'}` } const f = factOf(layers.shade), v = f && stats()?.[iso() ?? '']?.facts[f.key]; return f && (v ? `${f.name} ${f.show(v.v)} (${v.y})` : `${f.name}: no figure`) }
           return (
             <>
               <b>{countryName(iso())}</b>
@@ -86,6 +88,8 @@ export function Tip(p: { t: Target; globe: Globe | null }) {
         }}
       </Match>
       <Match when={is(p.t, 'wxship') && p.globe?.wxships}>{(w) => { const i = () => (p.t as Extract<Target, { type: 'wxship' }>).i; return <><b>Ship that measures the weather</b><div class="dim">{aboard(w(), i()).slice(0, 3).map(([n, v]) => `${n.toLowerCase()} ${v}`).join(', ') || 'no measurements'}</div><div class="go">Click for all of them</div></> }}</Match>
+      <Match when={is(p.t, 'works') && p.globe?.works}>{(w) => { const i = () => (p.t as Extract<Target, { type: 'works' }>).i, k = () => w().kinds[w().kind[i()]]; return <><b>{w().name[i()]}</b> <span class="dim">{countryName(w().iso3[i()])}</span><div>{[k(), capacity(k(), w().cap[i()])].filter(Boolean).join(', ')}</div><Show when={w().co2[i()]}><div class="dim">About {num(w().co2[i()])} t of CO₂ in {w().year}</div></Show><div class="go">Click for more</div></> }}</Match>
+      <Match when={is(p.t, 'site')}>{(t) => <><b>{t().site.name}</b><div class="dim">World Heritage since {t().site.year}, {SITE_KIND[t().site.kind].toLowerCase()}</div><Show when={t().site.danger}><div class="l2">in danger</div></Show><div class="go">Click for more</div></>}</Match>
       <Match when={is(p.t, 'harbour') && p.globe?.harbours}>{(h) => { const i = () => (p.t as Extract<Target, { type: 'harbour' }>).i; return <><b>{h().name[i()]}</b> <span class="dim">{countryName(h().iso3[i()])}</span><div>{num(h().week[i()])} ships in 7 days, usually {num(h().usual[i()])}{h().usual[i()] >= 7 ? `, ${change((h().week[i()] / h().usual[i()] - 1) * 100, 0)}` : ''}</div><div class="go">Click for what it handles</div></> }}</Match>
       <Match when={is(p.t, 'strait')}>{(t) => <><b>{t().strait.name}</b><div>{num(lately(t().strait.n), 1)} ships a day, usually {num(t().strait.usual, 1)}<span class={empty(t().strait) ? 'l2' : 'dim'}>, {change((against(t().strait) - 1) * 100, 0)}</span></div><div class="go">Click for the past three months</div></>}</Match>
       <Match when={is(p.t, 'exchange')}>{(t) => <><b>{t().exchange.name}</b> <span class="dim">{t().exchange.city}</span><div class={trading(t().exchange, now()).open ? 'good' : 'dim'}>{trading(t().exchange, now()).open ? 'Trading' : 'Closed'}, {bell(t().exchange, now())}</div></>}</Match>

@@ -354,7 +354,7 @@ function World() {
         <Show when={supply()?.length}><TimeChart title="Pressure on supply chains" height={92} gap={70 * 86400} from={supply()![0][0]} to={now()} tracks={[{ name: 'Index', pts: supply()! }]} fmt={(v) => signed(v, 2)} refs={[{ v: 0, label: 'usual' }]} note="Above zero, freight costs more and deliveries take longer than usual. Federal Reserve Bank of New York." /></Show>
       </div>
       <Show when={food()}>{(f) => (
-        <TimeChart title="World food prices" height={124} from={f().t[0]} to={now()} fmt={(v) => num(v, 1)} refs={[{ v: 100, label: '' }]}
+        <TimeChart title="World food prices" height={124} from={Math.max(f().t[0], now() - 7 * 31556952)} to={now()} fmt={(v) => num(v, 1)} refs={[{ v: 100, label: '' }]}
           tracks={([['all', 'All'], ['cereals', 'Cereals'], ['oils', 'Oils'], ['dairy', 'Dairy'], ['meat', 'Meat'], ['sugar', 'Sugar']] as const).map(([k, name], i) => ({ name, pts: pairs(f(), k), ink: i ? pen.kinds[i - 1] : undefined }))} note={`FAO Food Price Index, ${utcDay(f().t.at(-1)!, true).replace(/^\d+ /, '')}. 100 is the average of 2014 to 2016. A new month appears in the first week of the next.`} />
       )}</Show>
       <section>

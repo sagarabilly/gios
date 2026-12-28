@@ -158,6 +158,12 @@ var Allow = map[string]Rule{
 	"www.canvastatus.com":              {time.Second, 0, 4, "Canva", "how its service is doing"},
 	"status.epicgames.com":             {time.Second, 0, 4, "Epic Games", "how its service is doing"},
 	"eyes.nasa.gov":                    {time.Second, 0, 2, "NASA Deep Space Network", "contact with spacecraft"},
+	"query.wikidata.org":               {3 * time.Second, 0, 16, "Wikidata", "leaders, factories"},
+	"api.data.ipu.org":                 {2 * time.Second, 0, 24, "Inter-Parliamentary Union", "elections to parliaments"},
+	"ourworldindata.org":               {400 * time.Millisecond, 0, 8, "Our World in Data", "how people live, harvests"},
+	"data.unesco.org":                  {2 * time.Second, 0, 32, "UNESCO", "world heritage and traditions"},
+	"comtradeapi.un.org":               {3 * time.Second, 400, 8, "United Nations Comtrade", "trade by goods and partner"},
+	"api.climatetrace.org":             {time.Second, 0, 16, "Climate TRACE", "works, factories and mines"},
 	"feeds.bbci.co.uk":                 {time.Second, 0, 4, "BBC", "headlines"},
 	"www.aljazeera.com":                {time.Second, 0, 4, "Al Jazeera", "headlines"},
 	"www.theguardian.com":              {time.Second, 0, 4, "The Guardian", "headlines"},
@@ -208,7 +214,7 @@ func pauseFor(after string, now time.Time) time.Duration {
 	} else if t, err := http.ParseTime(after); err == nil {
 		wait = t.Sub(now)
 	}
-	return max(30*time.Second, min(wait, 24*time.Hour))
+	return max(5*time.Second, min(wait, 24*time.Hour))
 }
 
 // Check applies the allowlist to a URL.
@@ -429,6 +435,9 @@ func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
 			c.mu.Lock()
 			h.usage.Cost = max(0, h.usage.Cost-cost)
 			c.mu.Unlock()
+		}
+		if e := (*url.Error)(nil); errors.As(err, &e) { // some questions are thousands of characters long
+			e.URL = u.Hostname()
 		}
 		return nil, err
 	}

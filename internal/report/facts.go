@@ -199,6 +199,7 @@ func gather(ctx context.Context, h *hub.Hub, env *sources.Env, now int64) []Fact
 	p.fires(ctx)
 	p.space(ctx)
 	p.society()
+	p.governments()
 	p.trade()
 	p.links()
 	p.ahead()

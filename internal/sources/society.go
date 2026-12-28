@@ -896,6 +896,16 @@ var indicators = []struct{ code, key string }{
 	{"EG.ELC.ACCS.ZS", "electricity"}, {"IT.NET.USER.ZS", "internet"}, {"SH.MED.BEDS.ZS", "beds"}, {"AG.LND.TOTL.K2", "area"}, {"AG.LND.FRST.ZS", "forest"}, {"EN.ATM.PM25.MC.M3", "pm25"},
 	{"SH.H2O.BASW.ZS", "water"}, {"SH.STA.BASS.ZS", "sanitation"}, {"SE.ADT.LITR.ZS", "literacy"}, {"EN.GHG.CO2.PC.CE.AR5", "co2"}, {"SH.MED.PHYS.ZS", "doctors"}, {"VC.IHR.PSRC.P5", "homicide"},
 	{"EG.FEC.RNEW.ZS", "renewable"}, {"SI.POV.DDAY", "poverty"}, {"SI.POV.GINI", "gini"}, {"SH.XPD.CHEX.GD.ZS", "health"}, {"MS.MIL.XPND.GD.ZS", "military"}, {"IT.CEL.SETS.P2", "mobiles"},
+	// Food and farming
+	{"NV.AGR.TOTL.ZS", "farming"}, {"SL.AGR.EMPL.ZS", "farmers"}, {"AG.LND.ARBL.ZS", "arable"}, {"AG.YLD.CREL.KG", "yield"}, {"AG.CON.FERT.ZS", "fertiliser"}, {"TM.VAL.FOOD.ZS.UN", "foodIn"},
+	{"TX.VAL.FOOD.ZS.UN", "foodOut"}, {"SN.ITK.DEFC.ZS", "hunger"}, {"SN.ITK.MSFI.ZS", "unsure"},
+	// Industry and trade
+	{"NV.IND.MANF.ZS", "making"}, {"NV.IND.MANF.CD", "madeValue"}, {"SL.IND.EMPL.ZS", "workers"}, {"TX.VAL.MANF.ZS.UN", "madeOut"}, {"TX.VAL.TECH.CD", "highTech"}, {"NE.TRD.GNFS.ZS", "openness"}, {"LP.LPI.OVRL.XQ", "logistics"},
+	// Health and habits
+	{"SH.STA.OWAD.ZS", "overweight"}, {"SH.PRV.SMOK", "smoking"}, {"SH.ALC.PCAP.LI", "alcohol"}, {"SH.STA.DIAB.ZS", "diabetes"}, {"SH.STA.SUIC.P5", "suicide"}, {"SH.STA.TRAF.P5", "traffic"}, {"SH.IMM.MEAS", "measles"},
+	{"SH.STA.MMRT", "maternal"}, {"SH.DYN.NCOM.ZS", "chronic"}, {"SP.DYN.SMAM.FE", "brides"}, {"SP.ADO.TFRT", "teens"},
+	// Politics
+	{"SG.GEN.PARL.ZS", "womenSeats"},
 }
 
 // Fact is one country statistic with the year it describes.

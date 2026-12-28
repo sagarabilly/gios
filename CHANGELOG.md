@@ -1,5 +1,34 @@
 # Changelog
 
+## 4.0.0 (29 December 2026)
+
+What countries are like: who governs, who lives there, how they live, and what they grow, make and sell.
+
+### New pages
+
+- **Politics**: who leads each of 197 countries and since when, kinds of government, parliaments with their parties, elections of the past and coming months, and figures such as voter turnout and corruption.
+- **Culture**: peoples, languages and religions, 1,271 World Heritage places on the globe, and 903 living traditions.
+- **Life**: health and habits, from working hours to smoking, alcohol and trust, always beside the middle of all countries. "What sets it apart" lists the figures in which a country lies closest to either end.
+- **Food**: world food prices since 1990, who grows 21 kinds of food, what people eat, and hunger.
+- **Industry**: about 8,000 steel works, refineries, cement plants, mines, factories and shipyards on the globe, with their size where it is known.
+- **Supply**: who sells and who buys 36 kinds of goods, from chips to wheat, how much depends on a few sellers, and the trade of any country by kind and by partner.
+- **Compare**: countries side by side in all figures.
+
+### Everywhere
+
+- The search finds leaders, foods, goods, figures, World Heritage places and works.
+- The view of a country names its leader and opens each of the new pages. The overview has new tiles for them.
+- The daily report names new leaders and elections of the past week.
+- The globe can be painted by every new figure, by kind of government and by largest religious group.
+- 28 more yearly figures from the World Bank.
+
+### Corrected
+
+- After a refusal GIOS now waits as long as the source asks, at least five seconds. Before it always waited half a minute or more.
+- The food price chart had only six years.
+- The Planet page could not be drawn if one of its two temperature records had not arrived.
+- Power in Germany stopped on Mondays if the file of the new week came late.
+
 ## 3.0.0 (27 December 2026)
 
 Everything that moves: aircraft, ships, prices and power. Any country can join the list, and there are nine looks.

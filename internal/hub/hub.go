@@ -132,7 +132,8 @@ func (h *Hub) Load(ctx context.Context) error {
 var blobNames = []string{"fires", "gfs", "aurora", "cities", "kp-forecast", "solar", "cme", "neo", "satellites", "stats", "fx", "flights", "clouds", "sun",
 	"metar", "airports", "sigmet", "faa", "buoys", "gauges", "co2", "ch4", "ice", "nino", "warming", "volcanoes", "cameras", "epic", "launches", "outlook27", "regions", "kev", "wiki", "advice", "displaced",
 	"quotes", "fxnow", "exchanges", "yields", "debt", "policy", "outlook", "months", "food", "supply", "business",
-	"ships", "wxships", "straits", "ports", "trade", "disruptions", "portcalls", "borders", "waterways", "alarms", "military", "power", "services", "dsn"}
+	"ships", "wxships", "straits", "ports", "trade", "disruptions", "portcalls", "borders", "waterways", "alarms", "military", "power", "services", "dsn",
+	"leaders", "elections", "habits", "heritage", "harvests", "goods", "plants"}
 
 // forms counts how often the form of a stored data set has changed. What an
 // older version has stored is mended, if it can be. Otherwise it is left

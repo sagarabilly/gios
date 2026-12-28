@@ -108,6 +108,8 @@ export class Hud {
     else if (h?.type === 'ship') { const i = g.hulls?.id.indexOf(h.id) ?? -1; if (i >= 0) this.ring(vec(...g.shipAt(i)), pen.cyan, 12) }
     else if (h?.type === 'wxship') this.ring(vec(g.wxships!.lat[h.i], g.wxships!.lon[h.i]), pen.cyan, 10)
     else if (h?.type === 'harbour') this.ring(vec(g.harbours!.lat[h.i], g.harbours!.lon[h.i]), pen.cyan, 6 + Math.sqrt(g.harbours!.year[h.i]) * 0.05)
+    else if (h?.type === 'works') this.ring(vec(g.works!.lat[h.i], g.works!.lon[h.i]), pen.cyan, 9)
+    else if (h?.type === 'site') this.ring(vec(h.site.lat, h.site.lon), pen.cyan, 10)
     else if (h?.type === 'strait') this.ring(vec(h.strait.lat, h.strait.lon), pen.cyan, 12)
     else if (h?.type === 'exchange') this.ring(vec(h.exchange.lat, h.exchange.lon), pen.cyan, 9)
     else if (h?.type === 'grid') { const d = this.donuts.find((x) => x.grid.id === h.grid.id); if (d) { c.strokeStyle = pen.cyan; c.lineWidth = 1.5; c.beginPath(); c.arc(d.x, d.y, d.r + 4, 0, 7); c.stroke() } }

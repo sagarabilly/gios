@@ -18,6 +18,13 @@ import { Timeline } from './ui/Timeline'
 import { About } from './pages/About'
 import { Alerts } from './pages/Alerts'
 import { Evidence } from './pages/Evidence'
+import { Politics } from './pages/Politics'
+import { Culture } from './pages/Culture'
+import { Life } from './pages/Life'
+import { Food } from './pages/Food'
+import { Supply } from './pages/Supply'
+import { Industry } from './pages/Industry'
+import { Compare } from './pages/Compare'
 import { Fire } from './pages/Fire'
 import { Flights } from './pages/Flights'
 import { Flying } from './pages/Flying'
@@ -40,7 +47,7 @@ import { Weather } from './pages/Weather'
 
 const SCREENS: Record<Page, () => JSX.Element> = {
   overview: Overview, alerts: Alerts, links: Links, seismic: Seismic, weather: Weather, fire: Fire, flights: Flights, flying: Flying, shipping: Shipping, planet: Planet, space: Space, society: Society,
-  markets: Markets, power: Power, networks: Networks, guide: Guide, radio: Radio, report: Report, log: Log, system: System, about: About,
+  politics: Politics, culture: Culture, life: Life, food: Food, industry: Industry, supply: Supply, compare: Compare, markets: Markets, power: Power, networks: Networks, guide: Guide, radio: Radio, report: Report, log: Log, system: System, about: About,
 }
 /** Instrument pages get more room; the globe gives way. */
 const width = (p: Page) => (p === 'alerts' ? '400px' : p === 'overview' || p === 'report' || p === 'radio' || p === 'about' ? '580px' : '640px')

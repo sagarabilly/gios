@@ -17,7 +17,7 @@ export function Planet() {
   const warm = data<Warming>('warming')
   const nino = data<Nino[]>('nino')
   const ice = data<{ n?: Ice; s?: Ice }>('ice')
-  const year = () => warm()?.years.at(-1)
+  const year = () => warm()?.years?.at(-1)
   const before = () => { const d = co2()?.days, t = d?.at(-1)?.[0]; return t ? d!.findLast((x) => x[0] <= t - YEAR + 5 * 86400) : undefined }
   const phase = () => { const a = nino()?.at(-1)?.a; return a === undefined ? '' : a >= 0.5 ? (a >= 2 ? 'very strong El Niño range' : 'El Niño range') : a <= -0.5 ? 'La Niña range' : 'neutral' }
   return (

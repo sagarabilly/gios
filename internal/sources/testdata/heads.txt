@@ -1,0 +1,167 @@
+==Member states==
+{{sticky header}}
+{|class="wikitable sortable plainrowheaders sticky-header" style="line-height:1.3em; max-width:1200px"
+|-
+!width="20%" |[[List of sovereign states|State]]
+!width="40%" |[[Head of state]]
+!width="40%" |[[Head of government]]
+|-
+!scope="row" rowspan=4 |{{flag|Andorra}}
+|[[Co-princes of Andorra|Episcopal Co-Prince]] – [[Josep-Lluís Serrano Pentinat]]
+|rowspan=4 {{success |align=left |[[List of heads of government of Andorra|Prime Minister]] – [[Xavier Espot Zamora]]}}
+|-
+|{{small|[[List of representatives of the co-princes of Andorra|Episcopal Personal Representative]] – [[Eduard Ibáñez]]}}
+|-
+|[[Co-princes of Andorra|French Co-Prince]] – [[Emmanuel Macron]]{{efn |name=FR |The [[President of France]] and the French Co-Prince of Andorra are positions held by the same person.}}
+|-
+|{{small|[[List of representatives of the co-princes of Andorra|French Personal Representative]] – [[Frédéric Rose]]}}
+|-
+!scope="row" rowspan=2 |{{flag|Antigua and Barbuda}}
+|[[Monarchy of Antigua and Barbuda|King]] – [[Charles III]]{{efn |name=CIIIR |Charles III is separately and equally monarch of 15 sovereign states known collectively as the [[Commonwealth realm]]s. In each of these states (with the exception of the [[United Kingdom]], where he resides), he is represented at the national level by a [[governor-general]].}}
+|rowspan=2 {{success |align=left |[[Prime Minister of Antigua and Barbuda|Prime Minister]] – [[Gaston Browne]]}}
+|-
+|{{small|[[Governor-General of Antigua and Barbuda|Governor-General]] – [[Rodney Williams]]}}
+|-
+!rowspan=3<!-- 4 --> scope="row" |{{flag|Bosnia and Herzegovina}}
+|colspan=2 {{operational |{{small|Acting [[High Representative for Bosnia and Herzegovina|High Representative]] – [[Louis Crishock]]{{efn |The high representative is an international civilian overseer of the [[Dayton Agreement]] with authority to dismiss elected and non-elected officials and enact legislation.}}}}}}
+<!-- |-
+|colspan=2 align="center" |''High Representative-designate – TBD'' -->
+|-
+|{{success |[[Presidency of Bosnia and Herzegovina|Presidency]]{{efn |The three-member Bosnian presidency is the head of state collectively.}}}}
+|rowspan=2 |[[Chairman of the Council of Ministers of Bosnia and Herzegovina|Chairwoman of the Council of Ministers]] – [[Borjana Krišto]]
+|-
+|align="center" |{{small|[[List of members of the Presidency of Bosnia and Herzegovina|Members]]: 
+{{flatlist |class=inline}} 
+*[[Željka Cvijanović]] (Serb member and [[Chairman of the Presidency of Bosnia and Herzegovina|Chairwoman]])
+*[[Denis Bećirović]] (Bosniak member)
+*[[Darijana Filipović]] (Croat member)
+{{endflatlist}}}}
+|-
+!scope="row" |{{flag|Brunei}}
+|{{success |align=left |[[Sultan of Brunei|Sultan]]}} – [[Hassanal Bolkiah]]
+|[[Prime Minister of Brunei|Prime Minister]] – Hassanal Bolkiah
+|-
+!scope="row" rowspan=2 |{{flag|China}}
+|colspan=2 {{operational |[[General Secretary of the Chinese Communist Party|General Secretary of the Communist Party]] – [[Xi Jinping]]}}
+|-
+|[[President of China|President]] – Xi Jinping{{efn |Constitutionally the President of China is only the [[List of state representatives of the People's Republic of China|state representative]] and not head of state but the two roles are functionally the same.}}
+|{{success |align=left |[[Premier of China|Premier]] – [[Li Qiang]]}}
+|-
+!scope="row" |{{flag|Haiti}}
+|{{success |align=left |[[President of Haiti|President]] – ''Vacant''{{efn |Duties temporarily exercised by the [[Cabinet of Haiti|Council of Ministers]].}}}}
+|{{operational |align=left |{{small|Acting [[Prime Minister of Haiti|Prime Minister]] – [[Alix Didier Fils-Aimé]]}}}}
+|-
+!scope="row" |{{flag|Indonesia}}
+|colspan=2 {{success |[[President of Indonesia|President]] – [[Prabowo Subianto]]}}
+|-
+!scope="row" rowspan=2 |{{flag|Iran}}
+|colspan=2 {{success |[[Supreme Leader of Iran|Supreme Leader]]{{efn |Head of Executive and ''[[de facto]]'' [[head of state]].<ref name="auto">Constitution of the Islamic Republic of Iran, Chapter IX, Article 113</ref><ref>{{cite web |url=https://opil.ouplaw.com/display/10.1093/law:epil/9780199231690/law-9780199231690-e1418|title=Head of State|author=Sir Arthur Watts & Joanne Foakes|publisher=Oxford Public International Law|publication-date=July 2023|access-date=22 April 2026}}</ref><ref>{{cite web |url=https://constituteproject.org/constitution/Iran_1989#s459|title=Articles 125 & 128, Constitution of the Islamic Republic of Iran|publisher=The Constitute Project|access-date=22 April 2026}}</ref><ref>{{cite web |url=https://www.pbs.org/wgbh/pages/frontline/shows/tehran/inside/govt.html|title=Terror and Tehran:The Structure of Power in Iran|publisher=Frontline PBS|publication-date=2 May 2002|access-date=22 April 2026}}</ref><ref>{{cite web |url=https://www.cfr.org/reports/leadership-transition-in-iran|title=After Khamenei: Planning for Iran's Leadership Transition|publisher=Council on Foreign Relations|author=Suzanne Maloney|publication-date=February 2026|access-date=22 April 2026}}</ref>}} – [[Mojtaba Khamenei]]}}
+|-
+|colspan=2 align="center" |[[President of Iran|President]]{{efn |Acting Head of the Executive Branch except in matters directly related to the Supreme Leader.<ref name="auto"/><ref>{{cite web |url=https://www.un.org/dgacm/sites/www.un.org.dgacm/files/Documents_Protocol/hspmfmlist.pdf |title=Heads of State, Heads of Government, and Ministers for Foreign Affairs |publisher=United Nations|access-date=8 April 2023}}</ref><ref>{{cite web |url=https://www.unitedagainstnucleariran.com/supreme-leader/background-role-of-supreme-leader|title=Background: Role of the Supreme Leader|website=Unitedagainstnucleariran.com|access-date=9 June 2026}}</ref>}} – [[Masoud Pezeshkian]]
+|-
+!rowspan=3 scope="row" |{{flag|San Marino}}
+|rowspan=3 |[[Captains Regent]] – [[Gerardo Giovagnoli]] and [[William Casali]]
+|{{success |[[Congress of State]]}}
+|-
+|{{operational |{{small|[[Luca Beccari]] ([[San Marino Secretary of State for Foreign and Political Affairs|Secretary for Foreign and Political Affairs]])}}}}{{efn |Secretary of State for Foreign and Political Affairs is often considered ''de facto'' head of government but this is not constitutionally defined.}}
+|-
+|{{smalldiv|1={{Collapsible list
+|title=Other members:
+|hlist=true
+|frame_style=max-width:400px;
+|list_style=text-align:center;
+|title_style=font-weight:normal;
+|1=[[Andrea Belluzzi]] |2=[[Marco Gatti]] |3=[[Rossano Fabbri]] |4=[[Matteo Ciacci]] |5=[[Federico Pedini Amati]] |6=[[Massimo Andrea Ugolini]] |7=[[Teodoro Lonfernini]] |8=[[Alessandro Bevitori]] |9=[[Stefano Canti]]}}}}
+|-
+!rowspan=3 scope="row" |{{flag|Sudan}} ([[Transitional Sovereignty Council|TSC]])
+|{{success |{{small|[[Transitional Sovereignty Council]]}}{{efn |The Transitional Sovereignty Council is the collective head of state of Sudan per the [[2019 Draft Constitutional Declaration]]. While the council was intended to be a [[unity government]] incorporating civilian and military elements that used [[consensus decision-making]], Chairman Abdel Fattah al-Burhan, who is also Commander-in-Chief of the [[Sudanese Armed Forces]], has monopolized power.<ref>{{cite web |title=Sudan's Constitution of 2019 |url=https://www.constituteproject.org/constitution/Sudan_2019.pdf?lang=en |access-date=23 March 2023}}</ref><ref>{{cite web |title=Sudan's reinstated PM Hamdok promises a path to democracy |url=https://www.aljazeera.com/news/2021/11/22/sudans-reinstated-pm-hamdok-promises-a-path-to-democracy |access-date=22 March 2023 |work=[[Al Jazeera English|Al Jazeera]] |date=22 November 2021 |quote=The 14-point deal between Hamdok and the military, signed in the presidential palace in Khartoum on Sunday, also provides for the release of all political prisoners detained during the coup and stipulates that a 2019 constitutional declaration be the basis for a political transition, according to details read out on state television.}}</ref><ref>{{cite web |last1=Olewe |first1=Dickens |title=Mohamed 'Hemeti' Dagalo: Top Sudan military figure says coup was a mistake |url=https://www.bbc.com/news/world-africa-64704858 |access-date=23 March 2023 |work=[[BBC News]] |date=20 February 2023}}</ref>}}}}
+|rowspan=3 |[[List of heads of government of Sudan|Prime Minister]] – [[Kamil Idris]]
+|-
+|{{operational |{{small|[[Abdel Fattah al-Burhan]] (President)}}}}
+|-
+|{{smalldiv|1={{Collapsible list
+|title=Other members:
+|hlist=true
+|frame_style=max-width:400px;
+|list_style=text-align:center;
+|title_style=font-weight:normal;
+|1=[[Malik Agar]] (Vice President) |2=[[Shams al-Din Kabbashi]] |3=[[Yasser al-Atta]] |4=[[Ibrahim Jaber]] |5=[[Salma Abdul Jabbar al-Mubarak]] |6=[[Salah al-Din Adam Tur]] |7=[[Abdullah Yahya Ahmed Hussein]] |8=[[Nawara Abu Muhammad Muhammad Taher]]}}
+}}
+|-
+!scope="row" rowspan=2 |{{flag|Switzerland}}
+|colspan=2 {{success |[[Federal Council (Switzerland)|Federal Council]]}}{{efn |The seven-member Swiss Federal Council is collectively head of state and government. As a party to the Council, the President serves solely in a ''[[Primus inter pares#Switzerland|primus inter pares]]'' capacity for one year.}}
+|-
+|colspan=2 align="center" |{{smalldiv|
+<!-- Ordered by seniority after Vice President -->
+{{Collapsible list
+|title=[[Federal Council (Switzerland)#Members|Members]]:
+|hlist=true
+|frame_style=max-width:400px;
+|list_style=text-align:center;
+|title_style=font-weight:normal;
+|[[Guy Parmelin]] ([[President of the Swiss Confederation|President]])
+|[[Ignazio Cassis]] ([[Vice President of Switzerland|Vice President]])
+|[[Karin Keller-Sutter]]
+|[[Albert Rösti]]
+|[[Élisabeth Baume-Schneider]]
+|[[Beat Jans]]
+|[[Martin Pfister]]
+<!-- |[[Marco Chiesa]] -->}}
+}}
+|-
+!scope="row" |{{flag|Thailand}}
+|[[Monarchy of Thailand|King]] – [[Vajiralongkorn]]
+|{{success |align=left |[[Prime Minister of Thailand|Prime Minister]] – [[Anutin Charnvirakul]]}}
+|-
+!scope="row" |{{flag|United Kingdom}}
+|[[Monarchy of the United Kingdom|King]] – [[Charles III]]{{efn |name=CIIIR}}
+|{{success |align=left |[[Prime Minister of the United Kingdom|Prime Minister]] – [[Andy Burnham]]}}
+|-
+!scope="row" rowspan=2 |{{flag|Venezuela}}
+|colspan=2 {{operational |{{small|Acting President – [[Delcy Rodríguez]]}}{{efn |[[United States Secretary of State]] [[Marco Rubio]] is also considered to be the ''de facto'' leader by some sources.<ref>{{cite web |last=Pager |first=Tyler |last2=Kurmanaev |first2=Anatoly |date=July 11, 2026 |title=How Marco Rubio Is Running Venezuela From Afar |url=https://www.nytimes.com/2026/07/11/us/politics/how-marco-rubio-runs-venezuela.html |access-date=July 12, 2026 |work=The New York Times |language=en-US |issn=0362-4331|quote=The secretary of state effectively controls Venezuela's finances, the distribution of its natural resources and its government. His grip on the country is a vivid manifestation of American power in the Trump era.}}</ref>}}}}
+|-
+|colspan=2 {{success |[[President of Venezuela|President]] – [[Nicolás Maduro]]{{efn |Maduro was [[2026 United States intervention in Venezuela|captured]] by the United States on 3 January 2026 and extracted from Venezuela. Since then, Rodríguez has been the acting president.}}}}
+|-
+!scope="row" |{{flag|Kosovo}}
+!scope="row" |{{flag|Serbia}}
+|[[President of Kosovo|President]] – [[Justina Shiroka Pula]]
+|{{success |align=left |[[Prime Minister of Kosovo|Prime Minister]] – [[Albin Kurti]]}}
+|-
+!scope="row" |{{flag|Taiwan}}
+!scope="row" |{{flag|China}}
+|{{success |align=left |[[President of the Republic of China|President]] – [[Lai Ching-te]]}}
+|[[Premier of Taiwan|Premier]] – [[Cho Jung-tai]]
+|}
+
+The following state controls its territory, but is not recognised by any UN member states.
+
+{{sticky header}}
+{|class="wikitable sortable plainrowheaders sticky-header" style="line-height:1.3em; max-width:1200px"
+|-
+!width="20%" |[[List of states with limited recognition|State]]
+!width="10%" |Also claimed by
+!width="35%" |[[Head of state]]
+!width="35%" |[[Head of government]]
+|-
+!scope="row" |{{flagdeco|Sudan}} [[Government of Peace and Unity]]
+!scope="row" |{{flag|Sudan}}
+|{{success |align=left |{{small|President of the Presidium of the Presidential Council – [[Hemedti]]}}}}
+|{{small|Transitional Prime Minister – [[Mohammed Hassan al-Ta'ishi]]}}
+|}
+
+This alternative government does not control its territory but is recognized as legitimate by at least one UN member state.
+
+{{sticky header}}
+{|class="wikitable sortable plainrowheaders sticky-header" style="line-height:1.3em; max-width:1200px"
+|-
+!width="20%" |Government
+!width="10%" |State
+!width="35%" |[[Head of state]]
+!width="35%" |[[Head of government]]
+|}
+==Alternative governments==
+{|
+|-
+!scope="row" |{{flag|Indonesia}}
+|colspan=2 {{success |[[President]] – [[Nobody Atall]]}}
+|}

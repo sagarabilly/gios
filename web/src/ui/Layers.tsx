@@ -2,14 +2,15 @@ import { createMemo, For, Match, Show, Switch } from 'solid-js'
 import type { Kind, Launch, Level, Straits } from '../lib/types'
 import { num, utc, utcDay } from '../lib/fmt'
 import { CATEGORIES, CATEGORY } from '../lib/flying'
-import { ECONOMY, FACTS, PEOPLE, SERVICES } from '../lib/facts'
+import { GROUPS } from '../lib/facts'
 import { KIND_ORDER } from '../lib/glyph'
 import { openNow } from '../lib/market'
 import { OVERLAYS } from '../lib/overlays'
 import { SOURCES } from '../lib/power'
 import { hush, KINDS, ships } from '../lib/sea'
 import { sky } from '../lib/sky'
-import type { Shading } from '../lib/shading'
+import { WORDS, type Shading } from '../lib/shading'
+import { TRADES } from '../lib/nations'
 import { FIELDS } from '../globe/globe'
 import {
   activeAll, asleep, data, dataAt, hours, inScope, kindInfo, kindOn, layers, live, minLevel, setHours, setKinds, setLayer, setMinLevel, setSetting, settings, toggleKind, WINDOWS, type Layers,
@@ -63,6 +64,8 @@ export function LayerSheet() {
         <Toggle k="harbours" name="Ports, straits" info="As large as their traffic, from IMF PortWatch" />
         <Toggle k="exchanges" name="Exchanges" info="Lit while they trade" />
         <Toggle k="grids" name="Power grids" info="What makes the electricity of a grid at this moment" />
+        <Toggle k="works" name="Works, mines" info="8,000 large works, factories and mines, larger where they give off more" />
+        <Toggle k="heritage" name="World Heritage" info="Places on UNESCO's list" />
       </div>
       <h3>Reference</h3>
       <div class="checks">
@@ -78,7 +81,8 @@ export function LayerSheet() {
       <select class="field wide" aria-label="Countries shaded by" onChange={(e) => setLayer('shade', e.currentTarget.value)}>
         <option value="" selected={!layers.shade}>No shading</option>
         <option value="advice" selected={layers.shade === 'advice'}>US travel advice</option>
-        <For each={[['People', [FACTS[0], ...PEOPLE]], ['Economy', ECONOMY], ['Services and land', [...SERVICES, FACTS.at(-1)!]]] as const}>{([name, l]) => (
+        <For each={Object.entries(WORDS)}>{([k, w]) => <option value={k} selected={layers.shade === k}>{w.name}</option>}</For>
+        <For each={GROUPS}>{([name, l]) => (
           <optgroup label={name}><For each={l}>{(f) => <option value={f.key} selected={layers.shade === f.key}>{f.name}</option>}</For></optgroup>
         )}</For>
       </select>
@@ -161,6 +165,12 @@ export function Legends(p: { date: string; state: 'here' | 'coming' | 'missing';
       <Show when={layers.grids && live()}>
         <div class="signs" style={{ 'max-width': '400px' }}><For each={SOURCES}>{(s) => <span><i style={{ background: s.ink }} />{s.name.replace('Plants and heat of the Earth', 'Plants, Earth').replace('Oil and unnamed fuels', 'Oil, other fuels')}</span>}</For></div>
       </Show>
+      <Show when={layers.works}>
+        <div class="signs" style={{ 'max-width': '400px' }}><For each={TRADES}>{(t, i) => <span><i style={{ background: pen.kinds[i()] }} />{t.name}</span>}</For></div>
+      </Show>
+      <Show when={layers.heritage}>
+        <div class="signs"><span><svg width="8" height="8" viewBox="0 0 8 8"><path d="M4 .8 7.2 4 4 7.2.8 4Z" fill="none" stroke="var(--ink)" stroke-width="1.2" /></svg>World Heritage</span><span><svg width="8" height="8" viewBox="0 0 8 8"><path d="M4 .8 7.2 4 4 7.2.8 4Z" fill="none" stroke="var(--amber)" stroke-width="1.2" /></svg>in danger</span></div>
+      </Show>
       <Show when={layers.sigmets && live()}>
         <div class="signs"><span><i class="line" style={{ background: 'var(--amber)' }} />ash or cyclone</span><span><i class="line" style={{ background: 'var(--ink)', opacity: 0.5 }} />storms, ice, turbulence</span></div>
       </Show>
@@ -168,7 +178,7 @@ export function Legends(p: { date: string; state: 'here' | 'coming' | 'missing';
       <Show when={p.shade}>{(s) => (
         <div title={s().about}>
           <div>{s().name}, <b>{s().by}{s().from && s().from! > 0 ? s().from === s().to ? ` ${s().to}` : ` ${s().from}–${s().to}` : ''}</b></div>
-          <Show when={layers.shade === 'advice'} fallback={
+          <Show when={s().names} fallback={
             <div class="classes"><For each={s().steps}>{(x) => <span><i style={{ background: mixed(x.ink) }} />{x.name}</span>}</For></div>
           }><div class="signs"><For each={s().steps}>{(x) => <span><i style={{ background: mixed(x.ink) }} />{x.name}</span>}</For></div></Show>
         </div>

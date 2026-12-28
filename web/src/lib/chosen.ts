@@ -32,3 +32,10 @@ export const [boardAt, setBoardAt] = createSignal<string | null>(null)
 
 /** A power grid. */
 export const [grid, setGrid] = createSignal<string | null>(null)
+
+/** A kind of food, a kind of goods by its customs number, a group of works, one works and one place of World Heritage. */
+export const [crop, setCrop] = createSignal('rice')
+export const [good, setGood] = createSignal<string | null>(null)
+export const [trade, setTrade] = createSignal<number | null>(null)
+export const [chosenPlant, setChosenPlant] = createSignal<number | null>(null)
+export const [chosenSite, setChosenSite] = createSignal<number | null>(null)

@@ -29,7 +29,7 @@ GIOS only gathers. The work is done by the agencies, universities, volunteers an
 
 This list is written by \`tools/sources.mjs\` from the running program. The same list, with live status, is in the program under System and About.
 
-**The terms matter.** GIOS is built for personal, non-commercial use, and several sources allow only that: Open-Meteo, OpenSky, adsb.fi, CoinGecko, IODA, RainViewer and the World Health Organization. If you build something else on this code, read their terms first.
+**The terms matter.** GIOS is built for personal, non-commercial use, and several sources allow only that: Open-Meteo, OpenSky, adsb.fi, CoinGecko, IODA, RainViewer, the Inter-Parliamentary Union and the World Health Organization. If you build something else on this code, read their terms first.
 
 ## Read on a schedule
 

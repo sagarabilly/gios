@@ -5,7 +5,7 @@
  */
 import { batch, createMemo, createResource, createRoot, createSignal, untrack, type Accessor } from 'solid-js'
 import { createStore, reconcile } from 'solid-js/store'
-import type { Analysis, Boot, City, CityNow, Desk, Entry, Ev, Feed, Kind, Land, Level, Relation, Safety, Stats, Theatre } from './lib/types'
+import type { Analysis, Boot, City, CityNow, Desk, Entry, Ev, Feed, Kind, Land, Level, Relation, Safety, Living, Stats, Theatre } from './lib/types'
 import { setAirView, setMarketView, setMoney, setPlane, setQuote, setSeaView, setStrait } from './lib/chosen'
 import { span } from './lib/fmt'
 import { distance } from './lib/sphere'
@@ -222,6 +222,8 @@ export const none = (calm: string, ...of: Kind[]) => {
   const why = of.map((k) => blind().get(k))
   return why.includes('silent') ? 'Not known right now: a feed that would tell has not answered lately.' : why.includes('waiting') ? 'Waiting for the first answer.' : calm
 }
+/** The same for a list that one feed brings whole. */
+export const absent = (calm: string, id: string) => { const f = feeds.find((x) => x.id === id); return f?.last ? calm : f?.err ? 'Its source has not answered yet. GIOS keeps asking.' : 'Waiting for the first answer.' }
 export const [analysis, setAnalysis] = createSignal<Analysis | null>(null)
 export const [desk, setDesk] = createSignal<Desk>()
 export const [reportDays, setReportDays] = createSignal<string[]>([])
@@ -264,7 +266,19 @@ export const cityNow = createRoot(() => {
   const by = createMemo(() => new Map((all() ?? []).map((c) => [c.id, c])))
   return (id: number) => by().get(id)
 })
-export const stats = createRoot(() => data<Record<string, Stats>>('stats'))
+/** Habits, beliefs and government, with the world as a whole under WLD where a source publishes it. */
+export const living = createRoot(() => data<Record<string, Living>>('habits'))
+/** Every figure about every country, whoever measured it. */
+export const stats = createRoot(() => {
+  const bank = data<Record<string, Stats>>('stats')
+  return createMemo(() => {
+    const a = bank(), b = living()
+    if (!a || !b) return a
+    const out: Record<string, Stats> = { ...a }
+    for (const [iso, l] of Object.entries(b)) if (iso !== 'WLD') out[iso] = { ...out[iso], facts: { ...l.facts, ...out[iso]?.facts } }
+    return out
+  })
+})
 
 /** Emergency numbers of every country, asked for once, by whoever needs them first. */
 export const safety = createRoot(() => {
@@ -289,7 +303,7 @@ export const [playing, setPlaying] = createSignal<{ id: string; title: string }>
 
 // ------------------------------------------------------------- selection
 
-export const PAGES = ['overview', 'alerts', 'links', 'seismic', 'weather', 'fire', 'flights', 'flying', 'shipping', 'planet', 'space', 'society', 'markets', 'power', 'networks', 'guide', 'radio', 'report', 'log', 'system', 'about'] as const
+export const PAGES = ['overview', 'alerts', 'links', 'seismic', 'weather', 'fire', 'flights', 'flying', 'shipping', 'planet', 'space', 'society', 'politics', 'culture', 'life', 'food', 'industry', 'supply', 'markets', 'compare', 'power', 'networks', 'guide', 'radio', 'report', 'log', 'system', 'about'] as const
 export type Page = (typeof PAGES)[number]
 /** What the user has set, kept in this browser and nowhere else. */
 export interface Settings {
@@ -503,16 +517,18 @@ export interface Layers {
   clouds: boolean; night: boolean; borders: boolean; wind: boolean; isobars: boolean; aurora: boolean
   fires: boolean; flights: boolean; sats: boolean; links: boolean; labels: boolean; graticule: boolean
   plates: boolean; volcanoes: boolean; airports: boolean; sigmets: boolean; sea: boolean; marks: boolean
-  ships: boolean; harbours: boolean; exchanges: boolean; grids: boolean
+  ships: boolean; harbours: boolean; exchanges: boolean; grids: boolean; works: boolean; heritage: boolean
   /** One set of satellite measurements laid over the map, and one fact by which countries are shaded. */
   overlay: string; shade: string
 }
 const defaults: Layers = {
   base: 'tactical', field: 'none', clouds: true, night: true, borders: true, wind: true, isobars: false, aurora: true,
   fires: true, flights: true, sats: false, links: true, labels: true, graticule: true,
-  plates: false, volcanoes: false, airports: false, sigmets: false, sea: false, marks: true, ships: false, harbours: false, exchanges: false, grids: false, overlay: '', shade: '',
+  plates: false, volcanoes: false, airports: false, sigmets: false, sea: false, marks: true, ships: false, harbours: false, exchanges: false, grids: false, works: false, heritage: false, overlay: '', shade: '',
 }
 const [chosen, setChosen] = createStore<Layers>(recall('gios.layers', defaults))
+/** The weather and the traffic make way where countries are what matters. */
+const CLEAR: Partial<Layers> = { clouds: false, wind: false, fires: false, flights: false, marks: false, links: false }
 /** What each page adds to the globe or clears away while it is open. */
 export const PAGE_LAYERS: Partial<Record<Page, Partial<Layers>>> = {
   seismic: { plates: true, volcanoes: true, wind: false, fires: false, flights: false },
@@ -524,6 +540,13 @@ export const PAGE_LAYERS: Partial<Record<Page, Partial<Layers>>> = {
   planet: { overlay: 'sst', clouds: false, wind: false, fires: false, flights: false, aurora: false },
   space: { sats: true, aurora: true, flights: false, fires: false, wind: false },
   society: { flights: false, wind: false, fires: false },
+  politics: { shade: 'regime', ...CLEAR },
+  culture: { shade: 'faith', heritage: true, ...CLEAR },
+  life: { shade: 'happy', ...CLEAR },
+  food: { shade: 'hunger', ...CLEAR },
+  industry: { shade: '', works: true, ...CLEAR },
+  supply: { shade: '', harbours: true, ...CLEAR },
+  compare: { shade: 'gdpPerCapita', ...CLEAR },
   markets: { exchanges: true, marks: false, links: false, fires: false, flights: false, wind: false, clouds: false },
   power: { grids: true, marks: false, links: false, fires: false, flights: false, wind: true, clouds: false },
   guide: { shade: 'advice', clouds: false, wind: false, fires: false, flights: false },

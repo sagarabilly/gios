@@ -329,7 +329,7 @@ func TestForecastsAndMonths(t *testing.T) {
 		T []int64
 		V map[string][]float64
 	}](t, r, "food")
-	if k := len(f.T); k != 30 || f.V["all"][k-1] != 132 || f.V["oils"][k-1] != 198.3 || f.T[k-1] != unix("2026-11-01") {
+	if k := len(f.T); k != 33 || f.V["all"][k-1] != 132 || f.V["oils"][k-1] != 198.3 || f.T[k-1] != unix("2026-11-01") {
 		t.Errorf("food: %d months, %v", k, f.V["all"])
 	}
 	r, err = parseSupply(fixture(t, "supply.csv"), sunday())

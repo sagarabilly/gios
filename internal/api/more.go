@@ -19,13 +19,14 @@ import (
 	"time"
 
 	"gios/internal/egress"
+	"gios/internal/lands"
 	"gios/internal/radio"
 	"gios/internal/safety"
 	"gios/internal/sources"
 )
 
 // Version is the release this program belongs to.
-const Version = "3.0.0"
+const Version = "4.0.0"
 
 // This file holds what is fetched only when somebody opens it: one country's
 // guide, one earthquake's assessment, one airport's forecast.
@@ -35,6 +36,18 @@ func (s *Server) more(m *http.ServeMux) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "max-age=3600")
 		_, _ = w.Write(safety.JSON())
+	})
+	m.HandleFunc("GET /api/lands", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Encoding", "gzip") // every browser of the past twenty years reads it
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(lands.Packed())
+	})
+	m.HandleFunc("GET /api/commerce/{iso3}", func(w http.ResponseWriter, r *http.Request) {
+		s.lookup(w, r, func(ctx context.Context) (any, time.Duration, error) {
+			v, err := sources.FetchCommerce(ctx, s.Env, r.PathValue("iso3"))
+			return v, 24 * time.Hour, err
+		})
 	})
 	m.HandleFunc("GET /api/guide/{iso3}", s.guide)
 	m.HandleFunc("GET /api/quake/{id}", s.quake)

@@ -15,7 +15,7 @@ import {
 import { useWidth, Glyph, Icon, Key, Live } from '../ui/bits'
 import { Aside, Guard, Kv, Tile } from '../ui/tile'
 import { ailing, services } from '../lib/services'
-import { EconomyTile, FlightTile, hasGrid, MarketTile, MoneyTile, PowerTile, ShipTile } from './tiles'
+import { CultureTile, LifeTile, PoliticsTile, SupplyTile, EconomyTile, FlightTile, hasGrid, MarketTile, MoneyTile, PowerTile, ShipTile } from './tiles'
 import { Spark, type Pt } from '../ui/chart'
 import { Steps } from '../ui/safe'
 import { nth, PLAY, STOP } from '../ui/Strip'
@@ -54,6 +54,9 @@ export function Overview() {
           <Guard><Society health={pick('health', 30)} unrest={pick('unrest', 3)} /></Guard>
           <Guard><Findings /></Guard>
           <Guard><People /></Guard>
+          <Guard><PoliticsTile /></Guard>
+          <Guard><SupplyTile /></Guard>
+          <Show when={theatre()} keyed>{(iso) => <><Guard><CultureTile iso={iso} /></Guard><Guard><LifeTile iso={iso} /></Guard></>}</Show>
           <Show when={local()}><Guard><Profile iso={theatre()!} /></Guard></Show>
           <Guard><News /></Guard>
           <Show when={!local()}><Guard><Reading /></Guard></Show>
@@ -339,7 +342,7 @@ function Planet() {
   return (
     <Tile name="Planet" page="planet">
       {row('CO₂', co2()?.days.length ? `${num(co2()!.days.at(-1)![1], 1)} ppm` : '–', co2()?.months.slice(-120) ?? [], 'Mauna Loa, NOAA')}
-      {row('Warming', warm()?.years.length ? `${signed(warm()!.years.at(-1)!.v, 2)}°C` : '–', (warm()?.years.slice(-80) ?? []).map((y): Pt => [y.y, y.v]), `${warm()?.years.at(-1)?.y ?? 'The year'} so far against 1850 to 1900, NOAA`)}
+      {row('Warming', warm()?.years?.length ? `${signed(warm()!.years!.at(-1)!.v, 2)}°C` : '–', (warm()?.years?.slice(-80) ?? []).map((y): Pt => [y.y, y.v]), `${warm()?.years?.at(-1)?.y ?? 'The year'} so far against 1850 to 1900, NOAA`)}
       {row('Niño 3.4', nino()?.length ? `${signed(nino()!.at(-1)!.a, 1)}°C` : '–', (nino()?.slice(-120) ?? []).map((x): Pt => [x.t, x.a]), 'Central Pacific against normal, NOAA', true)}
       <Kv k="Arctic sea ice" v={ice()?.n ? `${num(ice()!.n!.now, 1)} M km²` : '–'} title={ice()?.n ? `${nth(ice()!.n!.rank) || 'the'} lowest of ${ice()!.n!.of} years for this date` : undefined} go={() => setPage('planet')} />
       <Kv k="Antarctic sea ice" v={ice()?.s ? `${num(ice()!.s!.now, 1)} M km²` : '–'} title={ice()?.s ? `${nth(ice()!.s!.rank) || 'the'} lowest of ${ice()!.s!.of} years for this date` : undefined} go={() => setPage('planet')} />
@@ -405,7 +408,7 @@ function Profile(p: { iso: string }) {
   }))
   return (
     <Show when={rows().length}>
-      <Tile name={`${countryName(p.iso)} in figures`} page="society" side="World Bank, with rank from the highest" full>
+      <Tile name={`${countryName(p.iso)} in figures`} page="compare" side="World Bank, with rank from the highest" full>
         <div class="profile"><For each={rows()}>{(r) => (
           <div class="kv" title={`${r.f.about}, ${r.own.y}. ${nth(r.rank)} highest of ${r.of} countries`}><span class="dim">{r.f.name}</span><small class="dim">{r.own.y < new Date().getUTCFullYear() - 5 ? `${r.own.y}, ` : ''}{nth(r.rank)}</small><span>{r.f.show(r.own.v)}</span></div>
         )}</For></div>

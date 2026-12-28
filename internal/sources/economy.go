@@ -679,7 +679,7 @@ func fetchMonths(ctx context.Context, env *Env) (*Result, error) {
 // ---------------------------------------------------------------- food and supply
 
 // parseFood reads the UN's index of what food costs on the world market.
-func parseFood(body []byte, env *Env) (*Result, error) {
+func parseFood(body []byte, _ *Env) (*Result, error) {
 	r := csv.NewReader(bytes.NewReader(body))
 	r.FieldsPerRecord, r.LazyQuotes = -1, true
 	rows, err := r.ReadAll()
@@ -691,7 +691,7 @@ func parseFood(body []byte, env *Env) (*Result, error) {
 	times := []int64{}
 	for _, row := range rows {
 		t, err := time.Parse("2006-01", strings.TrimSpace(row[0]))
-		if err != nil || len(row) < 7 || t.Year() < env.Now().Year()-6 || math.IsNaN(num(row[1])) {
+		if err != nil || len(row) < 7 || math.IsNaN(num(row[1])) {
 			continue
 		}
 		times = append(times, t.Unix())

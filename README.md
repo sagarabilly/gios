@@ -1,10 +1,10 @@
 # GIOS, the Global Intelligence Overseer System
 
-**One window that watches the whole planet.** Earthquakes, storms, fires, flights, ships, markets, power grids, air, oceans, the sun, the internet and the news, live on a 3D globe.
+**One window that watches the whole planet.** Earthquakes, storms, fires, flights, ships, markets, power grids, air, oceans, the sun, the internet and the news, live on a 3D globe. And what every country is like: who governs it, who lives there, and what it grows, makes and sells.
 
 ![The main screen: countries on the left, the globe with live events in the middle, instruments on the right](docs/gios.webp)
 
-GIOS reads more than 100 live feeds from 86 organisations, such as USGS, NASA, NOAA, the World Meteorological Organization, the IMF and the World Bank. It keeps its own record, and it looks for relationships between events without claiming that one caused another.
+GIOS reads more than 110 live feeds from 93 organisations, such as USGS, NASA, NOAA, the World Meteorological Organization, the IMF and the World Bank. It keeps its own record, and it looks for relationships between events without claiming that one caused another.
 
 It is one program that runs on your own computer. **It is free, and it needs no account, no key and no cloud.**
 
@@ -45,6 +45,23 @@ GIOS watches the 12 countries with the most people closely, with 12 cities each.
 |---|---|
 | ![Emergency numbers and travel advice for Japan](docs/safety.webp) | ![The list of radio stations](docs/radio.webp) |
 | Emergency numbers for 229 countries and territories, compared across official lists, with travel advice and holidays. | 45 checked public stations, and a community directory for every other country. It keeps playing while you look around. |
+
+### What countries are like
+
+| Who governs | Who lives there |
+|---|---|
+| ![Leaders, kind of government and parliament of Japan](docs/politics.webp) | ![Religions of the world and World Heritage places on the globe](docs/culture.webp) |
+| Leaders of 197 countries, kinds of government, parliaments with their parties, and elections. | Peoples, languages, religions, 1,271 World Heritage places and 903 living traditions. |
+
+| How they live | What they grow |
+|---|---|
+| ![Health and habits of Japan beside the middle of all countries](docs/life.webp) | ![World food prices and who grows rice](docs/food.webp) |
+| Health, work, food, trust and more, each beside the middle of all countries, with its year and source. | Food prices since 1990, 21 harvests, diets and hunger. |
+
+| What they make | What they sell |
+|---|---|
+| ![Large works on the globe](docs/industry.webp) | ![Who sells and buys chips](docs/supply.webp) |
+| About 8,000 steel works, refineries, cement plants, mines, factories and shipyards. | Who sells and who buys 36 kinds of goods, and the trade of any country. |
 
 ### Sky and planet
 
@@ -117,6 +134,13 @@ It fetches llama.cpp and Qwen3-4B, both free and open source, about 2.5 GB, and 
 | `9` | Space | Sun, solar wind, aurora, launches, asteroids, moon, contact with spacecraft |
 | `0` | Society | Unrest, outbreaks, refugees, what the world is reading |
 | `M` | Markets | Prices, exchanges, currencies, economies, interest rates, food prices |
+| `V` | Politics | Leaders, kinds of government, parliaments, elections |
+| `C` | Culture | Peoples, languages, religions, World Heritage, living traditions |
+| `H` | Life | Health and habits, and what sets a country apart |
+| `G` | Food | Food prices, harvests, diets, hunger |
+| `I` | Industry | Large works, factories and mines |
+| `U` | Supply | Who sells and buys what, straits and ports on the way |
+| `K` | Compare | Countries side by side |
 | `W` | Power | What electricity is made from, grid by grid |
 | `N` | Networks | Internet disruptions, trouble at 17 large online services, software flaws that attackers use |
 | `E` | Safety | Emergency numbers, travel advice, public holidays |
@@ -160,13 +184,17 @@ Prices and traffic are left out on purpose. They react to everything, so a searc
 - **Civil unrest** is coded by software from news text and can be misplaced or wrong. That software likes to put a war where somebody speaks about it, so GIOS counts violence in a capital only if it was aimed at that country. It never rises above the lowest alert level.
 - **Rain radar** covers only some regions, and an empty picture does not prove a dry sky.
 - **Some questions about relationships** need weeks or months of record before they can be answered.
+- **Figures about countries are averages.** Many come from surveys, some of them years old, and they say nothing about any one person. GIOS shows the year and the source and does not explain differences.
+- **Politics is partly judgement.** Kinds of government are those of the researchers of V-Dem. Names of leaders come from Wikipedia and Wikidata, which volunteers keep, so a change can take hours to appear.
+- **Country profiles stop at January 2026,** when the CIA World Factbook closed.
+- **Works are estimates.** Climate TRACE works out most of them from satellite pictures. The lists of car plants, chip plants and shipyards come from Wikidata and miss many.
 - **Borders** come from Natural Earth, which draws who controls land in practice. That is not a statement about who should.
 
 ## Privacy and terms
 
 GIOS has no telemetry and no server of its own. It fetches public data over encrypted connections from a fixed list of hosts, at a set pace, and System, Traffic shows every one of them. Like any website, they see your internet address and what is asked for, such as the map of a city or the place of a flight. The requests say nothing else about you. More in [SECURITY.md](SECURITY.md).
 
-**The data is for personal, non-commercial use.** Open-Meteo, OpenSky, adsb.fi, CoinGecko, IODA, RainViewer and the World Health Organization allow their free service only on that condition. [All sources and their terms](docs/sources.md)
+**The data is for personal, non-commercial use.** Open-Meteo, OpenSky, adsb.fi, CoinGecko, IODA, RainViewer, the Inter-Parliamentary Union and the World Health Organization allow their free service only on that condition. [All sources and their terms](docs/sources.md)
 
 GIOS does not store or show who owns an aircraft, and it leaves out sailing boats and pleasure craft.
 
@@ -193,6 +221,7 @@ It also builds on Linux and macOS: `npm ci && npx vite build` in `web`, then `go
 | `internal/report` | The daily report, the AI writer and its checker |
 | `internal/markets`, `aero` | Hours and holidays of the exchanges, and which flight goes where |
 | `internal/radio`, `safety` | Radio stations and their relay, emergency numbers |
+| `internal/lands` | Profiles of 236 countries from the last World Factbook |
 | `internal/hub`, `store`, `api`, `geo`, `journal`, `model` | Scheduling, database, local interface, countries and cities, log, shared types |
 | `web` | The interface: TypeScript, Solid and Three.js |
 | `tools` | Pictures of the interface, checks and prepared data |

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -625,5 +627,31 @@ func TestNewReleaseAsksASlowFeedAgain(t *testing.T) {
 	r.enrol([]sources.Source{s})
 	if r.lastRun("slow") == 0 {
 		t.Error("it asks again at every start")
+	}
+}
+
+// TestEveryDataSetIsKept: what a feed stores has to be read again at the next
+// start. A set that is missing here would be gone until its feed runs again,
+// which can take a month.
+func TestEveryDataSetIsKept(t *testing.T) {
+	files, _ := filepath.Glob("../sources/*.go")
+	n := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		code, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range regexp.MustCompile(`jsonBlob\("([\w-]+)"`).FindAllSubmatch(code, -1) {
+			n++
+			if string(m[1]) != "havens" && !Expected(string(m[1])) { // the codes of ports stay inside the program
+				t.Errorf("%s stores %q, which is not read at the start", filepath.Base(f), m[1])
+			}
+		}
+	}
+	if n < 30 {
+		t.Errorf("only %d data sets found", n)
 	}
 }

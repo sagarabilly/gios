@@ -11,9 +11,10 @@ import { Globe, type Target } from '../globe/globe'
 import { Hud } from '../globe/hud'
 import {
   beat, alerts, binary, boot, chooseCity, chooseEvent, chooseTheatre, city, cityMap, data, drawn, event, events, hours, inScope,
-  kinds, land, layerList, layers, live, minLevel, now, page, playhead, relation, rev, selected, setCityMap, setLayer, setPage, setPlayhead, stats, theatre, theatreInfo, time,
+  kinds, land, layerList, layers, live, minLevel, now, page, playhead, relation, rev, selected, setCityMap, setLayer, setPage, setPlayhead, living, stats, theatre, theatreInfo, time,
 } from '../state'
-import { exchange, harbour, marketView, plane, seaView, setExchange, setGrid, setHarbour, setMarketView, setPlane, setPort, setSeaView, setShip, setStrait, ship, strait } from '../lib/chosen'
+import { heritage, plants } from '../lib/nations'
+import { chosenPlant, chosenSite, setChosenPlant, setChosenSite, trade, exchange, harbour, marketView, plane, seaView, setExchange, setGrid, setHarbour, setMarketView, setPlane, setPort, setSeaView, setShip, setStrait, ship, strait } from '../lib/chosen'
 import { exchanges, openNow } from '../lib/market'
 import { grids } from '../lib/power'
 import { goalOf, ports, ships } from '../lib/sea'
@@ -49,7 +50,7 @@ export function Scope() {
   // Values that change once a day, not once a second as the clock does.
   const day = createMemo(() => (playhead() === null ? '' : isoDay(Math.min(playhead()!, beat() - 86400))))
   const picture = createMemo(() => { const p = boot()?.layers[layers.overlay]; return pictureDate(p, live() ? beat() : Math.min(beat(), playhead()! + (p?.lag ?? 0) * 3600)) })
-  const shade = createMemo(() => (layers.shade ? shading(layers.shade, stats(), layers.shade === 'advice' ? data<Record<string, Advice>>('advice')() : undefined) : null))
+  const shade = createMemo(() => (layers.shade ? shading(layers.shade, stats(), layers.shade === 'advice' ? data<Record<string, Advice>>('advice')() : undefined, living()) : null))
 
   onMount(() => {
     // Ships that measure the weather are in the way where ports or straits are looked at.
@@ -87,6 +88,12 @@ export function Scope() {
         setExchange(t.exchange.code)
         setMarketView('hours')
         setPage('markets')
+      } else if (t.type === 'works') {
+        setChosenPlant(t.i)
+        setPage('industry')
+      } else if (t.type === 'site') {
+        setChosenSite(t.site.id)
+        setPage('culture')
       } else if (t.type === 'grid') {
         setGrid(t.grid.id)
         setPage('power')
@@ -238,10 +245,12 @@ export function Scope() {
     createEffect(() => { const s = layers.harbours && data<Straits>('straits')(); if (s) g.setStraits(s.of) })
     createEffect(() => { const x = layers.exchanges && exchanges(); if (x) (openNow(), g.setExchanges(x)) })
     createEffect(() => { const l = layers.grids && grids(); if (l) g.setPower(l) })
+    createEffect(() => { const w = layers.works && plants(); if (w) g.setWorks(w, page() === 'industry' ? trade() : null) })
+    createEffect(() => { const h = layers.heritage && heritage(); if (h) g.setSites(h.sites) })
     // What the open page shows in detail is ringed.
     createEffect(() => {
-      const p = page(), s = strait() && data<Straits>('straits')()?.of.find((x) => x.id === strait()), h = harbour() ? (ports()?.id.indexOf(harbour()!) ?? -1) : -1, x = exchange() && exchanges()?.find((e) => e.code === exchange())
-      g.ringed = p === 'shipping' && seaView() === 'straits' && s ? { lat: s.lat, lon: s.lon, r: 13 } : p === 'shipping' && seaView() === 'ports' && h >= 0 ? { lat: ports()!.lat[h], lon: ports()!.lon[h], r: 8 + Math.sqrt(ports()!.year[h]) * 0.05 } : p === 'markets' && marketView() === 'hours' && x ? { lat: x.lat, lon: x.lon, r: 9 } : null
+      const p = page(), s = strait() && data<Straits>('straits')()?.of.find((x) => x.id === strait()), h = harbour() ? (ports()?.id.indexOf(harbour()!) ?? -1) : -1, w = chosenPlant(), u = chosenSite() && heritage()?.sites.find((x) => x.id === chosenSite()), x = exchange() && exchanges()?.find((e) => e.code === exchange())
+      g.ringed = p === 'shipping' && seaView() === 'straits' && s ? { lat: s.lat, lon: s.lon, r: 13 } : p === 'shipping' && seaView() === 'ports' && h >= 0 ? { lat: ports()!.lat[h], lon: ports()!.lon[h], r: 8 + Math.sqrt(ports()!.year[h]) * 0.05 } : p === 'markets' && marketView() === 'hours' && x ? { lat: x.lat, lon: x.lon, r: 9 } : p === 'industry' && w !== null && plants() ? { lat: plants()!.lat[w], lon: plants()!.lon[w], r: 11 } : p === 'culture' && u ? { lat: u.lat, lon: u.lon, r: 11 } : null
       g.poke()
     })
     createEffect(() => { const s = layers.sats && data<Record<string, any>[]>('satellites')(); if (s) g.sats.set(s) })

@@ -4,7 +4,7 @@ GIOS only gathers. The work is done by the agencies, universities, volunteers an
 
 This list is written by `tools/sources.mjs` from the running program. The same list, with live status, is in the program under System and About.
 
-**The terms matter.** GIOS is built for personal, non-commercial use, and several sources allow only that: Open-Meteo, OpenSky, adsb.fi, CoinGecko, IODA, RainViewer and the World Health Organization. If you build something else on this code, read their terms first.
+**The terms matter.** GIOS is built for personal, non-commercial use, and several sources allow only that: Open-Meteo, OpenSky, adsb.fi, CoinGecko, IODA, RainViewer, the Inter-Parliamentary Union and the World Health Organization. If you build something else on this code, read their terms first.
 
 ## Read on a schedule
 
@@ -19,12 +19,14 @@ This list is written by `tools/sources.mjs` from the running program. The same l
 | [California ISO](https://www.caiso.com/todays-outlook/supply) | Electricity: California (every 10 minutes) | Public data |
 | [CelesTrak](https://celestrak.org/) | Satellite orbits (every 8 hours) | Free to use |
 | [CENACE](https://www.cenace.gob.mx/GraficaDemanda.aspx) | Electricity: Mexico (every 10 minutes) | Public data |
+| [Climate TRACE and Wikidata](https://climatetrace.org/) | Large works, factories and mines (every 30 days) | CC BY 4.0; CC0 |
 | [CoinGecko](https://www.coingecko.com/) | Currencies of the world, live (every 10 minutes) | Free for personal use; data provided by CoinGecko |
 | [CoinGecko, prices of share tokens](https://www.coingecko.com/) | Share and fund prices (every 5 minutes) | Free for personal use; data provided by CoinGecko |
 | [Elexon](https://bmrs.elexon.co.uk/) | Electricity: Great Britain (every 5 minutes) | BMRS Data Licence |
 | [Energinet](https://www.energidataservice.dk/) | Electricity: Denmark (every 5 minutes) | Free to use, credit Energinet |
 | [European-Mediterranean Seismological Centre](https://www.seismicportal.eu/) | EMSC earthquakes (every 5 minutes), EMSC earthquakes, live (kept open) | CC BY 4.0 |
 | [exchange_calendars, open source](https://github.com/gerrymanoim/exchange_calendars) | Opening hours of 52 stock exchanges (every 6 hours) | Apache 2.0 |
+| [FAO via Our World in Data](https://ourworldindata.org/agricultural-production) | Harvests, meat, milk and fish (every 14 days) | CC BY 4.0 |
 | [Federal Reserve Bank of New York](https://www.newyorkfed.org/research/policy/gscpi) | Supply chain pressure (every day) | Free to use, credit New York Fed |
 | [Fintraffic (Finland)](https://www.digitraffic.fi/en/marine-traffic/) | Ships in the Baltic, live (every minute), Codes of the world's ports (every 30 days) | CC BY 4.0 |
 | [Fintraffic and Hong Kong Marine Department](https://www.mardep.gov.hk/en/public-services/enquiry-services/arrival-departure/index.html) | Arrivals at ports of Finland and Hong Kong (every 10 minutes) | CC BY 4.0 and DATA.GOV.HK terms |
@@ -33,6 +35,7 @@ This list is written by `tools/sources.mjs` from the running program. The same l
 | [GMO Coin (Japan)](https://coin.z.com/jp/) | Currency market, live (every 20 seconds), Currency history (every 4 hours) | Public market data |
 | [IMF PortWatch](https://portwatch.imf.org/) | Ships through 28 straits and canals (every 12 hours), Ships and goods at 2,000 ports (every day), Sea trade of every country (every day), Disrupted sea routes (every 6 hours) | Free to use, credit IMF PortWatch |
 | [Indodax (Indonesia)](https://indodax.com/) | Digital dollar in rupiah (every minute) | Public market data |
+| [Inter-Parliamentary Union](https://data.ipu.org/) | Elections to parliaments (every day) | CC BY-NC-SA 4.0 |
 | [International Monetary Fund](https://www.imf.org/en/Publications/WEO) | Economic forecasts for every country (every 7 days) | Free to use, credit IMF |
 | [IOC of UNESCO / Flanders Marine Institute](https://www.ioc-sealevelmonitoring.org/) | Tide gauges (every 7 days) | Credit VLIZ and IOC; not quality checked |
 | [IODA, Georgia Tech](https://ioda.inetintel.cc.gatech.edu/) | Internet outages (every 15 minutes), Internet outages, past month (once, on the first start) | Research and personal use |
@@ -68,6 +71,7 @@ This list is written by `tools/sources.mjs` from the running program. The same l
 | [Open-Meteo](https://open-meteo.com/) | City weather (every hour), City baselines, past month (once, on the first start) | CC BY 4.0, non-commercial |
 | [Open-Meteo / Copernicus CAMS](https://open-meteo.com/) | City air quality (every 2 hours) | CC BY 4.0, non-commercial |
 | [OpenSky Network](https://opensky-network.org/) | Aircraft in flight (every 16 minutes) | Research and non-commercial |
+| [Our World in Data](https://ourworldindata.org/) | How people live, eat, work and believe (every 7 days) | CC BY 4.0 |
 | [Panama Canal Authority, German Waterways Administration, US Geological Survey](https://pancanal.com/en/) | Water levels that freight depends on (every 3 hours) | Public data |
 | [Power Grid Bangladesh](https://erp.powergrid.gov.bd/w/generations/view_generations) | Electricity: Bangladesh (every 30 minutes) | Public data |
 | Public broadcasters and newspapers | Headlines from 16 newsrooms (every 10 minutes) | Headline and link only |
@@ -82,7 +86,9 @@ This list is written by `tools/sources.mjs` from the running program. The same l
 | [The Space Devs](https://thespacedevs.com/) | Rocket launches (every hour) | Free to use, credit The Space Devs |
 | [UN Food and Agriculture Organization](https://www.fao.org/worldfoodsituation/foodpricesindex/en/) | World food prices (every day) | CC BY 4.0 |
 | [UN Refugee Agency (UNHCR)](https://www.unhcr.org/refugee-statistics/) | Refugees and displaced people (every 30 days) | CC BY 4.0 |
+| [UNESCO](https://data.unesco.org/) | World Heritage and living traditions (every 14 days) | CC BY-SA 4.0 |
 | [United Nations / European Commission](https://www.gdacs.org/) | GDACS disaster alerts (every 10 minutes), GDACS earthquake and fire impact (every 15 minutes), Disaster alerts, past year (once, on the first start) | Free to use, credit GDACS |
+| [United Nations Comtrade](https://comtradeplus.un.org/) | Who sells and buys 36 kinds of goods (every 30 days) | Free to use, credit UN Comtrade |
 | [US Customs and Border Protection](https://bwt.cbp.gov/) | Waits at US land borders (every 15 minutes) | Public domain |
 | [US Cybersecurity and Infrastructure Security Agency](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Software holes in active use (every 6 hours) | CC0 |
 | [US Department of State and UK Foreign Office](https://www.gov.uk/foreign-travel-advice) | Travel advice (every 6 hours) | Public domain; Open Government Licence v3.0 |
@@ -92,6 +98,7 @@ This list is written by `tools/sources.mjs` from the running program. The same l
 | [US National Weather Service](https://www.weather.gov/) | US weather warnings (every 5 minutes) | Public domain |
 | [Virtual Radar Server community](https://github.com/vradarserver/standing-data) | Which flight goes where (every 2 days) | CC0 |
 | [Wikipedia (English)](https://en.wikipedia.org/) | What the world is reading (every 3 hours) | CC BY-SA 4.0 |
+| [Wikipedia and Wikidata](https://en.wikipedia.org/wiki/List_of_current_heads_of_state_and_government) | Heads of state and government (every 12 hours) | CC BY-SA 4.0; CC0 |
 | [World Bank](https://data.worldbank.org/) | Population and economy (every 7 days) | CC BY 4.0 |
 | [World Bank, IMF and OECD](https://datacatalog.worldbank.org/search/dataset/0037798) | Prices, trade and share indexes by month (every 4 days) | CC BY 4.0, IMF data free to use with credit |
 | [World Health Organization](https://www.who.int/) | Disease Outbreak News (every 6 hours) | CC BY-NC-SA 3.0 IGO |
@@ -112,6 +119,8 @@ This list is written by `tools/sources.mjs` from the running program. The same l
 | [Avinor](https://avinor.no/) | Arrivals and departures in Norway | Free, with credit |
 | [RainViewer](https://www.rainviewer.com/api.html) | Rain radar over cities | Free for personal use |
 | [GOV.UK, ITU, Wikidata](https://www.gov.uk/foreign-travel-advice) | Emergency numbers | OGL v3.0, CC0 and as published |
+| [CIA World Factbook](https://github.com/factbook/factbook.json) | Peoples, languages, religions, government and trade of 236 countries, last edition, January 2026 | Public domain |
+| [V-Dem, Pew Research Center, WHO, OECD, UNESCO, World Values Survey, World Happiness Report, Transparency International, FAO and others](https://ourworldindata.org/) | The figures that Our World in Data brings together | As published by each |
 | [Nager.Date](https://date.nager.at/) | Public holidays | MIT |
 | [Radio Browser](https://www.radio-browser.info/) | Station directory | Public domain |
 | [VLIZ and UNESCO/IOC](https://www.ioc-sealevelmonitoring.org/) | Tide gauges, DOI 10.14284/482 | With citation |

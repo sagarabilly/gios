@@ -127,7 +127,7 @@ func all() []Source {
 		{ID: "kev", Name: "Software holes in active use", Org: "US Cybersecurity and Infrastructure Security Agency", Class: "official", Home: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog", Terms: "CC0", Every: 6 * time.Hour,
 			Fetch: simple("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", ParseKEV)},
 		{ID: "wiki", Name: "What the world is reading", Org: "Wikipedia (English)", Class: "open", Home: "https://en.wikipedia.org/", Terms: "CC BY-SA 4.0", Every: 3 * time.Hour, Demand: true, Fetch: fetchWikipedia},
-		{ID: "worldbank", Name: "Population and economy", Org: "World Bank", Class: "official", Home: "https://data.worldbank.org/", Terms: "CC BY 4.0", Every: 7 * 24 * time.Hour, Rev: 3, Fetch: fetchWorldBank},
+		{ID: "worldbank", Name: "Population and economy", Org: "World Bank", Class: "official", Home: "https://data.worldbank.org/", Terms: "CC BY 4.0", Every: 7 * 24 * time.Hour, Rev: 4, Fetch: fetchWorldBank},
 	}
 	src = append(src, marketFeeds()...)
 	src = append(src, economyFeeds()...)
@@ -135,6 +135,8 @@ func all() []Source {
 	src = append(src, flightFeeds()...)
 	src = append(src, powerFeeds()...)
 	src = append(src, serviceFeeds()...)
+	src = append(src, peopleFeeds()...)
+	src = append(src, makingFeeds()...)
 	return append(src,
 		// History, fetched once so the timeline and baselines work on day one.
 		// A spell already under way when a record opens has an unknown start, so

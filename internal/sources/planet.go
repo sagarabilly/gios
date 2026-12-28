@@ -458,7 +458,22 @@ func fetchWarming(ctx context.Context, env *Env) (*Result, error) {
 			out["years"] = y
 		}
 	}
-	return jsonBlob("warming", out, int64(months[len(months)-1][0]), len(months))
+	whole := out["years"] != nil
+	if !whole { // the years from last time are as good as new
+		out["years"] = []any{}
+		if old, _, _ := env.Store.GetKV("blob:warming"); old != nil {
+			var had struct{ Years []any }
+			_, body, _ := strings.Cut(string(old), "\n")
+			if json.Unmarshal([]byte(body), &had) == nil && len(had.Years) > 0 {
+				out["years"] = had.Years
+			}
+		}
+	}
+	res, err := jsonBlob("warming", out, int64(months[len(months)-1][0]), len(months))
+	if err == nil && !whole {
+		res.Retry = time.Hour
+	}
+	return res, err
 }
 
 // ParseGISTEMP returns the monthly difference from the 1951 to 1980 average.

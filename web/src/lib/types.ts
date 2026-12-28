@@ -106,7 +106,7 @@ export interface Buoys { t: number; id: string[]; lat: number[]; lon: number[]; 
 export interface Gauge { id: string; name: string; iso3?: string; lat: number; lon: number; last: number }
 export interface Ice { t: number; now: number; mid: N[]; lo: N[]; hi: N[]; this: N[]; last: N[]; rank: number; of: number; year: number }
 export interface Nino { t: number; sst: number; a: number; e: number; w: number }
-export interface Warming { months: [number, number][]; years: { y: number; v: number }[] }
+export interface Warming { months: [number, number][]; years?: { y: number; v: number }[] }
 export interface Peak { id: number; name: string; lat: number; lon: number; type?: string; last: N; elev: N; iso3?: string }
 export interface Camera { id: string; name: string; volcano: string; vnum: number; lat: number; lon: number; t: number; night?: boolean }
 export interface Launch { id: string; rocket: string; load?: string; status: string; t: number; prec?: string; who?: string; pad?: string; place?: string; lat: number; lon: number; orbit?: string; about?: string }
@@ -162,6 +162,29 @@ export interface Outlook { issued: number; of: Record<string, Forecast> }
 export type Monthly = Partial<Record<'prices' | 'stocks' | 'exports' | 'imports' | 'industry' | 'reserves' | 'jobless', [number, number][]>>
 export interface Months { of: Record<string, Monthly>; oecd: Record<string, string> }
 export interface Food { t: number[]; v: Record<'all' | 'meat' | 'dairy' | 'cereals' | 'oils' | 'sugar', number[]> }
+/** Who leads a country, by Wikipedia's list and Wikidata. */
+export interface Leader { id?: string; name: string; role?: string; page?: string; since?: string; party?: string }
+export interface Heads { state?: Leader[]; gov?: Leader[]; /** whom Wikidata names instead */ other?: string[] }
+export interface Election { iso3: string; chamber: string; upper?: boolean; day: string; next?: string; seats?: number; turnout?: number; women?: number; part?: boolean; early?: boolean; by?: { p: string; n: number }[]; more?: number; about?: string }
+/** Figures from Our World in Data, and two facts in words. */
+export interface Living { facts: Record<string, { v: number; y: number }>; words?: Record<string, { v: string; y: number }> }
+export interface Site { id: number; name: string; lat: number; lon: number; iso3: string[]; kind: 'c' | 'n' | 'm'; year: number; danger?: boolean; about?: string }
+export interface Custom { id: string; name: string; iso3: string[]; year: number; list: string; about?: string }
+export interface Heritage { sites: Site[]; customs: Custom[] }
+export interface Harvest { key: string; name: string; year: number; world: number; iso3: string[]; t: number[] }
+export interface Flow { total: number; iso3: string[]; v: number[]; n: number; /** sellers that are counted by what their buyers told */ heard?: string[] }
+export interface Good { code: string; name: string; group: string; about: string; out: Flow; in: Flow }
+export interface Goods { year: number; of: Good[] }
+export interface Commerce { iso3: string; year: number; out: number; in: number; sell: { k: string; v: number }[]; buy: { k: string; v: number }[]; to: { k: string; v: number }[]; from: { k: string; v: number }[] }
+/** Large works and mines, column by column. */
+export interface Plants { year: number; kinds: string[]; name: string[]; iso3: string[]; kind: number[]; lat: number[]; lon: number[]; co2: number[]; cap: number[]; owner: string[]; how: string[] }
+export interface Shares { text?: string; of?: [name: string, percent: number][]; year?: number; note?: string }
+/** A country as the last World Factbook described it. */
+export interface Nation {
+  formal?: string; own?: string; form?: string; capital?: string; law?: string; votes?: string; since?: string; constitution?: string; chosen?: string; nextHead?: string; parties?: string
+  peoples?: Shares; tongues?: Shares; faiths?: Shares; demonym?: string; holiday?: string; symbols?: string; colours?: string; anthem?: string; story?: string
+  crops?: string; industry?: string; resources?: string; sells?: string; sellsTo?: string; buys?: string; buysFrom?: string
+}
 export interface Story { t: number; text: string; url: string; from: string; bank?: boolean }
 
 // ------------------------------------------------------------- ships and trade

@@ -1,15 +1,17 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Advice, Airports, City, Ev, Kind, Metar, Series, Theatre } from '../lib/types'
 import { airInk, apart, aqi, aqiBand, clock, compass, measure, num, plural, short, signed, sky } from '../lib/fmt'
+import { PAGE } from '../lib/icons'
+import { regime, REGIME_ABOUT, leader } from '../lib/nations'
 import { ADVICE, adviceLevel, ECONOMY, fireAt, fromUS, PEOPLE, SERVICES, type Fact } from '../lib/facts'
 import { airportName, CATEGORY, inCountry, weatherWords } from '../lib/flying'
 import { daily, population, rank, worldPopulation } from '../lib/people'
 import { MAGENTA } from '../lib/theme'
 import { KIND_ORDER } from '../lib/glyph'
-import {
+import { page,
   none, blind, activeAll, beat, boot, byCountry, chooseCity, chooseEvent, chooseTheatre, city, cityNow, countryName, data, events, fed, feeds, get, inScope, land, live, now, rev, serious, setKinds, setPage, stats, tallies, theatre, theatreInfo, time, warners, watchLand,
 } from '../state'
-import { Aside } from './tile'
+import { Kv, Aside } from './tile'
 import { CityDeck } from '../city/CityDeck'
 import { NumberLine, Steps } from './safe'
 import { Glyph, Key, kindName } from './bits'
@@ -182,6 +184,7 @@ function Country(p: { iso: string }) {
         <NumberLine iso={p.iso} whole />
         <Show when={fromUS(advice()?.[p.iso])}>{(a) => <span class="row" style={{ gap: '6px' }}><span class="dim">US advice</span><Steps level={a().level} /><span class={`cut l${adviceLevel(a().level)}`}>{ADVICE[a().level]}</span></span>}</Show>
       </button>
+      <Governs iso={p.iso} />
       <Show when={worst().length}>
         <ul style={{ 'border-top': '1px solid var(--line)', padding: '3px 10px' }}>
           <For each={worst()}>{(e) => <li><button class={`cut l${e.level}`} style={{ width: '100%', height: '18px', display: 'block' }} onClick={() => chooseEvent(e.id)}>{e.title}</button></li>}</For>
@@ -222,6 +225,18 @@ function Country(p: { iso: string }) {
         <div class="sub"><h3>In the headlines</h3></div>
         <ul style={{ padding: '0 10px 10px' }}><For each={news()}>{(e) => <li style={{ 'margin-top': '4px' }}><button onClick={() => chooseEvent(e.id)}>{e.title} <span class="dim">{e.tag}</span></button></li>}</For></ul>
       </Show>
+    </div>
+  )
+}
+
+/** Who leads the country and how, and the pages that tell more about it. */
+function Governs(p: { iso: string }) {
+  const c = () => leader(p.iso)
+  return (
+    <div style={{ padding: '4px 10px 6px', 'border-top': '1px solid var(--line)' }}>
+      <Show when={c()}>{(x) => <Kv k={x().role || 'Led by'} v={x().name} go={() => setPage('politics')} title={x().party} />}</Show>
+      <Show when={regime(p.iso)}>{(r) => <Kv k="V-Dem calls it" v={r().v} go={() => setPage('politics')} title={`${REGIME_ABOUT[r().v]}. V-Dem, ${r().y}`} />}</Show>
+      <div class="keys wrap" style={{ 'margin-top': '4px' }}><For each={['politics', 'culture', 'life', 'food', 'industry', 'supply'] as const}>{(k) => <Key on={page() === k} title={PAGE[k].about} onPress={() => setPage(k)}>{PAGE[k].name}</Key>}</For></div>
     </div>
   )
 }

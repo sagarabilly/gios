@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { countryAt, HIGH, loadCountries, WIDE } from '../lib/countries'
-import type { Airports, Buoys, City, Ev, Exchange, Gauge, Kind, Launch, Metar, Peak, PortList, PowerGrid, Relation, Ships, Sigmet, Strait, WxShips } from '../lib/types'
+import type { Plants, Site, Airports, Buoys, City, Ev, Exchange, Gauge, Kind, Launch, Metar, Peak, PortList, PowerGrid, Relation, Ships, Sigmet, Strait, WxShips } from '../lib/types'
+import { tradeOf } from '../lib/nations'
 import { CATEGORY, grave } from '../lib/flying'
 import { trading } from '../lib/market'
 import { classOf, empty, lies } from '../lib/sea'
@@ -22,7 +23,7 @@ export type Target =
   | { type: 'wxship'; i: number }
   | { type: 'harbour'; i: number }
   | { type: 'strait'; strait: Strait }
-  | { type: 'exchange'; exchange: Exchange }
+  | { type: 'exchange'; exchange: Exchange } | { type: 'works'; i: number } | { type: 'site'; site: Site }
   | { type: 'grid'; grid: PowerGrid }
   | { type: 'sat'; i: number }
   | { type: 'city'; city: City }
@@ -40,11 +41,11 @@ export interface Show {
   clouds: boolean; night: boolean; borders: boolean; wind: boolean; isobars: boolean; aurora: boolean
   fires: boolean; flights: boolean; sats: boolean; links: boolean; labels: boolean; graticule: boolean
   plates: boolean; volcanoes: boolean; airports: boolean; sigmets: boolean; sea: boolean; marks: boolean; overlay: string; shade: string
-  ships: boolean; wxships: boolean; harbours: boolean; exchanges: boolean; grids: boolean
+  ships: boolean; wxships: boolean; harbours: boolean; exchanges: boolean; grids: boolean; works: boolean; heritage: boolean
 }
 /** Places that are always there, such as airports. Each can be pointed at. */
 interface Spots { at: T.Points; units: V3[]; target: (i: number) => Target }
-type SpotSet = 'peaks' | 'gauges' | 'buoys' | 'ports' | 'pads' | 'wxships' | 'harbours' | 'straits' | 'exchanges'
+type SpotSet = 'peaks' | 'gauges' | 'buoys' | 'ports' | 'pads' | 'wxships' | 'harbours' | 'straits' | 'exchanges' | 'works' | 'sites'
 interface Spot { lat: number; lon: number; ink: string; a: number; form: 0 | 1 | 2 | 3; size: number }
 interface Flight { from: [number, number, number]; to: [number, number, number]; start: number; time: number; hop: number }
 interface Stroke { pts: V3[]; color: [number, number, number]; a: number; width: number; dash?: number }
@@ -199,6 +200,7 @@ export class Globe {
       ports: spots(5.4, (i) => ({ type: 'port', i: this.portRows[i] })), pads: spots(6.1, (i) => ({ type: 'pad', launch: this.launches[i] })),
       harbours: spots(5.05, (i) => ({ type: 'harbour', i: this.harbourRows[i] })), wxships: spots(5.25, (i) => ({ type: 'wxship', i })),
       straits: spots(5.6, (i) => ({ type: 'strait', strait: this.straits[i] })), exchanges: spots(5.7, (i) => ({ type: 'exchange', exchange: this.exchanges[i] })),
+      works: spots(5.02, (i) => ({ type: 'works', i: this.workRows[i] })), sites: spots(5.65, (i) => ({ type: 'site', site: this.sites[i] })),
     }
     this.fleetAtSea = swarm(glass3(S.SHIP_VERT, S.SHIP_FRAG, { uSince: u(0), uScale: u(1) }), 5.45)
     this.planes = swarm(glass3(S.PLANE_VERT, S.PLANE_FRAG, { uSince: u(0), uScale: u(1), uDim: u(0.5), uForm: u(0) }), 5.5)
@@ -324,6 +326,8 @@ export class Globe {
     this.spots.wxships.at.visible = s.wxships && this.live
     this.spots.harbours.at.visible = this.spots.straits.at.visible = s.harbours
     this.spots.exchanges.at.visible = s.exchanges && this.live
+    this.spots.works.at.visible = s.works
+    this.spots.sites.at.visible = s.heritage
     this.sats.points.visible = s.sats
     this.marks.visible = this.rings.visible = this.ribbons.tracks.visible = s.marks
     this.ribbons.links.visible = s.links
@@ -616,6 +620,22 @@ export class Globe {
       const k = p.usual[i] >= 7 ? p.week[i] / p.usual[i] - 1 : 0 // a handful of ships is no trend
       return { lat: p.lat[i], lon: p.lon[i], ink: k < -0.3 ? around[1] : k < -0.12 ? around[2] : k > 0.3 ? around[4] : k > 0.12 ? around[3] : hull, a: 0.86, form: 0, size: 2.2 + Math.sqrt(p.year[i]) * 0.058 }
     }))
+  }
+  works?: Plants
+  private workRows: number[] = []
+  /** Works and mines, larger where they give off more. Those whose emissions nobody has estimated are small. One group may be shown alone. */
+  setWorks(p: Plants, only: number | null) {
+    this.works = p
+    const { kinds } = palette()
+    const group = p.kinds.map(tradeOf)
+    this.workRows = p.kind.map((_, i) => i).filter((i) => only === null || group[p.kind[i]] === only).sort((a, b) => p.co2[b] - p.co2[a])
+    this.fill('works', this.workRows.map((i) => ({ lat: p.lat[i], lon: p.lon[i], ink: kinds[group[p.kind[i]]], a: 0.85, form: 0, size: 2.6 + Math.min(6, Math.sqrt(p.co2[i] / 1e6) * 1.3) })))
+  }
+  sites: Site[] = []
+  setSites(l: Site[]) {
+    this.sites = l
+    const { ink, amber } = palette()
+    this.fill('sites', l.map((s) => ({ lat: s.lat, lon: s.lon, ink: s.danger ? amber : ink, a: 0.9, form: 2, size: s.danger ? 8 : 6.5 })))
   }
   setStraits(l: Strait[]) {
     this.straits = l
@@ -1042,7 +1062,7 @@ export class Globe {
     const low = this.view.alt < 0.6
     if (low && (best = this.mover(x, y))) return best
     near = 9
-    for (const s of [this.spots.pads, this.spots.straits, this.spots.exchanges, this.spots.ports, this.spots.buoys, this.spots.gauges, this.spots.wxships, this.spots.harbours, this.spots.peaks]) {
+    for (const s of [this.spots.pads, this.spots.straits, this.spots.exchanges, this.spots.sites, this.spots.ports, this.spots.buoys, this.spots.gauges, this.spots.wxships, this.spots.harbours, this.spots.works, this.spots.peaks]) {
       if (!s.at.visible || (s.at.material as T.ShaderMaterial).uniforms.uAlpha.value < 0.2) continue
       s.units.forEach((p, i) => test(p, 0, () => s.target(i)))
       if (best) return best
@@ -1181,6 +1201,8 @@ export class Globe {
     zoom(this.spots.harbours, clamp(0.35 + near * 0.62, 0.62, 2.1), clamp(0.72 + near * 0.2, 0.72, 1))
     zoom(this.spots.wxships, clamp(0.6 + near * 0.4, 0.8, 1.5), clamp(1.2 - alt * 0.14, 0.6, 1))
     zoom(this.spots.straits, clamp(0.8 + near * 0.2, 0.9, 1.3))
+    zoom(this.spots.works, clamp(0.4 + near * 0.5, 0.62, 2.2), clamp(0.72 + near * 0.2, 0.72, 1))
+    zoom(this.spots.sites, clamp(0.55 + near * 0.45, 0.75, 1.7), clamp(1.15 - alt * 0.12, 0.62, 1))
     zoom(this.spots.exchanges, clamp(0.8 + near * 0.25, 0.9, 1.5))
     // Close to the ground one country would fill the view with its colour.
     if (u.uShadeOn.value) u.uShadeOn.value = SHADE * clamp(0.3 + alt * 0.6, 0.38, 1)

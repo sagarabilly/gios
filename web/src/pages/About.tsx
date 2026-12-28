@@ -23,7 +23,7 @@ export function About() {
           <Match when={view() === 'what'}>
             <div class="row" style={{ gap: '16px' }}><Logo size={62} /><div><div style={{ font: '700 25px/1.1 var(--text)', 'letter-spacing': '0.05em' }}>GIOS</div><div class="dim" style={{ 'font-size': '12px' }}>Global Intelligence Overseer System{a.latest ? `, version ${a.latest.version}` : ''}</div></div></div>
             <section class="prose">
-              <p style={{ 'margin-top': 0 }}>GIOS watches the planet from one window: earthquakes, storms, fires, air, volcanoes, floods and the sun, and what people keep in motion: aircraft, ships, prices, currencies, electricity, networks and the news. It reads {liveFeeds().length || 'dozens of'} public feeds, each at its own pace, puts what they say on one globe and one timeline, and keeps a record on this computer.</p>
+              <p style={{ 'margin-top': 0 }}>GIOS watches the planet from one window: earthquakes, storms, fires, air, volcanoes, floods and the sun, and what people keep in motion: aircraft, ships, prices, currencies, electricity, networks and the news. It also knows what countries are like: who governs them, who lives there, and what they grow, make and sell. It reads {liveFeeds().length || 'dozens of'} public feeds, each at its own pace, puts what they say on one globe and one timeline, and keeps a record on this computer.</p>
               <p>Any place can be opened: click it on the globe, or press /. The twelve countries with the most people are on the list from the start, with the weather and the air of twelve cities each. Watch, beside the name of any other country, adds it with its own cities. Eight can be added.</p>
               <p>It also looks for links between events. That is easy to get wrong, because on a busy planet something always happens after something else. So every link is tested against chance, shown with the case for it and the case against it, and never called a cause. Prices and traffic take no part in this. They change every minute, so something would always seem to go with them.</p>
             </section>
@@ -57,6 +57,9 @@ export function About() {
                 <li>Exchanges sell their live share prices. GIOS shows tokens that stand for a share and follow its price: closely while the exchange is open, loosely at night and at weekends. Nothing here is advice.</li>
                 <li>Aircraft are those that volunteers receive. Their routes are looked up by call sign and can be out of date, and landing times are estimates, except on the boards that airports publish themselves.</li>
                 <li>Ships are heard live only where a country shares them, which Finland and Norway do. A free key of your own adds stations around the world. Ports and straits are counted by the IMF about a week later.</li>
+                <li>Figures about a country are averages, often from surveys that are some years old. They say nothing about any one person. GIOS shows the year and the source, and does not explain why countries differ.</li>
+                <li>Kinds of government are the judgement of the researchers of V-Dem. Names of leaders come from lists that volunteers keep. Profiles of countries stop at January 2026, when the World Factbook closed.</li>
+                <li>The size of most works is estimated from satellite pictures by Climate TRACE. Car plants, chip plants and shipyards come from Wikidata, where many are missing.</li>
                 <li>Free sources have limits, and some data arrives days late.</li>
                 <li>Passing a test is not proof. A link that beats chance still says nothing about cause.</li>
               </ul>

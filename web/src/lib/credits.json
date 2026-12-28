@@ -10,6 +10,8 @@
   ["Avinor", "Arrivals and departures in Norway", "Free, with credit", "https://avinor.no/"],
   ["RainViewer", "Rain radar over cities", "Free for personal use", "https://www.rainviewer.com/api.html"],
   ["GOV.UK, ITU, Wikidata", "Emergency numbers", "OGL v3.0, CC0 and as published", "https://www.gov.uk/foreign-travel-advice"],
+  ["CIA World Factbook", "Peoples, languages, religions, government and trade of 236 countries, last edition, January 2026", "Public domain", "https://github.com/factbook/factbook.json"],
+  ["V-Dem, Pew Research Center, WHO, OECD, UNESCO, World Values Survey, World Happiness Report, Transparency International, FAO and others", "The figures that Our World in Data brings together", "As published by each", "https://ourworldindata.org/"],
   ["Nager.Date", "Public holidays", "MIT", "https://date.nager.at/"],
   ["Radio Browser", "Station directory", "Public domain", "https://www.radio-browser.info/"],
   ["VLIZ and UNESCO/IOC", "Tide gauges, DOI 10.14284/482", "With citation", "https://www.ioc-sealevelmonitoring.org/"],
