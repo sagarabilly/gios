@@ -105,7 +105,7 @@ func partyName(s string) string {
 var titled = regexp.MustCompile(`(?i)\s*(January|February|March|April|May|June|July|August|September|October|November|December)?\s*(19|20)\d\d\s*Elections?\s*$`)
 
 // bracket holds what the IPU adds to a name, such as "[The]", and the numbers of its notes.
-var bracket = regexp.MustCompile(`^\([^)]*\)\s*|\s*\(notes? [\d, and]+\)|\[[^\]]*\]\s*`)
+var bracket = regexp.MustCompile(`^\([^)]*\)\s*|\s*\((?:see )?notes? [\d, and]+\)|\[[^\]]*\]\s*`)
 
 // ParseElections reads the newest election of every chamber.
 func ParseElections(b []byte, env *Env) (*Result, error) {

@@ -281,3 +281,11 @@ func TestPartyNow(t *testing.T) {
 		t.Errorf("two at once: %q", got)
 	}
 }
+
+func TestBrackets(t *testing.T) {
+	for in, want := range map[string]string{"(Federated States of) Congress": "Congress", "[The] National Assembly": "National Assembly", "a majority (see note 1). The LDP (led by X) won (notes 1, 2).": "a majority. The LDP (led by X) won."} {
+		if got := bracket.ReplaceAllString(in, ""); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
