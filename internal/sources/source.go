@@ -5,12 +5,12 @@ package sources
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"html"
 	"math"
@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode"
 
+	"gios/internal/config"
 	"gios/internal/egress"
 	"gios/internal/geo"
 	"gios/internal/model"
@@ -35,7 +36,9 @@ type Env struct {
 	Geo   *geo.DB
 	Store *store.Store
 	Now   func() time.Time
-	NASA  string // api.nasa.gov key; DEMO_KEY works at GIOS's pace
+	NASA  string // used if gios.cfg has no key for api.nasa.gov; DEMO_KEY works at GIOS's pace
+
+	Config *config.File
 }
 
 // Blob is a prepared binary or JSON payload served to the interface as is.
@@ -88,39 +91,30 @@ type Source struct {
 	// Stream, in place of Fetch, holds a connection open and hands over what
 	// comes. It returns when the context ends.
 	Stream func(ctx context.Context, env *Env, deliver func(*Result), status func(up bool, note string))
-	Key    string // the free key it cannot do without, one of Keys
+	Key    string // the free key it cannot do without, one of config.Services
 	Own    bool   // its data is kept inside the program, so its success says nothing about the internet
 }
 
-// Keys are the services that give away a key to whoever asks. GIOS works
-// without any of them; each one adds something.
-var Keys = map[string]struct{ Feed, Home string }{
-	"aisstream": {"ships-world", "https://aisstream.io/"},
-}
-
-var keyShape = regexp.MustCompile(`^[A-Za-z0-9_-]{16,100}$`)
-
 // Key is what the owner of this computer has entered for a service. It lives
-// in the local database and goes to that service alone.
-func (env *Env) Key(name string) string {
-	if env.Store == nil {
-		return ""
+// in gios.cfg and goes to that service alone.
+func (env *Env) Key(name string) string { return env.Config.Key(name) }
+
+// MoveKeys takes the key that an older version kept in the database to gios.cfg.
+func (env *Env) MoveKeys() error {
+	b, _, err := env.Store.GetKV("key:aisstream")
+	if err != nil || len(b) == 0 {
+		return err
 	}
-	b, _, _ := env.Store.GetKV("key:" + name)
-	return string(b)
+	if env.Key("aisstream") == "" {
+		if err := env.Config.SetKey("aisstream", string(b)); err != nil {
+			return err
+		}
+	}
+	return env.Store.SetKV("key:aisstream", env.Now().Unix(), []byte{})
 }
 
-// SetKey keeps a key, or forgets it when it is empty.
-func (env *Env) SetKey(name, value string) error {
-	value = strings.TrimSpace(value)
-	if _, ok := Keys[name]; !ok {
-		return errors.New("GIOS has no use for this key")
-	}
-	if value != "" && !keyShape.MatchString(value) {
-		return errors.New("this does not look like a key: it should be 16 to 100 letters and digits without spaces")
-	}
-	return env.Store.SetKV("key:"+name, env.Now().Unix(), []byte(value))
-}
+// nasa is the key for api.nasa.gov.
+func (env *Env) nasa() string { return cmp.Or(env.Key("nasa"), env.NASA) }
 
 const watchKey = "watch"
 

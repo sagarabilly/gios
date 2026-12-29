@@ -1,16 +1,16 @@
-import { createEffect, createMemo, createSignal, ErrorBoundary, For, onCleanup, onMount, Show, type JSX } from 'solid-js'
+import { createEffect, createSignal, ErrorBoundary, For, onCleanup, onMount, Show, type JSX } from 'solid-js'
 import { Dynamic } from 'solid-js/web'
-import { analysis, alerts, asleep, boot, chooseEvent, chooseCity, chooseTheatre, city, connect, cut, data, desk, feeds, hushed, inTrouble, isAcked, journal, link, newest, now, page, PAGES, selected, setPage, setPlayhead, setRelation, playhead, relation, rev, stats, theatre, type Page } from './state'
+import { alerts, boot, chooseEvent, chooseCity, chooseTheatre, city, connect, cut, hushed, isAcked, link, newest, now, page, PAGES, selected, setPage, setPlayhead, setRelation, setSetting, settings, playhead, relation, rev, stats, theatre, type Page } from './state'
 import './lib/chime'
 import { span } from './lib/fmt'
 import { PAGE } from './lib/icons'
-import { ailing } from './lib/services'
-import { isOn, station } from './lib/tuner'
+import { PROGRAM, room } from './lib/layout'
 import { calm, theme } from './lib/theme'
 import { Bar, Logo } from './ui/Bar'
 import { Goto } from './ui/Goto'
 import { Left } from './ui/Left'
-import { Icon, Key, Leaving } from './ui/bits'
+import { Key, Leaving } from './ui/bits'
+import { ProgramTabs, Rail } from './ui/Rail'
 import { Scope } from './ui/Scope'
 import { Strip } from './ui/Strip'
 import { Ornament, Rose, ThemeSheet } from './ui/Themes'
@@ -42,20 +42,19 @@ import { Seismic } from './pages/Seismic'
 import { Shipping } from './pages/Shipping'
 import { Society } from './pages/Society'
 import { Space } from './pages/Space'
+import { Settings } from './pages/Settings'
 import { System } from './pages/System'
 import { Weather } from './pages/Weather'
 
 const SCREENS: Record<Page, () => JSX.Element> = {
   overview: Overview, alerts: Alerts, links: Links, seismic: Seismic, weather: Weather, fire: Fire, flights: Flights, flying: Flying, shipping: Shipping, planet: Planet, space: Space, society: Society,
-  politics: Politics, culture: Culture, life: Life, food: Food, industry: Industry, supply: Supply, compare: Compare, markets: Markets, power: Power, networks: Networks, guide: Guide, radio: Radio, report: Report, log: Log, system: System, about: About,
+  politics: Politics, culture: Culture, life: Life, food: Food, industry: Industry, supply: Supply, compare: Compare, markets: Markets, power: Power, networks: Networks, guide: Guide, radio: Radio, report: Report, settings: Settings, log: Log, system: System, about: About,
 }
-/** Instrument pages get more room; the globe gives way. */
-const width = (p: Page) => (p === 'alerts' ? '400px' : p === 'overview' || p === 'report' || p === 'radio' || p === 'about' ? '580px' : '640px')
-
 export function App() {
   const [failed, setFailed] = createSignal('')
   const [search, setSearch] = createSignal(false)
   const [themes, setThemes] = createSignal(false)
+  const [win, setWin] = createSignal(innerWidth)
   const [test, setTest] = createSignal(!calm.matches)
 
   onMount(() => {
@@ -78,8 +77,10 @@ export function App() {
         else if (e.key.toLowerCase() === 't') setThemes(!themes())
       }
     }
+    const wide = () => setWin(innerWidth)
     addEventListener('keydown', key)
-    onCleanup(() => removeEventListener('keydown', key))
+    addEventListener('resize', wide)
+    onCleanup(() => (removeEventListener('keydown', key), removeEventListener('resize', wide)))
   })
   // Like a cockpit at power-up: every light on once, so a dead one would show.
   createEffect(() => {
@@ -95,23 +96,25 @@ export function App() {
 
   return (
     <Show when={boot() && rev() > 0} fallback={<Start failed={failed()} />}>
-      <div class="deck" classList={{ adrift: quiet() }} style={{ '--right': width(page()) }}>
+      <div class="deck" classList={{ adrift: quiet(), pulled: settings.wide > 0 }} style={{ '--right': `${room(page(), settings, win())}px`, '--size': settings.text, '--side': settings.left ? undefined : '0px', '--foot': settings.strip ? undefined : '0px' }}>
         <Bar test={test()} onSearch={() => setSearch(true)} />
         <Show when={quiet()}><p class="adrift-line l2" role="status">Nothing reaches GIOS right now. {newest() ? `The newest figures here are ${span(now() - newest())} old.` : 'Check the internet connection.'} It tries again every minute.</p></Show>
-        <Left />
+        <Show when={settings.left}><Left /></Show>
         <main class="main">
           <Scope />
-          <Timeline />
+          <Show when={settings.time}><Timeline /></Show>
         </main>
         <section class="right" aria-label={PAGE[page()].name}>
+          <Show when={PROGRAM.includes(page())}><ProgramTabs /></Show>
           <Show when={page()} keyed>{(p) => <ErrorBoundary fallback={(e, again) => <div class="empty"><p>This page could not be drawn: {String(e.message ?? e)}</p><Key onPress={again}>Try again</Key></div>}>
             <Dynamic component={SCREENS[p]} />
           </ErrorBoundary>}</Show>
           <Evidence />
           <Ornament />
         </section>
-        <Rail onThemes={() => setThemes(!themes())} themes={themes()} />
-        <Strip />
+        <Grip />
+        <Rail />
+        <Show when={settings.strip}><Strip /></Show>
       </div>
       <Show when={search()}><Goto onClose={() => setSearch(false)} /></Show>
       <Show when={themes()}><ThemeSheet onClose={() => setThemes(false)} /></Show>
@@ -120,30 +123,19 @@ export function App() {
   )
 }
 
-function Rail(p: { onThemes: () => void; themes: boolean }) {
-  const alarms = data<{ ac: unknown[] }>('alarms')
-  const badge = createMemo<Partial<Record<Page, string>>>(() => ({
-    alerts: String(alerts().filter((e) => e.level >= 2).length || ''),
-    links: String(analysis()?.relations.filter((r) => r.grade === 'consistent' || r.grade === 'stated').length || ''),
-    report: desk()?.busy ? '…' : '',
-    system: String(feeds.filter(inTrouble).length || ''),
-    log: String(journal().filter((e) => e.lv >= 2 && e.cat !== 'event' && e.t > Date.now() - 3.6e6).length || ''),
-    radio: isOn(station()) ? '♪' : '',
-    flights: String(alarms()?.ac.length || ''),
-    networks: String((!asleep('services') && ailing().filter((s) => s.state !== 'minor').length) || ''),
-  }))
-  const amber: Page[] = ['system', 'log', 'flights', 'networks']
+/** The line between the globe and the page, which can be dragged. */
+function Grip() {
+  let from: { x: number; w: number } | null = null
+  const now = () => document.querySelector('.right')!.getBoundingClientRect().width
+  const to = (w: number) => setSetting('wide', room(page(), { ...settings, wide: Math.max(1, Math.round(w)) }, innerWidth))
   return (
-    <nav class="rail" aria-label="Pages">
-      <For each={PAGES}>{(k) => (
-        <button aria-current={page() === k} aria-label={PAGE[k].name} title={`${PAGE[k].about}. Key ${PAGE[k].key.toUpperCase()}`} onClick={() => setPage(k)}><Icon d={PAGE[k].icon} size={17} /><span>{PAGE[k].name}</span><b class={amber.includes(k) ? 'l2' : ''}>{badge()[k]}</b></button>
-      )}</For>
-      <button data-themes aria-expanded={p.themes} title="Change how GIOS looks. Key T" onClick={p.onThemes}><Icon d={PALETTE} size={17} /><span>Themes</span></button>
-    </nav>
+    <div class="grip" role="separator" aria-orientation="vertical" aria-label="Width of the page" tabindex="0" title="Drag to change the width. Press twice for the usual one"
+      onPointerDown={(e) => { from = { x: e.clientX, w: now() }; e.currentTarget.setPointerCapture(e.pointerId) }}
+      onPointerMove={(e) => from && Math.abs(e.clientX - from.x) > 2 && to(from.w + from.x - e.clientX)}
+      onPointerUp={() => (from = null)} onPointerCancel={() => (from = null)} onDblClick={() => setSetting('wide', 0)}
+      onKeyDown={(e) => { const step = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (step) (e.preventDefault(), to(now() + step)) }} />
   )
 }
-
-const PALETTE = 'M12 3a9 9 0 1 0 0 18c1.300 0 2-.9 2-1.900 0-1.300-1.200-1.600-1.200-2.700 0-.8.7-1.400 1.700-1.400H17a4 4 0 0 0 4-4c0-4.500-4-8-9-8zM7.500 12.500v.1M9.500 8v.1M14.500 7.500v.1M17.500 11v.1'
 
 function Start(p: { failed: string }) {
   const steps = () => [

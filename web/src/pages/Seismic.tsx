@@ -5,7 +5,7 @@ import { gutenberg, type Law } from '../lib/law'
 import { INK, LEVEL_INK, MAGENTA } from '../lib/theme'
 import { beat, chooseEvent, city, data, events, inScope, none, now, place, rev, selected, theatre } from '../state'
 import { BarChart } from '../ui/chart'
-import { Badge, Choice, useWidth } from '../ui/bits'
+import { Badge, Choice, useWidth, inside } from '../ui/bits'
 import { lookAt } from '../ui/Scope'
 import { SOURCE } from './Evidence'
 import { Cams, inTheDark } from './Closer'
@@ -123,7 +123,7 @@ function Depth(p: { list: Ev[] }) {
       <figcaption class="cap"><h3>Depth and magnitude</h3><span class="read">{at() ? `M ${at()!.mag?.toFixed(1)}, ${num(at()!.depth)} km` : ''}</span></figcaption>
       <svg height={H} role="img" aria-label={`Depth against magnitude for ${p.list.length} earthquakes`} onPointerLeave={() => setAt(null)}
         onPointerMove={(e) => {
-          const b = e.currentTarget.getBoundingClientRect(), X = e.clientX - b.left, Y = e.clientY - b.top
+          const { x: X, y: Y } = inside(e)
           let best: Ev | null = null, d = 200
           for (const q of p.list) {
             const k = (x(q.mag ?? 0) - X) ** 2 + (y(q.depth ?? 0) - Y) ** 2

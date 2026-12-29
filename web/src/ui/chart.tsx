@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Show, type JSX } from 'solid-js'
 import { num, stamp, utcDay } from '../lib/fmt'
 import { CYAN, INK } from '../lib/theme'
 import { niceTicks, stretches, timeTicks } from '../lib/ticks'
-import { useWidth } from './bits'
+import { useWidth, inside } from './bits'
 
 export type Pt = [number, number]
 export interface Track { name: string; pts: Pt[]; ink?: string; area?: boolean; step?: boolean; dash?: boolean }
@@ -80,9 +80,9 @@ export function TimeChart(p: {
     return when + l.map((e) => `${p.tracks.length > 1 ? e.t.name + ' ' : ''}${fmt(e.q![1])}`).join('  ') + (p.unit ? ` ${p.unit}` : '')
   }
   const moment = (t: number) => (to() - from() > 400 * DAY ? utcDay(t, true).replace(/^\d+ /, '') : stamp(t))
-  const move = (e: PointerEvent) => {
-    const b = (e.currentTarget as Element).getBoundingClientRect()
-    setAt(Math.max(from(), Math.min(to(), from() + ((e.clientX - b.left - L) / (b.width - L - R)) * (to() - from()))))
+  const move = (e: PointerEvent & { currentTarget: Element }) => {
+    const b = inside(e)
+    setAt(Math.max(from(), Math.min(to(), from() + ((b.x - L) / (b.w - L - R)) * (to() - from()))))
   }
   return (
     <figure class="chart" ref={ref}>
@@ -194,7 +194,7 @@ export function BarChart(p: {
         <div class="tab"><table class="rows"><tbody><For each={bars()}>{(b) => <tr><td>{b.name}</td><td class="n fit">{fmt(b.v)}{p.unit ? ' ' + p.unit : ''}</td></tr>}</For></tbody></table></div>
       }>
         <svg height={H()} role="img" aria-label={`${p.title}. ${p.read ?? ''}`} onPointerLeave={() => setAt(null)}
-          onPointerMove={(e) => setAt(Math.max(0, Math.min(bars().length - 1, Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / slot()))))}
+          onPointerMove={(e) => setAt(Math.max(0, Math.min(bars().length - 1, Math.floor((inside(e).x - L) / slot()))))}
           onClick={() => at() !== null && p.onPick?.(at()!)}>
           <For each={niceTicks(0, max(), 3)}>{(v) => (
             <g><line x1={L} x2={w()} y1={y(v)} y2={y(v)} stroke="var(--grid)" /><text x={L - 5} y={y(v) + 3} text-anchor="end">{short(v)}</text></g>

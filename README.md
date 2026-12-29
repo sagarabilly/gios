@@ -4,7 +4,7 @@
 
 ![The main screen: countries on the left, the globe with live events in the middle, instruments on the right](docs/gios.webp)
 
-GIOS reads more than 110 live feeds from 93 organisations, such as USGS, NASA, NOAA, the World Meteorological Organization, the IMF and the World Bank. It keeps its own record, and it looks for relationships between events without claiming that one caused another.
+GIOS reads more than 110 live feeds from 94 organisations, such as USGS, NASA, NOAA, the World Meteorological Organization, the IMF and the World Bank. It keeps its own record, and it looks for relationships between events without claiming that one caused another.
 
 It is one program that runs on your own computer. **It is free, and it needs no account, no key and no cloud.**
 
@@ -103,9 +103,17 @@ Windows will warn about an unknown publisher, because the program is not signed.
 - **Everything it knows** is in the `data` folder next to the program. Delete that folder to begin again.
 - **A new version** replaces `GIOS.exe`. Keep the `data` folder, and your history stays. If the old one is still running, the new one offers to stop it.
 
-### Optional: ships on most coasts
+### Optional: free keys
 
-Finland and Norway publish the positions of ships for everybody. For other coasts there are the volunteers of [aisstream.io](https://aisstream.io/), who share theirs with anyone who asks for a free key. Paste it under System, Settings. It stays on your computer and is sent to aisstream.io alone.
+GIOS works without any key. Three services give one away to whoever signs up, and each adds something:
+
+| Service | What it adds |
+|---|---|
+| [Finnhub](https://finnhub.io/register) | Prices of US shares themselves, every two minutes. Without it GIOS shows tokens that follow them. For personal use only |
+| [aisstream.io](https://aisstream.io/) | Ships on most coasts, from volunteers. Without it GIOS has those of Finland and Norway |
+| [NASA](https://api.nasa.gov/) | Solar eruptions sooner |
+
+Paste a key in Settings, under Data and keys, where each service can also be switched off. The keys stand as plain text in `data/gios.cfg`, which you can edit by hand. A key is sent only to the service it belongs to. Never share that file.
 
 ### Optional: the AI writer
 
@@ -147,7 +155,8 @@ It fetches llama.cpp and Qwen3-4B, both free and open source, about 2.5 GB, and 
 | `R` | Radio | Public radio around the world |
 | `D` | Report | The daily situation report |
 | `L` | Log | Everything GIOS has done and noticed |
-| `S` | System | Every feed and its state, all traffic, settings |
+| `S` | Settings | Theme, size of text, panels, pages, places, alerts, sound, keys |
+| `Y` | System | Every feed and its state, all traffic |
 | `A` | About | What GIOS is, its limits, versions, licences and credits |
 | `T` | Themes | Nine looks |
 
@@ -198,7 +207,7 @@ GIOS has no telemetry and no server of its own. It fetches public data over encr
 
 GIOS does not store or show who owns an aircraft, and it leaves out sailing boats and pleasure craft.
 
-NASA's shared key allows few requests, so solar eruptions sometimes arrive late. A free key of your own from [api.nasa.gov](https://api.nasa.gov/) lifts that. Set it as the environment variable `NASA_API_KEY`.
+NASA's shared key allows few requests, so solar eruptions sometimes arrive late. A free key of your own from [api.nasa.gov](https://api.nasa.gov/) lifts that. Enter it in Settings, under Data and keys.
 
 ## Build it yourself
 

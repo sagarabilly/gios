@@ -28,6 +28,7 @@ export const PAGE: Record<Page, { name: string; about: string; key: string; icon
   radio: { name: 'Radio', about: 'Listen to public radio around the world', key: 'r', icon: 'M12 13v8M12 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7.800 15.200a6 6 0 0 1 0-8.400M16.200 6.800a6 6 0 0 1 0 8.400M5 18a10 10 0 0 1 0-14M19 4a10 10 0 0 1 0 14' },
   report: { name: 'Report', about: 'Daily situation report', key: 'd', icon: 'M6 3h8.500L19 7.500V21H6zM14.500 3v4.500H19M9 12h7M9 15h7M9 18h4' },
   log: { name: 'Log', about: 'Everything GIOS has done and noticed', key: 'l', icon: 'M3.500 5h17v14h-17zM7 9l3 3-3 3M12 15h5' },
-  system: { name: 'System', about: 'Feeds, traffic and settings', key: 's', icon: 'M5 4v5M5 13v7M12 4v2M12 10v10M19 4v9M19 17v3M2.500 9h5M2.500 13h5M9.500 6h5M9.500 10h5M16.500 13h5M16.500 17h5' },
+  settings: { name: 'Settings', about: 'Theme, layout, places, alerts and keys', key: 's', icon: 'M4 6h9M17 6h3M15 4v4M4 12h3M11 12h9M9 10v4M4 18h9M17 18h3M15 16v4' },
+  system: { name: 'System', about: 'Every feed, its state and what it downloads', key: 'y', icon: 'M4 4h16v6H4zM4 14h16v6H4zM7.5 7v.1M7.5 17v.1M11 7h6M11 17h6' },
   about: { name: 'About', about: 'What GIOS is, its limits, licences and credits', key: 'a', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7.300v.4' },
 }

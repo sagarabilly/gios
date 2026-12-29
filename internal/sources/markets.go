@@ -27,7 +27,8 @@ import (
 // Exchanges sell their live share prices, and forbid passing them on. What is
 // free are tokens: each stands for one real share and trades day and night on
 // Kraken and elsewhere, close to the share's own price. Everything here that
-// is called a share or a fund is such a token, and the interface says so.
+// is called a share or a fund is such a token, and the interface says so. Only
+// with a key of the reader's own does Finnhub tell the prices of the shares.
 
 type instrument struct {
 	id, name, what, group, iso3, unit string
@@ -165,6 +166,7 @@ type board struct {
 	pairs map[string]float64 // GMO Coin's middle prices
 	hist  map[string][]Point // and their past
 	begun bool
+	real  map[string]int64 // when Finnhub last confirmed the price of the share itself
 }
 
 // Point is a value at a time.
@@ -174,7 +176,7 @@ type Point struct {
 }
 
 func newBoard() *board {
-	return &board{q: map[string]*Quote{}, moved: map[string]bool{}, pairs: map[string]float64{}, hist: map[string][]Point{}}
+	return &board{q: map[string]*Quote{}, moved: map[string]bool{}, pairs: map[string]float64{}, hist: map[string][]Point{}, real: map[string]int64{}}
 }
 
 // open picks up the prices of the last session, so that the first feed to
@@ -352,8 +354,8 @@ func (b *board) parseGecko(body []byte, env *Env) (*Result, error) {
 			if len(r.Spark.Price) > 1 {
 				q.Spark = thinned(r.Spark.Price, 56)
 			}
-			if q.Live && now-q.At < 180 {
-				return // the stream knows better
+			if q.Live && now-q.At < 180 || b.owned(env, q.ID, now) {
+				return // the stream or the exchange knows better
 			}
 			q.Live = false
 			q.Price, q.Day, q.At, q.Src = r.Price, r.Day, unix(r.Updated), "CoinGecko"
@@ -387,7 +389,8 @@ func between(bid, ask, last float64) (price float64, thin bool) {
 	return last, true
 }
 
-func (b *board) krakenMessage(body []byte, now int64) error {
+func (b *board) krakenMessage(body []byte, env *Env) error {
+	now := env.Now().Unix()
 	var m struct {
 		Channel string
 		Success *bool
@@ -412,7 +415,7 @@ func (b *board) krakenMessage(body []byte, now int64) error {
 		}
 		price, thin := between(r.Bid, r.Ask, r.Last)
 		b.set(instruments[i].id, func(q *Quote) {
-			if price > 0 {
+			if price > 0 && !b.owned(env, q.ID, now) {
 				day := r.Change
 				q.Price, q.Day, q.Thin, q.Live, q.At, q.Src = price, &day, thin, true, now, "Kraken"
 				q.High, q.Low = r.High, r.Low
@@ -447,7 +450,7 @@ func (b *board) stream(ctx context.Context, env *Env, deliver func(*Result), sta
 				}
 			}
 		}
-	}, func(body []byte) error { return b.krakenMessage(body, env.Now().Unix()) })
+	}, func(body []byte) error { return b.krakenMessage(body, env) })
 }
 
 // listen keeps a socket open: it says hello, hands over every message, and
@@ -930,6 +933,7 @@ func marketFeeds() []Source {
 		{ID: "shares", Name: "Share and fund prices", Org: "CoinGecko, prices of share tokens", Class: "open", Home: "https://www.coingecko.com/", Terms: "Free for personal use; data provided by CoinGecko", Every: 5 * time.Minute, Demand: true,
 			Fetch: simple(geckoURL(), b.parseGecko)},
 		{ID: "ticks", Name: "Share tokens and coins, live", Org: "Kraken", Class: "open", Home: "https://www.kraken.com/", Terms: "Public market data", Demand: true, Stream: b.stream},
+		{ID: "finnhub", Name: "US share prices", Org: "Finnhub", Class: "open", Home: "https://finnhub.io/", Terms: "Free for personal use with a key of your own", Every: 2 * time.Minute, Demand: true, Key: "finnhub", Fetch: b.fetchFinnhub},
 		{ID: "dollar", Name: "Currency market, live", Org: "GMO Coin (Japan)", Class: "open", Home: "https://coin.z.com/jp/", Terms: "Public market data", Every: 20 * time.Second, Demand: true,
 			Fetch: simple(gmo+"/ticker", b.parseGMO)},
 		{ID: "candles", Name: "Currency history", Org: "GMO Coin (Japan)", Class: "open", Home: "https://coin.z.com/jp/", Terms: "Public market data", Every: 4 * time.Hour, Demand: true, Fetch: b.fetchCandles},

@@ -1,3 +1,4 @@
+import { openKeys } from './Settings'
 import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from 'solid-js'
 import type { Crossing, Disruption, PortCall, Straits, Trade, Waterway, WxShips } from '../lib/types'
 import { harbour, seaView, setHarbour, setSeaView, setShip, setStrait, ship, strait, type SeaView } from '../lib/chosen'
@@ -6,7 +7,7 @@ import { change, heat } from '../lib/market'
 import { CARRIES, classOf, empty, goalOf, hush, KINDS, kindOf, lately, lies, NAV, ports, ships } from '../lib/sea'
 import { distance } from '../lib/sphere'
 import { pen } from '../lib/theme'
-import { asleep, city, countryName, data, feeds, now, place, setPage, theatre } from '../state'
+import { asleep, city, countryName, data, feeds, now, place, theatre } from '../state'
 import { Spark, TimeChart, type Pt } from '../ui/chart'
 import { Choice, Key, lines, Live, Out, sorted, Th, type Order } from '../ui/bits'
 import { lookAt } from '../ui/Scope'
@@ -93,7 +94,7 @@ function Fleet() {
         <section><h3>Flags</h3><div class="flags"><For each={flags()}>{([f, n]) => <div class="kv"><span>{countryName(f)}</span><span>{n}</span></div>}</For></div></section>
       </Show>
       <Show when={world()?.state === 'off'}>
-        <section class="rel"><b>See ships on every coast</b><p class="note" style={{ margin: '3px 0 6px' }}>Two countries give away what their coast stations hear: Finland for the Baltic, and Norway. For the rest of the world, the volunteers of aisstream.io share theirs with everyone who signs up. The key is free, without a card, and stays on this computer.</p><Key onPress={() => setPage('system')}>Add the key in System, Settings</Key></section>
+        <section class="rel"><b>See ships on every coast</b><p class="note" style={{ margin: '3px 0 6px' }}>Two countries give away what their coast stations hear: Finland for the Baltic, and Norway. For the rest of the world, the volunteers of aisstream.io share theirs with everyone who signs up. The key is free, without a card, and stays on this computer.</p><Key onPress={openKeys}>Add the key in Settings</Key></section>
       </Show>
       <p class="note">From <Out url="https://www.digitraffic.fi/en/marine-traffic/">Fintraffic</Out> (CC BY 4.0) and the <Out url="https://kystdatahuset.kystverket.no/">Norwegian Coastal Administration</Out> (NLOD), renewed every one to two minutes. Sailing boats and pleasure craft are left out, because they are private. The nameless ships are merchant and research ships that measure the weather for <Out url="https://www.ndbc.noaa.gov/ship_obs.php">NOAA</Out> on every ocean, once an hour. Never use this for navigation.</p>
     </>

@@ -34,10 +34,11 @@ type Server struct {
 	Desk   *report.Desk
 	Radio  *radio.Radio
 	UI     fs.FS
-	Cache  string // directory for map and imagery tiles
-	DB     string // the database file, for its size
-	Build  string // tells a page or a second launch that this is another program
-	Quit   func() // stops the program
+	Cache  string                  // directory for map and imagery tiles
+	DB     string                  // the database file, for its size
+	Build  string                  // tells a page or a second launch that this is another program
+	Quit   func()                  // stops the program
+	Edit   func(path string) error // opens a text file for the user
 	Log    func(string, ...any)
 	memo   sync.Map // short-lived answers
 	flight flight
@@ -59,7 +60,10 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/tile/{layer}/{date}/{z}/{row}/{col}", s.imagery)
 	m.HandleFunc("GET /api/map/{z}/{x}/{y}", s.streets)
 	m.HandleFunc("GET /api/sources", s.sources)
+	m.HandleFunc("GET /api/config", s.config)
+	m.HandleFunc("POST /api/config/edit", s.edit)
 	m.HandleFunc("POST /api/key/{name}", s.key)
+	m.HandleFunc("POST /api/use/{name}", s.use)
 	m.HandleFunc("POST /api/watch", s.watch)
 	m.HandleFunc("GET /api/reports", s.reports)
 	m.HandleFunc("GET /api/report", s.report)

@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.1.0 (29 December 2026)
+
+Settings of its own, and more room along the edge.
+
+- The pages at the right edge stand in five groups that scroll and fold away. Settings, System, Log and About share one key at the bottom.
+- **Settings** is a page (key S; System moved to Y). New in it: size of text, less movement, the countries, timeline and gauges on or off, which pages stand at the edge, and which instruments are on the overview.
+- The line between the globe and the page can be dragged.
+- Optional keys stand in `gios.cfg` in the data folder. Settings opens it, each service can be switched off without losing its key, and GIOS follows changes to the file at once. A key kept by an older version moves there by itself.
+- With a free key from Finnhub, prices of US shares are those of the shares themselves, not of tokens that follow them.
+- A key for NASA can be entered in Settings. The environment variable `NASA_API_KEY` still works.
+- Corrected: power in Germany no longer stops when one kind of power station reports the new week late. That kind is named as missing.
+
 ## 4.0.0 (29 December 2026)
 
 What countries are like: who governs, who lives there, how they live, and what they grow, make and sell.

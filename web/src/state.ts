@@ -303,7 +303,7 @@ export const [playing, setPlaying] = createSignal<{ id: string; title: string }>
 
 // ------------------------------------------------------------- selection
 
-export const PAGES = ['overview', 'alerts', 'links', 'seismic', 'weather', 'fire', 'flights', 'flying', 'shipping', 'planet', 'space', 'society', 'politics', 'culture', 'life', 'food', 'industry', 'supply', 'markets', 'compare', 'power', 'networks', 'guide', 'radio', 'report', 'log', 'system', 'about'] as const
+export const PAGES = ['overview', 'alerts', 'links', 'seismic', 'weather', 'fire', 'flights', 'flying', 'shipping', 'planet', 'space', 'society', 'politics', 'culture', 'life', 'food', 'industry', 'supply', 'markets', 'compare', 'power', 'networks', 'guide', 'radio', 'report', 'settings', 'system', 'log', 'about'] as const
 export type Page = (typeof PAGES)[number]
 /** What the user has set, kept in this browser and nowhere else. */
 export interface Settings {
@@ -311,7 +311,12 @@ export interface Settings {
   watch: number // km around home
   notify: boolean; volume: number
   follow: boolean // the globe shows what the open page is about
+  text: number // size of everything around the globe, 1 is normal
+  wide: number // of the page in pixels, or 0 for what suits it
+  left: boolean; time: boolean; strip: boolean // panels that are shown
+  folded: string[]; hidden: string[]; tiles: string[] // groups of the rail, pages and instruments put away
 }
+export const STANDARD: Readonly<Settings> = { start: 'overview', home: 0, watch: 500, notify: false, volume: 0.7, follow: true, text: 1, wide: 0, left: true, time: true, strip: true, folded: [], hidden: [], tiles: [] }
 const recall = <V extends object>(key: string, or: V): V => {
   try {
     return { ...or, ...(JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<V>) }
@@ -319,7 +324,7 @@ const recall = <V extends object>(key: string, or: V): V => {
     return { ...or }
   }
 }
-export const [settings, keepSettings] = createStore<Settings>(recall('gios.settings', { start: 'overview', home: 0, watch: 500, notify: false, volume: 0.7, follow: true }))
+export const [settings, keepSettings] = createStore<Settings>(recall('gios.settings', STANDARD))
 export function setSetting<K extends keyof Settings>(k: K, v: Settings[K]) {
   keepSettings(k as any, v as any)
   localStorage.setItem('gios.settings', JSON.stringify({ ...settings }))

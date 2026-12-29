@@ -6,7 +6,7 @@ import { homeCity } from '../lib/home'
 import { AMBER, INK, MAGENTA, RED } from '../lib/theme'
 import { asleep, beat, binary, chooseEvent, data, dataAt, events, fed, get, none, now, rev, stale } from '../state'
 import { BarChart, TimeChart, type Pt } from '../ui/chart'
-import { Choice, Out, useWidth } from '../ui/bits'
+import { Choice, Out, useWidth, inside } from '../ui/bits'
 import { json2satrec } from 'satellite.js'
 
 interface Day { DateStamp: string; R: { Scale: string | null; MinorProb: string | null; MajorProb: string | null }; S: { Scale: string | null; Prob: string | null }; G: { Scale: string | null; Text: string | null } }
@@ -262,7 +262,7 @@ function Asteroids(p: { list: Neo[] }) {
     <figure class="chart" ref={ref}>
       <figcaption class="cap"><h3>Asteroids passing within 20 lunar distances</h3><span class="read">{at() ? `${at()!.name}, ${at()!.ld} LD, about ${num(at()!.m)} m, ${utcDay(at()!.t)}` : next().length ? `${plural(next().length, 'pass', 'passes')} ahead` : ''}</span></figcaption>
       <svg height={H} role="img" aria-label={`${list().length} asteroid passes by date and distance`} onPointerLeave={() => setAt(null)} onPointerMove={(e) => {
-        const b = e.currentTarget.getBoundingClientRect(), X = e.clientX - b.left, Y = e.clientY - b.top
+        const { x: X, y: Y } = inside(e)
         let best: Neo | null = null, d = 260
         for (const n of list()) {
           const k = (x(n.t) - X) ** 2 + (y(n.ld) - Y) ** 2

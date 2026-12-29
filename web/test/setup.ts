@@ -3,5 +3,5 @@ const page = globalThis as Record<string, any>
 page.matchMedia ??= () => ({ matches: false, addEventListener() {} })
 page.localStorage ??= { getItem: () => null, setItem() {} }
 page.addEventListener ??= () => {}
-page.document ??= { documentElement: { style: { setProperty() {} }, dataset: {} }, querySelector: () => null }
+page.document ??= { documentElement: { style: { setProperty() {} }, dataset: {}, classList: { add() {}, toggle() {} } }, querySelector: () => null }
 export {}

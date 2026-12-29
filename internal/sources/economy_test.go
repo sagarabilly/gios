@@ -115,9 +115,10 @@ func TestTheBoardGathersEverySource(t *testing.T) {
 
 func TestKrakenStream(t *testing.T) {
 	b := newBoard()
+	at1000 := &Env{Now: func() time.Time { return time.Unix(1000, 0) }}
 	say := func(s string) {
 		t.Helper()
-		if err := b.krakenMessage([]byte(s), 1000); err != nil {
+		if err := b.krakenMessage([]byte(s), at1000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -145,7 +146,7 @@ func TestKrakenStream(t *testing.T) {
 	if _, err := b.parseGecko(fixture(t, "gecko.json"), sunday()); err != nil {
 		t.Fatal(err)
 	}
-	if b.krakenMessage([]byte(`{"method":"subscribe","success":false,"error":"Currency pair not supported"}`), 0) == nil {
+	if b.krakenMessage([]byte(`{"method":"subscribe","success":false,"error":"Currency pair not supported"}`), at1000) == nil {
 		t.Error("a refusal went unnoticed")
 	}
 }

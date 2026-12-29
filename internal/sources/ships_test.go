@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"gios/internal/config"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -349,17 +350,18 @@ func TestBordersAndWaterways(t *testing.T) {
 	}
 }
 
-func TestKeysStayPrivate(t *testing.T) {
-	env := &Env{}
-	if env.Key("aisstream") != "" {
+func TestEveryKeyHasItsFeed(t *testing.T) {
+	if (&Env{}).Key("aisstream") != "" {
 		t.Error("a key out of nothing")
 	}
-	if env.SetKey("nobody", "0123456789abcdef0123") == nil || env.SetKey("aisstream", "two words are no key") == nil || env.SetKey("aisstream", "short") == nil {
-		t.Error("nonsense was kept as a key")
+	for _, k := range config.Services {
+		if !slices.ContainsFunc(All(), func(s Source) bool { return s.ID == k.Feed && (s.Key == k.Name || k.Name == "nasa") }) {
+			t.Errorf("no feed uses the key %s", k.Name)
+		}
 	}
-	for name, k := range Keys {
-		if !slices.ContainsFunc(All(), func(s Source) bool { return s.ID == k.Feed && s.Key == name }) {
-			t.Errorf("no feed uses the key %s", name)
+	for _, s := range All() {
+		if s.Key != "" && !slices.ContainsFunc(config.Services, func(k config.Service) bool { return s.ID == k.Feed && s.Key == k.Name }) {
+			t.Errorf("nobody can enter the key of %s", s.ID)
 		}
 	}
 }

@@ -28,6 +28,7 @@ This list is written by `tools/sources.mjs` from the running program. The same l
 | [exchange_calendars, open source](https://github.com/gerrymanoim/exchange_calendars) | Opening hours of 52 stock exchanges (every 6 hours) | Apache 2.0 |
 | [FAO via Our World in Data](https://ourworldindata.org/agricultural-production) | Harvests, meat, milk and fish (every 14 days) | CC BY 4.0 |
 | [Federal Reserve Bank of New York](https://www.newyorkfed.org/research/policy/gscpi) | Supply chain pressure (every day) | Free to use, credit New York Fed |
+| [Finnhub](https://finnhub.io/) | US share prices (every 2 minutes) | Free for personal use with a key of your own |
 | [Fintraffic (Finland)](https://www.digitraffic.fi/en/marine-traffic/) | Ships in the Baltic, live (every minute), Codes of the world's ports (every 30 days) | CC BY 4.0 |
 | [Fintraffic and Hong Kong Marine Department](https://www.mardep.gov.hk/en/public-services/enquiry-services/arrival-departure/index.html) | Arrivals at ports of Finland and Hong Kong (every 10 minutes) | CC BY 4.0 and DATA.GOV.HK terms |
 | [Frankfurter, central bank rates](https://frankfurter.dev/) | Exchange rates of 200 countries (every 12 hours) | Free to use |

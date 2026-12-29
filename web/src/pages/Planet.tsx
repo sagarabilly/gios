@@ -3,7 +3,7 @@ import type { Ice, Nino, Warming } from '../lib/types'
 import { coords, num, signed, stamp, utc, utcDay } from '../lib/fmt'
 import { CYAN, INK, mix, pen } from '../lib/theme'
 import { data, layers, now, setLayer } from '../state'
-import { Key, Out, Photo, useWidth } from '../ui/bits'
+import { Key, Out, Photo, useWidth, inside } from '../ui/bits'
 import { TimeChart, type Pt } from '../ui/chart'
 import { nth } from '../ui/Strip'
 import { OVERLAYS } from '../lib/overlays'
@@ -95,7 +95,7 @@ function Stripes(p: { w?: Warming }) {
     <Show when={years().length}>
       <figure class="chart" ref={ref}>
         <figcaption class="cap"><h3>Global temperature by year, against 1850 to 1900</h3><span class="read">{one()?.y}{one() === years().at(-1) ? ' so far' : ''} {signed(one()?.v ?? 0, 2)} °C</span></figcaption>
-        <svg height={H} role="img" aria-label="Global temperature difference for every year since 1850" onPointerLeave={() => setAt(null)} onPointerMove={(e) => setAt(Math.max(0, Math.min(years().length - 1, Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / slot()))))}>
+        <svg height={H} role="img" aria-label="Global temperature difference for every year since 1850" onPointerLeave={() => setAt(null)} onPointerMove={(e) => setAt(Math.max(0, Math.min(years().length - 1, Math.floor((inside(e).x - L) / slot()))))}>
           <For each={[0, 0.5, 1, 1.5]}>{(v) => <g><line x1={L} x2={w()} y1={y(v)} y2={y(v)} stroke={v === 1.5 ? 'var(--faint)' : 'var(--grid)'} stroke-dasharray={v === 1.5 ? '3 3' : undefined} /><text x={L - 5} y={y(v) + 3} text-anchor="end">{v ? `+${v}` : 0}</text></g>}</For>
           <For each={years()}>{(r, i) => <rect x={L + i() * slot()} width={Math.max(1, slot() - 0.7)} y={Math.min(y(0), y(r.v))} height={Math.max(1, Math.abs(y(0) - y(r.v)))} fill={ink(r.v)} opacity={at() === null || at() === i() ? 1 : 0.55} />}</For>
           <For each={[1850, 1880, 1910, 1940, 1970, 2000]}>{(v) => <text x={L + (v - (years()[0]?.y ?? 1850) + 0.5) * slot()} y={H - 3} text-anchor="middle">{v}</text>}</For>
@@ -123,7 +123,7 @@ function Season(p: { ice: Ice; title: string }) {
   return (
     <figure class="chart" ref={ref}>
       <figcaption class="cap"><h3>{p.title}</h3><span class="read">{at() === null ? `${num(p.ice.now, 2)} M km², ${utcDay(p.ice.t)}` : `${day(at()!)}: ${num(p.ice.this[at()!], 1)}, usual ${num(p.ice.mid[at()!], 1)}`}</span></figcaption>
-      <svg height={H} role="img" aria-label={`${p.title}: ${num(p.ice.now, 2)} million square kilometres`} onPointerLeave={() => setAt(null)} onPointerMove={(e) => setAt(Math.max(0, Math.min(365, Math.round(((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / (w() - L - 2)) * 365))))}>
+      <svg height={H} role="img" aria-label={`${p.title}: ${num(p.ice.now, 2)} million square kilometres`} onPointerLeave={() => setAt(null)} onPointerMove={(e) => setAt(Math.max(0, Math.min(365, Math.round(((inside(e).x - L) / (w() - L - 2)) * 365))))}>
         <For each={[0, 1, 2, 3, 4].map((k) => k * step()).filter((v) => v < top())}>{(v) => <g><line x1={L} x2={w()} y1={y(v)} y2={y(v)} stroke="var(--grid)" /><text x={L - 5} y={y(v) + 3} text-anchor="end">{v}</text></g>}</For>
         <path d={band()} fill="var(--dim)" opacity="0.16" />
         <path d={path(p.ice.mid)} fill="none" stroke="var(--faint)" stroke-width="1.1" stroke-dasharray="3 3" />

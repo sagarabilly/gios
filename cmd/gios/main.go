@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"gios/internal/api"
+	"gios/internal/config"
 	"gios/internal/egress"
 	"gios/internal/geo"
 	"gios/internal/hub"
@@ -125,6 +126,12 @@ func run(port int, data, models string, serve bool) (failed error) {
 		return fmt.Errorf(unwritable, data, err)
 	}
 	defer env.Store.Close()
+	if env.Config, err = config.Open(filepath.Join(data, "gios.cfg")); err != nil { // only the optional keys depend on it
+		log.Printf("the settings file cannot be used: %v", err)
+	}
+	if err := env.MoveKeys(); err != nil {
+		log.Printf("the key of an older version cannot be moved: %v", err)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -145,7 +152,7 @@ func run(port int, data, models string, serve bool) (failed error) {
 	player := radio.New(env, book)
 	player.Show = func(p radio.Playing) { h.Push("playing", p) }
 	cache := filepath.Join(data, "tiles")
-	s := &api.Server{Hub: h, Env: env, Desk: desk, Radio: player, UI: web.Files(), Cache: cache, DB: filepath.Join(data, "gios.db"), Build: build, Quit: stop, Log: log.Printf}
+	s := &api.Server{Hub: h, Env: env, Desk: desk, Radio: player, UI: web.Files(), Cache: cache, DB: filepath.Join(data, "gios.db"), Build: build, Quit: stop, Edit: edit, Log: log.Printf}
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	go func() {
 		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
@@ -158,6 +165,21 @@ func run(port int, data, models string, serve bool) (failed error) {
 	finished := make(chan struct{})
 	go func() { h.Run(ctx); close(finished) }()
 	go desk.Run(ctx)
+	go func() { // whoever edits the file by hand should not need to start again
+		tick := time.NewTicker(2 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if l := env.Config.Reload(); len(l) > 0 {
+					say("gios.cfg has changed for %s", strings.Join(l, ", "))
+					s.Rekey(l)
+				}
+			}
+		}
+	}()
 	go book.Run(ctx, func(l []journal.Entry) { h.Push("log", l) })
 	go func() {
 		if n := api.TrimCache(cache, 800<<20); n > 0 {
@@ -301,6 +323,21 @@ func quit(url string) error {
 		return errors.New(r.Status)
 	}
 	return nil
+}
+
+// edit opens a text file in an editor.
+func edit(path string) error {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	switch runtime.GOOS {
+	case "windows":
+		return exec.Command("notepad.exe", path).Start()
+	case "darwin":
+		return exec.Command("open", "-t", path).Start()
+	}
+	return exec.Command("xdg-open", path).Start()
 }
 
 // window opens GIOS in an app-style browser window with a profile of its own,

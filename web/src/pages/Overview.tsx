@@ -35,33 +35,33 @@ export function Overview() {
       <div class="head"><h2>Overview</h2><span class="dim cut">{place() || 'Whole world'}</span><span class="fill" /><Show when={!live()} fallback={<span class="dim mono">{utcDay(now())}, {utc(now())} UTC</span>}><span class="l2">Alerts and events as they stood then</span></Show></div>
       <div class="scroll">
         <div class="tiles">
-          <Guard><Urgent /></Guard>
-          <Guard><Show when={local()} fallback={<Home />}><Sos iso={theatre()!} /></Show></Guard>
-          <Guard><Quakes list={pick('quake')} /></Guard>
-          <Guard><Weather storm={pick('storm')} flood={pick('flood')} warn={pick('weather')} drought={pick('drought')} /></Guard>
-          <Guard><Stations /></Guard>
-          <Show when={!local()} fallback={<Guard><MoneyTile iso={theatre()!} /></Guard>}><Guard><MarketTile /></Guard><Guard><EconomyTile /></Guard></Show>
-          <Guard><FlightTile /></Guard>
-          <Guard><ShipTile /></Guard>
-          <Show when={!local() || hasGrid(theatre())}><Guard><PowerTile /></Guard></Show>
-          <Guard><Show when={!local()} fallback={<Trip iso={theatre()!} />}><Seas tsunami={pick('tsunami', 3)} /></Show></Guard>
-          <Guard><Volcano list={pick('volcano')} /></Guard>
-          <Guard><Fires list={pick('fire')} /></Guard>
-          <Guard><Air /></Guard>
-          <Guard><Flying /></Guard>
-          <Show when={!local()} fallback={<Guard><Listen iso={theatre()!} /></Guard>}><Guard><Sun /></Guard><Guard><Sky /></Guard><Guard><Planet /></Guard></Show>
-          <Guard><Networks list={pick('outage', 3)} /></Guard>
-          <Guard><Society health={pick('health', 30)} unrest={pick('unrest', 3)} /></Guard>
-          <Guard><Findings /></Guard>
-          <Guard><People /></Guard>
-          <Guard><PoliticsTile /></Guard>
-          <Guard><SupplyTile /></Guard>
-          <Show when={theatre()} keyed>{(iso) => <><Guard><CultureTile iso={iso} /></Guard><Guard><LifeTile iso={iso} /></Guard></>}</Show>
-          <Show when={local()}><Guard><Profile iso={theatre()!} /></Guard></Show>
-          <Guard><News /></Guard>
-          <Show when={!local()}><Guard><Reading /></Guard></Show>
-          <Guard><Feeds /></Guard>
-          <Guard><Lines /></Guard>
+          <Guard of="urgent"><Urgent /></Guard>
+          <Guard of={local() ? 'sos' : 'home'}><Show when={local()} fallback={<Home />}><Sos iso={theatre()!} /></Show></Guard>
+          <Guard of="quakes"><Quakes list={pick('quake')} /></Guard>
+          <Guard of="weather"><Weather storm={pick('storm')} flood={pick('flood')} warn={pick('weather')} drought={pick('drought')} /></Guard>
+          <Guard of="stations"><Stations /></Guard>
+          <Show when={!local()} fallback={<Guard of="economy"><MoneyTile iso={theatre()!} /></Guard>}><Guard of="markets"><MarketTile /></Guard><Guard of="economy"><EconomyTile /></Guard></Show>
+          <Guard of="flights"><FlightTile /></Guard>
+          <Guard of="ships"><ShipTile /></Guard>
+          <Show when={!local() || hasGrid(theatre())}><Guard of="power"><PowerTile /></Guard></Show>
+          <Guard of={local() ? 'advice' : 'seas'}><Show when={!local()} fallback={<Trip iso={theatre()!} />}><Seas tsunami={pick('tsunami', 3)} /></Show></Guard>
+          <Guard of="volcanoes"><Volcano list={pick('volcano')} /></Guard>
+          <Guard of="fires"><Fires list={pick('fire')} /></Guard>
+          <Guard of="air"><Air /></Guard>
+          <Guard of="flying"><Flying /></Guard>
+          <Show when={!local()} fallback={<Guard of="radio"><Listen iso={theatre()!} /></Guard>}><Guard of="sun"><Sun /></Guard><Guard of="sky"><Sky /></Guard><Guard of="planet"><Planet /></Guard></Show>
+          <Guard of="networks"><Networks list={pick('outage', 3)} /></Guard>
+          <Guard of="society"><Society health={pick('health', 30)} unrest={pick('unrest', 3)} /></Guard>
+          <Guard of="links"><Findings /></Guard>
+          <Guard of="people"><People /></Guard>
+          <Guard of="politics"><PoliticsTile /></Guard>
+          <Guard of="supply"><SupplyTile /></Guard>
+          <Show when={theatre()} keyed>{(iso) => <><Guard of="culture"><CultureTile iso={iso} /></Guard><Guard of="life"><LifeTile iso={iso} /></Guard></>}</Show>
+          <Show when={local()}><Guard of="figures"><Profile iso={theatre()!} /></Guard></Show>
+          <Guard of="news"><News /></Guard>
+          <Show when={!local()}><Guard of="reading"><Reading /></Guard></Show>
+          <Guard of="feeds"><Feeds /></Guard>
+          <Guard of="log"><Lines /></Guard>
         </div>
         <Show when={!local()}><p class="note" style={{ padding: '7px 10px 12px' }}>White is measured or reported, magenta is calculated. Press a title for the whole page, or a country on the globe to turn every instrument to that country.</p></Show>
       </div>
@@ -99,7 +99,7 @@ function Home() {
   const real = createMemo(() => h() && nearestReport(metar(), h()!.lat, h()!.lon, 45))
   return (
     <Tile name={h() ? `Near ${h()!.name}` : 'Near you'} page="overview" go={() => h() && chooseCity(h()!)} side={h() && clock(now(), h()!.tz)}>
-      <Show when={h()} fallback={<Show when={homeLand()} fallback={<p class="dim">No watched city shares your clock. Choose one under System, Settings.</p>}>{(iso) => (
+      <Show when={h()} fallback={<Show when={homeLand()} fallback={<p class="dim">No watched city shares your clock. Choose one in Settings, Places.</p>}>{(iso) => (
         <><p class="dim" style={{ 'white-space': 'normal' }}>Your clock says {countryName(iso())}. Put it on the list to see its weather and air here.</p><Key onPress={() => void watchLand(iso(), true)}>Watch {countryName(iso())}</Key></>
       )}</Show>}>{(c) => (
         <>

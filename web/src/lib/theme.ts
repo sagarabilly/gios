@@ -215,7 +215,18 @@ function dress(p: Pen) {
 }
 dress(now())
 
-export const calm = matchMedia('(prefers-reduced-motion: reduce)')
+const quiet = matchMedia('(prefers-reduced-motion: reduce)')
+const [still, keepStill] = createSignal(localStorage.getItem('gios.motion') === 'less')
+/** Whether the reader wants less movement than the computer is set to. */
+export { still }
+export function setStill(on: boolean) {
+  localStorage.setItem('gios.motion', on ? 'less' : 'auto')
+  document.documentElement.classList.toggle('still', on)
+  keepStill(on)
+}
+if (still()) document.documentElement.classList.add('still')
+/** No movement that is there for its looks only. */
+export const calm = { get matches() { return still() || quiet.matches } }
 
 /** Changes the theme. The new one spreads from where the pointer pressed, if the browser can draw that. */
 export function setTheme(id: string, from?: { x: number; y: number }) {

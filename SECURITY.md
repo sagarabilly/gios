@@ -13,7 +13,7 @@ Only the latest release is looked after. This is a hobby project, so there is no
 - **Radio is the one exception,** since a station can be anywhere. The program relays the sound over https only, refuses addresses inside the home network, and serves pieces of a stream only when it has signed their address itself.
 - **The window runs only its own code.** Its content security policy allows no scripts, pictures or connections from elsewhere. Text from feeds is shown as text, never as markup.
 - **It says nothing about you.** No account, no telemetry, no identifying header. Services see an internet address and what is asked for, as any website does.
-- **A key stays with you.** The optional key for ships is kept in the database on this computer and sent only to the service it belongs to. The program never shows it again and never writes it to its log. Leave the `data` folder out when you share a copy.
+- **A key stays with you.** Optional keys are kept as plain text in `gios.cfg` in the `data` folder and sent only to the service they belong to. The window never shows them again, and the program never writes them to its log. Leave the `data` folder out when you share a copy.
 - **The optional AI writer** is fetched by `scripts/get-model.ps1` from fixed addresses and checked against known SHA-256 sums. It listens on 127.0.0.1 only, and every sentence it writes is checked against the facts before it is shown.
 
 If you find a way around any of these, that is a security problem worth reporting.

@@ -14,10 +14,12 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"gios/internal/config"
 	"gios/internal/egress"
 	"gios/internal/lands"
 	"gios/internal/radio"
@@ -26,7 +28,7 @@ import (
 )
 
 // Version is the release this program belongs to.
-const Version = "4.0.0"
+const Version = "4.1.0"
 
 // This file holds what is fetched only when somebody opens it: one country's
 // guide, one earthquake's assessment, one airport's forecast.
@@ -112,20 +114,53 @@ func plain(err error) error {
 	return err
 }
 
+// config tells what stands in gios.cfg, but for the keys themselves.
+func (s *Server) config(w http.ResponseWriter, _ *http.Request) {
+	s.json(w, map[string]any{"path": s.Env.Config.Path, "services": s.Env.Config.List()})
+}
+
 // key keeps a free key that the user has got from a service. No route ever
 // gives it back.
 func (s *Server) key(w http.ResponseWriter, r *http.Request) {
+	s.change(w, r, s.Env.Config.SetKey)
+}
+
+// use switches such a service on or off without forgetting its key.
+func (s *Server) use(w http.ResponseWriter, r *http.Request) {
+	s.change(w, r, func(name, v string) error { return s.Env.Config.Use(name, v == "yes") })
+}
+
+func (s *Server) change(w http.ResponseWriter, r *http.Request, set func(name, value string) error) {
 	name := r.PathValue("name")
 	b, err := io.ReadAll(io.LimitReader(r.Body, 400))
 	if err == nil {
-		err = s.Env.SetKey(name, string(b))
+		err = set(name, string(b))
 	}
 	if err != nil {
 		s.fail(w, http.StatusBadRequest, err)
 		return
 	}
-	s.Hub.Wake(sources.Keys[name].Feed)
-	s.json(w, map[string]bool{"kept": len(b) > 0})
+	s.Rekey([]string{name})
+	s.config(w, r)
+}
+
+// Rekey lets the feeds of these services know that something has changed.
+func (s *Server) Rekey(names []string) {
+	for _, x := range config.Services {
+		if slices.Contains(names, x.Name) {
+			s.Hub.Wake(x.Feed)
+		}
+	}
+}
+
+// edit opens gios.cfg in the text editor of this computer. Which file it is,
+// is not up to the request.
+func (s *Server) edit(w http.ResponseWriter, _ *http.Request) {
+	if err := s.Edit(s.Env.Config.Path); err != nil {
+		s.fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) guide(w http.ResponseWriter, r *http.Request) {

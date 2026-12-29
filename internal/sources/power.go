@@ -202,14 +202,23 @@ func fetchSMARD(ctx context.Context, env *Env) ([]PowerGrid, error) {
 	now := env.Now().In(berlin).Add(-90 * time.Minute) // on Monday after midnight the new file is still empty
 	monday := time.Date(now.Year(), now.Month(), now.Day()-(int(now.Weekday())+6)%7, 0, 0, 0, 0, berlin)
 	all := map[string]map[int64]float64{}
-	for code := range german {
-		get := func() (*egress.Resp, error) {
-			return env.HTTP.Get(ctx, egress.Req{URL: fmt.Sprintf("https://www.smard.de/app/chart_data/%s/DE/%s_DE_quarterhour_%d.json", code, code, monday.UnixMilli()), Fresh: true, Timeout: 20 * time.Second})
+	codes := slices.SortedFunc(maps.Keys(german), func(a, b string) int { // what is used comes first
+		if x := german[a] == "load"; x != (german[b] == "load") {
+			return map[bool]int{true: -1, false: 1}[x]
 		}
-		r, err := get()
-		if len(all) == 0 && r != nil && r.Status == 404 { // the file of a new week sometimes comes a day late
-			monday = monday.AddDate(0, 0, -7)
-			r, err = get()
+		return strings.Compare(a, b)
+	})
+	for _, code := range codes {
+		get := func(week time.Time) (*egress.Resp, error) {
+			return env.HTTP.Get(ctx, egress.Req{URL: fmt.Sprintf("https://www.smard.de/app/chart_data/%s/DE/%s_DE_quarterhour_%d.json", code, code, week.UnixMilli()), Fresh: true, Timeout: 20 * time.Second})
+		}
+		r, err := get(monday)
+		if r != nil && r.Status == 404 { // the file of a new week sometimes comes a day late
+			before := monday.AddDate(0, 0, -7)
+			r, err = get(before)
+			if german[code] == "load" { // without it nothing can be said about the new week
+				monday = before
+			}
 		}
 		if err != nil {
 			return nil, err

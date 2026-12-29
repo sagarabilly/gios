@@ -473,7 +473,7 @@ func fetchDONKI(ctx context.Context, env *Env) (*Result, error) {
 	now := env.Now().UTC()
 	get := func(kind string, days int) ([]byte, error) {
 		r, err := env.HTTP.Get(ctx, egress.Req{Fresh: true, URL: fmt.Sprintf("https://api.nasa.gov/DONKI/%s?startDate=%s&endDate=%s&api_key=%s",
-			kind, now.AddDate(0, 0, -days).Format(time.DateOnly), now.Format(time.DateOnly), env.NASA)})
+			kind, now.AddDate(0, 0, -days).Format(time.DateOnly), now.Format(time.DateOnly), env.nasa())})
 		if r != nil && r.Status == http.StatusNotFound { // how DONKI says "nothing in that period"
 			return []byte("[]"), nil
 		}

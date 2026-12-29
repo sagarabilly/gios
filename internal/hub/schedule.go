@@ -227,6 +227,16 @@ func (h *Hub) loop(ctx context.Context, s *sources.Source, lane chan struct{}) {
 		}
 	}
 	for {
+		if s.Key != "" && h.env.Key(s.Key) == "" {
+			h.note(s.ID, func(x *Health) { x.State, x.Next, x.Err, x.Fails = "off", 0, "", 0 })
+			select {
+			case <-wake:
+			case <-ctx.Done():
+				return
+			}
+			next = time.Now()
+			continue
+		}
 		if s.Once && !h.hole(s) {
 			h.note(s.ID, func(x *Health) { x.State, x.Next = "done", 0 })
 			if !sleep(ctx, time.Now().Add(10*time.Minute), wake) {
@@ -237,6 +247,9 @@ func (h *Hub) loop(ctx context.Context, s *sources.Source, lane chan struct{}) {
 		h.note(s.ID, func(x *Health) { x.Next = next.Unix() })
 		if !sleep(ctx, next, wake) {
 			return
+		}
+		if s.Key != "" && h.env.Key(s.Key) == "" { // taken away while it waited
+			continue
 		}
 		if s.Demand && !h.Watched() {
 			h.note(s.ID, func(x *Health) { x.State, x.Next = "idle", 0 })

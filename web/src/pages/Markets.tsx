@@ -1,3 +1,4 @@
+import { openKeys } from './Settings'
 import { createEffect, createMemo, createResource, createSignal, For, Match, on, Show, Switch } from 'solid-js'
 import type { Course, Exchange, Food, Forecast, Money, Months, Outlook, Policy, Quote, Rates, Story, Yields } from '../lib/types'
 import { ago, clock, num, short, signed, span, stamp, utcDay } from '../lib/fmt'
@@ -8,7 +9,7 @@ import { pen } from '../lib/theme'
 import { timeTicks } from '../lib/ticks'
 import { asleep, beat, boot, chooseTheatre, countryName, data, get, now, place, theatre } from '../state'
 import { TimeChart, type Pt } from '../ui/chart'
-import { Choice, Key, lines, Live, Out, sorted, Th, useWidth, type Order } from '../ui/bits'
+import { Choice, Key, lines, Live, Out, sorted, Th, useWidth, type Order, inside } from '../ui/bits'
 import { Cell, Move } from '../ui/quote'
 import { lookAt } from '../ui/Scope'
 
@@ -39,6 +40,7 @@ const LENGTH: Record<Span, number> = { day: 86400, week: 7 * 86400, month: 31 * 
 
 function Prices() {
   const live = () => quoteIds().filter((id) => quotes[id].live).length
+  const direct = () => quoteIds().some((id) => quotes[id].src === 'Finnhub')
   return (
     <Show when={quoteIds().length} fallback={<p class="empty">{asleep('shares', 'materials', 'dollar') ? 'No prices have arrived lately.' : 'Asking for the first prices. This takes up to a minute.'}</p>}>
       <Show when={priceAge()}><p class="l2">The newest of these prices is {priceAge()} old.</p></Show>
@@ -46,13 +48,13 @@ function Prices() {
       <For each={GROUPS}>{([g, name, about]) => (
         <Show when={quoteIds(g).length}>
           <section>
-            <div class="row" style={{ 'align-items': 'baseline' }}><h3>{name}</h3><span class="dim cut">{about}</span></div>
+            <div class="row" style={{ 'align-items': 'baseline' }}><h3>{name}</h3><span class="dim cut">{g === 'share' && direct() ? 'Prices of the shares themselves, by Finnhub' : about}</span></div>
             <div class="cells"><For each={quoteIds(g)}>{(id) => <Cell q={quotes[id]} />}</For></div>
           </section>
         </Show>
       )}</For>
       <p class="note">
-        {num(live())} of these prices move the moment somebody trades, the others are asked for every few minutes. Exchanges sell their live share prices, so the shares here are tokens that follow the real ones and trade day and night on <Out url="https://www.kraken.com/">Kraken</Out> and elsewhere, the latter through <Out url="https://www.coingecko.com/">CoinGecko</Out>. While New York is closed few people trade them, and a price can stray. Currency pairs come from <Out url="https://coin.z.com/jp/">GMO Coin</Out>, <Out url="https://bitso.com/">Bitso</Out> and <Out url="https://indodax.com/">Indodax</Out>. Nothing here is advice to buy or sell.
+        {num(live())} of these prices move the moment somebody trades, the others are asked for every few minutes. <Show when={direct()} fallback={<>Exchanges sell their live share prices, so the shares here are tokens that follow the real ones. With a <button class="pick" onClick={openKeys}>free key of your own</button> you see the shares themselves. </>}>US shares come from <Out url="https://finnhub.io/">Finnhub</Out> with your key, every two minutes. The charts, and shares it does not know, are tokens that follow the real ones. </Show>The tokens trade day and night on <Out url="https://www.kraken.com/">Kraken</Out> and elsewhere, the latter through <Out url="https://www.coingecko.com/">CoinGecko</Out>. While New York is closed few people trade them, and a price can stray. Currency pairs come from <Out url="https://coin.z.com/jp/">GMO Coin</Out>, <Out url="https://bitso.com/">Bitso</Out> and <Out url="https://indodax.com/">Indodax</Out>. Nothing here is advice to buy or sell.
       </p>
     </Show>
   )
@@ -77,9 +79,9 @@ function One(p: { q: Quote }) {
         <div class="row" style={{ 'align-items': 'baseline', gap: '7px' }}><b class="cut" style={{ 'font-size': '13px' }}>{p.q.name}</b><span class="code">{p.q.id}</span></div>
         <div class="dim cut">{p.q.what}</div>
         <div class="big" style={{ 'font-size': '26px', margin: '4px 0 3px' }}>{p.q.unit ? <small style={{ margin: '0 2px 0 0' }}>{p.q.unit}</small> : ''}<Live v={price(p.q)} /></div>
-        <dl class="pairs"><For each={[['24 hours', p.q.d], ['7 days', p.q.w], ['30 days', p.q.m]] as const}>{([n, v]) => <Show when={v != null}><dt>{n}</dt><dd class="mono"><Move v={v} /></dd></Show>}</For></dl>
+        <dl class="pairs"><For each={[[p.q.src === 'Finnhub' ? 'Since the last close' : '24 hours', p.q.d], ['7 days', p.q.w], ['30 days', p.q.m]] as const}>{([n, v]) => <Show when={v != null}><dt>{n}</dt><dd class="mono"><Move v={v} /></dd></Show>}</For></dl>
         <Show when={span24()}>{(s) => (
-          <div style={{ 'margin-top': '5px' }} title="Lowest and highest price of the past 24 hours">
+          <div style={{ 'margin-top': '5px' }} title={`Lowest and highest price of ${p.q.src === 'Finnhub' ? 'the trading day' : 'the past 24 hours'}`}>
             <div class="gutter"><i style={{ left: `${at()}%` }} /></div>
             <div class="row mono dim" style={{ 'justify-content': 'space-between', 'font-size': '9.5px' }}><span>{price(p.q, s()[0])}</span><span>{price(p.q, s()[1])}</span></div>
           </div>
@@ -382,7 +384,7 @@ function Curve(p: { y: Yields }) {
   return (
     <figure class="chart" ref={ref}>
       <figcaption class="cap"><h3>US interest by length</h3><span class="read">{name(p.y.terms[at() ?? p.y.terms.indexOf(10)])} {read(p.y.now)}%</span></figcaption>
-      <svg height={H} role="img" aria-label={`Interest on US government bonds. Ten years: ${num(p.y.now[p.y.terms.indexOf(10)], 2)} percent`} onPointerLeave={() => setAt(null)} onPointerMove={(e) => setAt(Math.max(0, Math.min(p.y.terms.length - 1, Math.round(((e.clientX - e.currentTarget.getBoundingClientRect().left - L - 8) / (w() - L - 16)) * (p.y.terms.length - 1)))))}>
+      <svg height={H} role="img" aria-label={`Interest on US government bonds. Ten years: ${num(p.y.now[p.y.terms.indexOf(10)], 2)} percent`} onPointerLeave={() => setAt(null)} onPointerMove={(e) => setAt(Math.max(0, Math.min(p.y.terms.length - 1, Math.round(((inside(e).x - L - 8) / (w() - L - 16)) * (p.y.terms.length - 1)))))}>
         <For each={ticks()}>{(v) => <g><line x1={L} x2={w()} y1={y(v)} y2={y(v)} stroke="var(--grid)" /><text x={L - 5} y={y(v) + 3} text-anchor="end">{+v.toFixed(2)}</text></g>}</For>
         <For each={p.y.terms}>{(t, i) => <Show when={w() > 330 || i() % 2 === 0}><text x={x(i())} y={H - 3} text-anchor="middle">{name(t)}</text></Show>}</For>
         <For each={lines().reverse()}>{(l) => <path d={d(l[1])} fill="none" stroke={l[2]} stroke-width={l[3]} stroke-linejoin="round" />}</For>

@@ -54,7 +54,7 @@ export function About() {
                 <li>Silence is not calm. When a feed stops answering, GIOS says so instead of showing zero.</li>
                 <li>Countries differ in what they measure and share. Some send no weather warnings, few have public air sensors, and a quiet place on the map may simply be unobserved.</li>
                 <li>Air quality and city weather come from models, and news events are labelled by software. Both can be wrong in places.</li>
-                <li>Exchanges sell their live share prices. GIOS shows tokens that stand for a share and follow its price: closely while the exchange is open, loosely at night and at weekends. Nothing here is advice.</li>
+                <li>Exchanges sell their live share prices. GIOS shows tokens that stand for a share and follow its price: closely while the exchange is open, loosely at night and at weekends. With a free Finnhub key of your own it shows US shares themselves. Nothing here is advice.</li>
                 <li>Aircraft are those that volunteers receive. Their routes are looked up by call sign and can be out of date, and landing times are estimates, except on the boards that airports publish themselves.</li>
                 <li>Ships are heard live only where a country shares them, which Finland and Norway do. A free key of your own adds stations around the world. Ports and straits are counted by the IMF about a week later.</li>
                 <li>Figures about a country are averages, often from surveys that are some years old. They say nothing about any one person. GIOS shows the year and the source, and does not explain why countries differ.</li>
@@ -69,12 +69,12 @@ export function About() {
                 <li>GIOS has no account, no telemetry and no server of its own. Your settings and the record stay on this computer.</li>
                 <li>The program fetches public data from a fixed list of hosts, shown under System, Traffic. Like any website, they see your internet address. The requests carry a generic name and nothing about you.</li>
                 <li>Opening a city, an earthquake, a country’s guide, an airport, an aircraft or a price asks a source about just that.</li>
-                <li>A free key that you enter is kept on this computer and sent only to the service it belongs to.</li>
+                <li>A free key that you enter is kept on this computer, in gios.cfg in the data folder, and sent only to the service it belongs to.</li>
                 <li>Map tiles are fetched for the places you look at. A radio station is contacted only while you play it.</li>
                 <li>The window itself can reach only this program. Links open in your browser, and unknown sites ask first.</li>
               </ul>
             </section>
-            <section class="prose"><h3>For personal use</h3><p>GIOS is free software for private, non-commercial use of the data: several sources, among them OpenSky, adsb.fi, Open-Meteo, CoinGecko and RainViewer, allow their free service only on that condition. The program itself is under the MIT licence.</p></section>
+            <section class="prose"><h3>For personal use</h3><p>GIOS is free software for private, non-commercial use of the data: several sources, among them OpenSky, adsb.fi, Open-Meteo, CoinGecko, Finnhub and RainViewer, allow their free service only on that condition. The program itself is under the MIT licence.</p></section>
           </Match>
 
           <Match when={view() === 'build'}>

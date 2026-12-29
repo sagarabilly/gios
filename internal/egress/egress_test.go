@@ -375,3 +375,22 @@ func TestShortErrors(t *testing.T) {
 		t.Errorf("%.200v", err)
 	}
 }
+
+func TestAKeyStaysWithItsService(t *testing.T) {
+	c := New()
+	c.HTTP.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		res := &http.Response{StatusCode: 302, Header: http.Header{"Location": {"https://api.nasa.gov/x"}}, Body: http.NoBody, Request: r}
+		if r.URL.Host == "api.nasa.gov" {
+			if r.Header.Get("X-Key") != "" {
+				t.Error("the key went along to another host")
+			}
+			res.StatusCode, res.Header = 200, http.Header{}
+		} else if r.Header.Get("X-Key") != "mine" {
+			t.Error("the service did not get its key")
+		}
+		return res, nil
+	})
+	if _, err := c.Get(context.Background(), Req{URL: "https://finnhub.io/api/v1/quote", Secret: [2]string{"X-Key", "mine"}}); err != nil {
+		t.Fatal(err)
+	}
+}

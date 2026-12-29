@@ -115,6 +115,7 @@ var Allow = map[string]Rule{
 	"www.bankofengland.co.uk":          {time.Second, 0, 4, "Bank of England", "its announcements"},
 	"meri.digitraffic.fi":              {time.Second, 0, 16, "Fintraffic (Finland)", "ships and port calls"},
 	"kystdatahuset.kystverket.no":      {2 * time.Second, 0, 24, "Norwegian Coastal Administration", "ships"},
+	"finnhub.io":                       {1300 * time.Millisecond, 30000, 1, "Finnhub", "US share prices, with a key of your own"},
 	"stream.aisstream.io":              {time.Second, 0, 1, "aisstream.io", "ships, with a key of your own"},
 	"services9.arcgis.com":             {500 * time.Millisecond, 0, 24, "IMF PortWatch", "ports, straits and sea trade"},
 	"www.mardep.gov.hk":                {time.Second, 0, 4, "Hong Kong Marine Department", "arrivals of ships"},
@@ -308,6 +309,9 @@ func New() *Client {
 				if len(via) > 4 {
 					return errors.New("too many redirects")
 				}
+				if name, ok := r.Context().Value(secret{}).(string); ok && r.URL.Host != via[0].URL.Host {
+					r.Header.Del(name) // a key is for one service only
+				}
 				return Check(r.URL)
 			},
 		},
@@ -343,6 +347,7 @@ type Req struct {
 	Cost    int
 	Fresh   bool // skip the conditional-request shortcut
 	Timeout time.Duration
+	Secret  [2]string // a header with a key, so that it is never part of an address
 }
 
 // Resp is a completed response. NotModified means the caller already has the
@@ -361,6 +366,8 @@ func Unreached(err error) bool {
 	op, stranger := (*net.OpError)(nil), (*tls.CertificateVerificationError)(nil)
 	return errors.As(err, &op) && (op.Op == "dial" || op.Op == "proxyconnect") || errors.As(err, &stranger)
 }
+
+type secret struct{}
 
 // Get fetches a URL, waiting its turn for the host.
 func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
@@ -416,6 +423,10 @@ func (c *Client) Get(ctx context.Context, q Req) (*Resp, error) {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", Agent)
+	if q.Secret[0] != "" {
+		req = req.WithContext(context.WithValue(ctx, secret{}, q.Secret[0]))
+		req.Header.Set(q.Secret[0], q.Secret[1])
+	}
 	req.Header.Set("Accept-Encoding", "gzip") // unpacked by read, which counts what was really sent
 	c.mu.Lock()
 	tag := c.tags[q.URL]
