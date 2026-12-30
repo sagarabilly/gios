@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -130,12 +131,13 @@ type theatre struct {
 	Polys  any        `json:"polys,omitempty"` // shapes are served on their own
 	Cities []geo.City `json:"cities"`
 	Added  bool       `json:"added,omitempty"` // by the reader
+	G20    bool       `json:"g20,omitempty"`
 }
 
 func (s *Server) boot(w http.ResponseWriter, _ *http.Request) {
 	var ts []theatre
 	for i, iso := range s.Env.Geo.Watched() {
-		ts = append(ts, theatre{Country: s.Env.Geo.ByISO3(iso), Cities: s.Env.Geo.CitiesOf(iso), Added: i >= len(geo.Theatres)})
+		ts = append(ts, theatre{Country: s.Env.Geo.ByISO3(iso), Cities: s.Env.Geo.CitiesOf(iso), Added: i >= len(geo.Theatres), G20: slices.Contains(geo.G20, iso)})
 	}
 	names, ids, twos := map[string]string{}, map[int]string{}, map[string]string{}
 	spots := [][4]any{} // where the globe letters a country's name, and how soon
@@ -240,6 +242,9 @@ func (s *Server) blob(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b.Data)
 }
 
+// maxSeries is enough for three series of every country that can be on the list.
+const maxSeries = 128
+
 // series returns one or more measurements, thinned to at most max points.
 func (s *Server) series(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -247,8 +252,8 @@ func (s *Server) series(w http.ResponseWriter, r *http.Request) {
 	now := s.Env.Now().Unix()
 	from, to := atoi(q.Get("from"), now-86400), atoi(q.Get("to"), now)
 	most := int(min(4000, max(10, atoi(q.Get("max"), 600))))
-	if len(names) > 64 {
-		s.fail(w, http.StatusBadRequest, fmt.Errorf("ask for 64 series or fewer"))
+	if len(names) > maxSeries {
+		s.fail(w, http.StatusBadRequest, fmt.Errorf("ask for %d series or fewer", maxSeries))
 		return
 	}
 	out := map[string][][2]float64{}
@@ -320,7 +325,7 @@ func (s *Server) country(w http.ResponseWriter, r *http.Request) {
 	}{c, len(towns), first})
 }
 
-// watch changes which countries are followed besides the first twelve, and has
+// watch changes which countries are followed besides the Theatres, and has
 // the weather, the air and the sea trade of new ones looked up at once.
 func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 	var more []string

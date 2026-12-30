@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -87,7 +88,7 @@ func TestWatchAnotherCountry(t *testing.T) {
 	if err := json.Unmarshal(ask(h, "GET", "127.0.0.1", "/api/boot").Body.Bytes(), &b); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(b.Theatres); n != 14 || b.Theatres[11].Added || !b.Theatres[12].Added || b.Theatres[12].Cities[0].Name != "Kuala Lumpur" {
+	if n := len(b.Theatres); n != 25 || b.Theatres[22].Added || !b.Theatres[23].Added || b.Theatres[23].Cities[0].Name != "Kuala Lumpur" {
 		t.Errorf("%d countries: %+v", n, b.Theatres[max(0, n-3):])
 	}
 	var c struct {
@@ -178,8 +179,11 @@ func TestBadAddressesNeverLeaveTheComputer(t *testing.T) {
 			t.Errorf("%s served %q", p, w.Body.String())
 		}
 	}
-	if w := ask(h, "GET", "127.0.0.1", "/api/series?names="+strings.Repeat("a,", 64)+"b"); w.Code != 400 {
-		t.Errorf("65 series: got %d", w.Code)
+	// The Society page wants three series of every country on the list.
+	for n, want := range map[int]int{3 * (len(geo.Theatres) + geo.Spare): 200, maxSeries: 200, maxSeries + 1: 400} {
+		if w := ask(h, "GET", "127.0.0.1", "/api/series?names="+strings.Repeat("a,", n-1)+"b"); w.Code != want {
+			t.Errorf("%d series: got %d", n, w.Code)
+		}
 	}
 }
 
@@ -237,26 +241,37 @@ func TestThinningKeepsSpikes(t *testing.T) {
 	}
 }
 
-func TestBootDescribesTheTwelve(t *testing.T) {
+func TestBootDescribesTheCountries(t *testing.T) {
 	_, h := newServer(t)
 	var b struct {
 		App      string
 		Theatres []struct {
-			ISO3   string
-			Cities []struct{ Name string }
+			ISO3       string
+			Added, G20 bool
+			Cities     []struct{ Name string }
 		}
 		Kinds []struct{ Kind, Code string }
 	}
 	if err := json.Unmarshal(ask(h, "GET", "127.0.0.1", "/api/boot").Body.Bytes(), &b); err != nil {
 		t.Fatal(err)
 	}
-	if b.App != "gios" || len(b.Theatres) != 12 || len(b.Kinds) != len(model.Kinds) {
+	if b.App != "gios" || len(b.Theatres) != 23 || len(b.Kinds) != len(model.Kinds) {
 		t.Errorf("app %q, %d countries, %d kinds", b.App, len(b.Theatres), len(b.Kinds))
 	}
+	twenty := 0
 	for _, x := range b.Theatres {
+		if x.G20 {
+			twenty++
+		}
+		if x.Added || x.G20 == slices.Contains([]string{"PAK", "NGA", "BGD", "ETH"}, x.ISO3) {
+			t.Errorf("%s: added %v, of the G20 %v", x.ISO3, x.Added, x.G20)
+		}
 		if len(x.Cities) != 12 {
 			t.Errorf("%s has %d cities", x.ISO3, len(x.Cities))
 		}
+	}
+	if twenty != 19 {
+		t.Errorf("%d countries of the G20", twenty)
 	}
 }
 

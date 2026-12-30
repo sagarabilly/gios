@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -42,7 +43,8 @@ func (h *Hub) enrol(list []sources.Source) {
 	h.restore("health", &was)
 	h.mu.Lock()
 	for _, s := range list {
-		if h.runs["rev:"+s.ID] != s.Rev {
+		if h.runs["rev:"+s.ID] != s.Rev { // it runs at once, though its record goes on from there
+			h.before[s.ID] = h.runs[s.ID]
 			delete(h.runs, s.ID)
 		}
 		h.order = append(h.order, s.ID)
@@ -402,7 +404,7 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int, retry ti
 	}
 	changed := h.ingest(s, r)
 	if r.Retry == 0 {
-		h.succeeded(s)
+		h.succeeded(s, max(s.Look, r.Reach))
 	}
 	h.note(s.ID, func(x *Health) {
 		fails = x.Fails
@@ -424,12 +426,12 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int, retry ti
 // succeeded keeps the books on how far back each feed's record is complete.
 // Statistics may only use stretches with no holes, because a gap in coverage
 // looks exactly like a quiet spell.
-func (h *Hub) succeeded(s *sources.Source) {
+func (h *Hub) succeeded(s *sources.Source, look time.Duration) {
 	now := h.now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	last := h.runs[s.ID]
-	from := now - int64(s.Look.Seconds())
+	last := cmp.Or(h.runs[s.ID], h.before[s.ID])
+	from := now - int64(look.Seconds())
 	for _, f := range s.Feeds {
 		at, known := h.since[f]
 		switch {
@@ -437,7 +439,7 @@ func (h *Hub) succeeded(s *sources.Source) {
 			if !known || from < at {
 				h.since[f] = from
 			}
-		case !known || last == 0 || now-last > int64((s.Look+3*s.Every).Seconds()):
+		case !known || last == 0 || now-last > int64((look+3*s.Every).Seconds()):
 			h.since[f] = from
 		}
 	}

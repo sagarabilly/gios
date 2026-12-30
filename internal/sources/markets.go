@@ -836,9 +836,11 @@ func parseRates(body []byte, env *Env) (*Result, error) {
 		}
 	}
 	res := &Result{Count: len(out.Rates)}
+	done := map[string]bool{"USD": true} // several countries pay with the euro
 	for _, iso := range env.Geo.Watched() {
-		if v := out.Rates[Currency[iso]]; v > 0 && iso != "USA" {
-			res.Samples = append(res.Samples, model.Sample{Series: "fx." + Currency[iso], T: out.T, V: v})
+		if c := Currency[iso]; out.Rates[c] > 0 && !done[c] {
+			done[c] = true
+			res.Samples = append(res.Samples, model.Sample{Series: "fx." + c, T: out.T, V: out.Rates[c]})
 		}
 	}
 	data, err := json.Marshal(out)

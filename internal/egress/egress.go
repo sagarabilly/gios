@@ -181,6 +181,14 @@ var Allow = map[string]Rule{
 	"www.dawn.com":                     {time.Second, 0, 4, "Dawn (Pakistan)", "headlines"},
 	"agenciabrasil.ebc.com.br":         {time.Second, 0, 4, "Agencia Brasil", "headlines"},
 	"www.thedailystar.net":             {time.Second, 0, 4, "The Daily Star (Bangladesh)", "headlines"},
+	"www.aa.com.tr":                    {time.Second, 0, 4, "Anadolu Agency (Türkiye)", "headlines"},
+	"www.rfi.fr":                       {time.Second, 0, 4, "RFI (France)", "headlines"},
+	"www.sabcnews.com":                 {time.Second, 0, 4, "SABC News (South Africa)", "headlines"},
+	"www.ansa.it":                      {time.Second, 0, 4, "ANSA (Italy)", "headlines"},
+	"en.yna.co.kr":                     {time.Second, 0, 4, "Yonhap (South Korea)", "headlines"},
+	"www.batimes.com.ar":               {time.Second, 0, 4, "Buenos Aires Times (Argentina)", "headlines"},
+	"www.cbc.ca":                       {time.Second, 0, 4, "CBC (Canada)", "headlines"},
+	"saudigazette.com.sa":              {time.Second, 0, 4, "Saudi Gazette (Saudi Arabia)", "headlines"},
 }
 
 var (

@@ -85,9 +85,15 @@ type City struct {
 	Capital bool    `json:"capital"`
 }
 
-// Theatres are the countries that every copy watches, most populous first. The
-// reader can add others.
-var Theatres = []string{"IND", "CHN", "USA", "IDN", "PAK", "NGA", "BRA", "BGD", "RUS", "ETH", "MEX", "JPN"}
+// Theatres are the countries that every copy watches: the ten with the most
+// people and the rest of the G20, most populous first. The reader can add others.
+var Theatres = []string{
+	"IND", "CHN", "USA", "IDN", "PAK", "NGA", "BRA", "BGD", "RUS", "ETH", "MEX", "JPN", "TUR", "DEU", "GBR", "FRA", "ZAF", "ITA", "KOR", "ARG", "CAN", "SAU", "AUS",
+}
+
+// G20 are the nineteen countries of the group. Its other two members, the
+// European Union and the African Union, are not countries.
+var G20 = []string{"ARG", "AUS", "BRA", "CAN", "CHN", "DEU", "FRA", "GBR", "IDN", "IND", "ITA", "JPN", "KOR", "MEX", "RUS", "SAU", "TUR", "USA", "ZAF"}
 
 //go:embed data/countries.json.gz
 var countriesGz []byte
@@ -110,10 +116,8 @@ type vertex struct {
 }
 
 type place struct {
-	Name     string
-	Lat, Lon float64
-	ISO3     string
-	Type     byte // 'c' city, 'a' province, 'n' nation
+	Mention
+	reach int // how far the name can be trusted, see tools/prep-geo.mjs
 }
 
 // Spot is a town that serves to say where something is.
@@ -137,8 +141,9 @@ type DB struct {
 	spotsOf   map[string][]Spot
 	zones     map[string]string
 	watch     atomic.Pointer[watch]
-	coast     map[[2]int][]vertex // 2-degree cells
-	places    map[string]place
+	coast     map[[2]int][]vertex         // 2-degree cells
+	places    map[string]place            // names that mean the same to everybody
+	home      map[string]map[string]place // names by country, also those that mean something else abroad
 	maxWords  int
 }
 
@@ -164,7 +169,7 @@ func cellOf(lat, lon float64) [2]int {
 func Load() (*DB, error) {
 	db := &DB{
 		iso3: map[string]*Country{}, iso2: map[string]*Country{}, fips: map[string]*Country{}, name: map[string]*Country{},
-		city: map[int]*City{}, towns: map[string][]City{}, coast: map[[2]int][]vertex{}, places: map[string]place{},
+		city: map[int]*City{}, towns: map[string][]City{}, coast: map[[2]int][]vertex{}, places: map[string]place{}, home: map[string]map[string]place{},
 	}
 	if err := gunzip(countriesGz, &db.Countries); err != nil {
 		return nil, err
@@ -205,6 +210,7 @@ func Load() (*DB, error) {
 			c.Short = c.Name // "South Sudan" needs no "S. Sudan"
 		}
 	}
+	db.iso3["GBR"].Short = "UK"
 	// Codes GDELT uses that Natural Earth leaves blank.
 	for code, iso := range map[string]string{"IS": "ISR", "NO": "NOR", "WE": "PSE", "GZ": "PSE", "OD": "SSD"} {
 		db.fips[code] = db.iso3[iso]
@@ -270,7 +276,7 @@ func zonesOf(towns map[string][]City) map[string]string {
 func (db *DB) Zones() map[string]string { return db.zones }
 
 // Spare is how many countries can be added. Open-Meteo gives away 10,000
-// answers a day, and the cities of twenty countries need most of them.
+// answers a day, and the cities of 31 countries need two thirds of them.
 const Spare = 8
 
 type watch struct {
@@ -457,6 +463,7 @@ var foldMap = map[rune]string{
 	'í': "i", 'ì': "i", 'î': "i", 'ï': "i", 'ī': "i", 'ı': "i", 'ó': "o", 'ò': "o", 'ô': "o", 'ö': "o", 'õ': "o", 'ø': "o", 'ō': "o", 'ú': "u", 'ù': "u", 'û': "u",
 	'ü': "u", 'ū': "u", 'ů': "u", 'ç': "c", 'ć': "c", 'č': "c", 'ñ': "n", 'ń': "n", 'ň': "n", 'ş': "s", 'ś': "s", 'š': "s", 'ž': "z", 'ź': "z", 'ż': "z", 'ý': "y",
 	'ğ': "g", 'ł': "l", 'ř': "r", 'ť': "t", 'ď': "d", 'đ': "d", 'ß': "ss", 'æ': "ae", 'œ': "oe", '\'': "", '’': "", '‘': "", 'ʻ': "", '`': "",
+	'ḩ': "h", 'ḥ': "h", 'ţ': "t", 'ṭ': "t", 'ș': "s", 'ț': "t", 'ŏ': "o", 'ŭ': "u", 'ő': "o", 'ű': "u", '\u0307': "", // the dot that İ leaves behind
 }
 
 // Fold lowercases a name and strips diacritics and apostrophes.
@@ -478,54 +485,120 @@ var everyday = map[string]string{
 	"CZE": "Czechia", "FRO": "Faroe Islands", "STP": "São Tomé and Príncipe", "HMD": "Heard and McDonald Islands", "SGS": "South Georgia and the South Sandwich Islands",
 }
 
-// Adjectives and alternate names that appear in headlines far more often than
-// the formal country name does.
+// What else headlines call a country and its people. The name itself needs no
+// entry, and neither does the plural.
 var aliases = map[string]string{
-	"us": "USA", "u.s": "USA", "usa": "USA", "america": "USA", "american": "USA", "united states": "USA", "uk": "GBR", "britain": "GBR", "british": "GBR",
-	"england": "GBR", "scotland": "GBR", "wales": "GBR", "russia": "RUS", "russian": "RUS", "china": "CHN", "chinese": "CHN", "india": "IND", "indian": "IND",
-	"indonesia": "IDN", "indonesian": "IDN", "pakistan": "PAK", "pakistani": "PAK", "nigeria": "NGA", "nigerian": "NGA", "brazil": "BRA", "brazilian": "BRA",
-	"bangladesh": "BGD", "bangladeshi": "BGD", "ethiopia": "ETH", "ethiopian": "ETH", "mexico": "MEX", "mexican": "MEX", "japan": "JPN", "japanese": "JPN",
-	"iran": "IRN", "iranian": "IRN", "iraq": "IRQ", "iraqi": "IRQ", "israel": "ISR", "israeli": "ISR", "gaza": "PSE", "palestinian": "PSE", "west bank": "PSE",
-	"ukraine": "UKR", "ukrainian": "UKR", "turkey": "TUR", "turkish": "TUR", "turkiye": "TUR", "syria": "SYR", "syrian": "SYR", "lebanon": "LBN", "lebanese": "LBN",
-	"egypt": "EGY", "egyptian": "EGY", "sudan": "SDN", "sudanese": "SDN", "south sudan": "SSD", "somalia": "SOM", "somali": "SOM", "kenya": "KEN", "kenyan": "KEN",
-	"congo": "COD", "dr congo": "COD", "drc": "COD", "south africa": "ZAF", "south african": "ZAF", "france": "FRA", "french": "FRA", "germany": "DEU", "german": "DEU",
-	"spain": "ESP", "spanish": "ESP", "italy": "ITA", "italian": "ITA", "greece": "GRC", "greek": "GRC", "poland": "POL", "polish": "POL", "netherlands": "NLD", "dutch": "NLD",
-	"australia": "AUS", "australian": "AUS", "new zealand": "NZL", "canada": "CAN", "canadian": "CAN", "argentina": "ARG", "argentine": "ARG", "chile": "CHL", "chilean": "CHL",
-	"peru": "PER", "peruvian": "PER", "colombia": "COL", "colombian": "COL", "venezuela": "VEN", "venezuelan": "VEN", "ecuador": "ECU", "bolivia": "BOL", "cuba": "CUB", "haiti": "HTI",
-	"philippines": "PHL", "philippine": "PHL", "filipino": "PHL", "vietnam": "VNM", "vietnamese": "VNM", "thailand": "THA", "thai": "THA", "myanmar": "MMR", "malaysia": "MYS",
-	"malaysian": "MYS", "singapore": "SGP", "cambodia": "KHM", "laos": "LAO", "taiwan": "TWN", "taiwanese": "TWN", "south korea": "KOR", "south korean": "KOR", "north korea": "PRK",
-	"nepal": "NPL", "sri lanka": "LKA", "afghanistan": "AFG", "afghan": "AFG", "saudi": "SAU", "saudi arabia": "SAU", "yemen": "YEM", "yemeni": "YEM", "qatar": "QAT", "uae": "ARE",
-	"libya": "LBY", "algeria": "DZA", "morocco": "MAR", "tunisia": "TUN", "mali": "MLI", "niger": "NER", "burkina faso": "BFA", "cameroon": "CMR", "ghana": "GHA", "uganda": "UGA",
-	"rwanda": "RWA", "tanzania": "TZA", "mozambique": "MOZ", "madagascar": "MDG", "zimbabwe": "ZWE", "eritrea": "ERI", "iceland": "ISL", "norway": "NOR", "sweden": "SWE",
-	"finland": "FIN", "denmark": "DNK", "portugal": "PRT", "belgium": "BEL", "austria": "AUT", "switzerland": "CHE", "hungary": "HUN", "romania": "ROU", "bulgaria": "BGR",
-	"republic of korea": "KOR", "czech republic": "CZE", "swaziland": "SWZ", "ivory coast": "CIV", "cape verde": "CPV", "burma": "MMR",
-	"serbia": "SRB", "papua new guinea": "PNG", "fiji": "FJI", "vanuatu": "VUT", "tonga": "TON",
+	"AFG": "afghan", "AGO": "angolan", "ALB": "albanian", "ARE": "uae, u.a.e, emirati", "ARG": "argentine, argentinian, argentinean", "ARM": "armenian", "AUS": "australian, aussie", "AUT": "austrian",
+	"AZE": "azerbaijani, azeri", "BDI": "burundian", "BEL": "belgian", "BEN": "beninese", "BFA": "burkinabe", "BGD": "bangladeshi", "BGR": "bulgarian", "BHR": "bahraini", "BHS": "bahamian",
+	"BIH": "bosnia, bosnian", "BLR": "belarusian, belarussian", "BLZ": "belizean", "BOL": "bolivian", "BRA": "brazilian", "BRB": "barbadian", "BTN": "bhutanese", "CAN": "canadian", "CHE": "swiss",
+	"CHL": "chilean", "CHN": "chinese, inner mongolian", "CIV": "ivory coast, ivorian", "CMR": "cameroonian", "COD": "congo, dr congo, drc, democratic republic of congo, congolese",
+	"COG": "republic of congo, congo brazzaville", "COL": "colombian", "COM": "comorian", "CPV": "cape verde, cape verdean", "CRI": "costa rican", "CUB": "cuban", "CYP": "cypriot", "CZE": "czech republic, czech",
+	"DEU": "german", "DJI": "djiboutian", "DNK": "danish", "DOM": "dominican", "DZA": "algerian", "ECU": "ecuadorian, ecuadorean", "EGY": "egyptian", "ERI": "eritrean", "ESP": "spanish, spaniard",
+	"EST": "estonian", "ETH": "ethiopian", "FIN": "finnish", "FJI": "fijian", "FLK": "falkland islands, falklands, malvinas", "FRA": "french", "GAB": "gabonese",
+	"GBR": "uk, u.k, britain, great britain, british, briton, scottish, welsh, northern irish", "GEO": "georgian", "GHA": "ghanaian", "GMB": "gambian", "GRC": "greek", "GRL": "greenlandic, greenlander",
+	"GTM": "guatemalan", "GUY": "guyanese", "HND": "honduran", "HRV": "croatian, croat", "HTI": "haitian", "HUN": "hungarian", "IDN": "indonesian", "IND": "indian", "IRL": "irish", "IRN": "iranian",
+	"IRQ": "iraqi", "ISL": "icelandic", "ISR": "israeli", "ITA": "italian", "JAM": "jamaican", "JOR": "jordanian", "JPN": "japanese", "KAZ": "kazakh", "KEN": "kenyan", "KGZ": "kyrgyz", "KHM": "cambodian",
+	"KOR": "republic of korea, south korean, s. korea, s. korean", "KWT": "kuwaiti", "LAO": "laotian", "LBN": "lebanese", "LBR": "liberian", "LBY": "libyan", "LKA": "sri lankan", "LTU": "lithuanian",
+	"LVA": "latvian", "MAC": "macau", "MAR": "moroccan", "MDA": "moldovan", "MDG": "malagasy", "MDV": "maldivian", "MEX": "mexican", "MKD": "macedonian, north macedonian", "MLI": "malian", "MLT": "maltese",
+	"MMR": "burma, burmese", "MNE": "montenegrin", "MNG": "mongolian", "MOZ": "mozambican", "MRT": "mauritanian", "MUS": "mauritian", "MWI": "malawian", "MYS": "malaysian", "NAM": "namibian",
+	"NER": "nigerien", "NGA": "nigerian", "NIC": "nicaraguan", "NLD": "dutch", "NOR": "norwegian", "NPL": "nepali, nepalese", "NZL": "new zealander", "OMN": "omani", "PAK": "pakistani", "PAN": "panamanian",
+	"PER": "peruvian", "PHL": "philippine, filipino, filipina", "POL": "polish", "PRI": "puerto rican", "PRK": "north korean, n. korea, n. korean", "PRT": "portuguese", "PRY": "paraguayan",
+	"PSE": "gaza, gazan, west bank, palestinian", "QAT": "qatari", "ROU": "romanian", "RUS": "russian", "RWA": "rwandan", "SAU": "saudi", "SDN": "sudanese", "SEN": "senegalese", "SGP": "singaporean",
+	"SLE": "sierra leonean", "SLV": "salvadoran, salvadorean", "SOM": "somali", "SRB": "serbian", "SSD": "south sudanese, s. sudan, s. sudanese", "SUR": "surinamese", "SVK": "slovak, slovakian",
+	"SVN": "slovenian, slovene", "SWE": "swedish, swede", "SWZ": "swaziland, swazi", "SYC": "seychellois", "SYR": "syrian", "TCD": "chadian", "TGO": "togolese", "THA": "thai", "TJK": "tajik", "TKM": "turkmen",
+	"TLS": "east timor, timorese", "TON": "tongan", "TTO": "trinidad, trinidadian", "TUN": "tunisian", "TUR": "turkiye, turkish, turk", "TWN": "taiwanese", "TZA": "tanzanian", "UGA": "ugandan", "UKR": "ukrainian",
+	"URY": "uruguayan", "USA": "us, u.s, usa, u.s.a, america, american", "UZB": "uzbek", "VEN": "venezuelan", "VNM": "viet nam, vietnamese", "YEM": "yemeni", "ZAF": "south african, s. africa, s. african",
+	"ZMB": "zambian", "ZWE": "zimbabwean",
 }
 
 // Names that are far more often a person, a thing or a different place.
-var notPlaces = map[string]bool{"jersey": true, "guernsey": true, "chad": true, "jordan": true, "georgia": true, "dominica": true, "palau": true, "niue": true}
+var notPlaces = map[string]bool{"jersey": true, "guernsey": true, "georgia": true, "dominica": true, "palau": true, "niue": true}
+
+// These are countries only where something is in them or comes from them.
+var people = map[string]bool{"chad": true, "jordan": true}
+var within = map[string]bool{"in": true, "from": true, "across": true}
+
+// Names that hold the name of a place and mean something else.
+var notThere = []string{
+	"latin america", "latin american", "south america", "south american", "north america", "north american", "central america", "central american", "new england", "gulf of mexico", "indian ocean",
+	"south china sea", "east china sea", "sea of japan", "gulf of thailand", "philippine sea", "irish sea", "norwegian sea", "georgian bay", "georgian college", "bristol myers", "guinea pig", "norwegian cruise",
+}
+
+type word struct {
+	s      string
+	joined bool // a hyphen stands before it
+	tied   bool // a hyphen and a small word follow, as in "Iran-backed"
+}
+
+// cut takes a text apart at everything but letters, apostrophes and dots, and
+// leaves out the letters of a currency, as in "US$".
+func cut(text string) (out []word) {
+	from, rs := -1, []rune(text)
+	for i := 0; i <= len(rs); i++ {
+		if i < len(rs) && (unicode.IsLetter(rs[i]) || unicode.IsMark(rs[i]) || rs[i] == '\'' || rs[i] == '’' || rs[i] == '.') {
+			if from < 0 {
+				from = i
+			}
+			continue
+		}
+		if from >= 0 {
+			if s := strings.Trim(string(rs[from:i]), "'’"); s != "" && (i == len(rs) || rs[i] != '$') {
+				out = append(out, word{s, from > 1 && rs[from-1] == '-' && unicode.IsLetter(rs[from-2]), i+1 < len(rs) && rs[i] == '-' && unicode.IsLower(rs[i+1])})
+			}
+			from = -1
+		}
+	}
+	return out
+}
+
+// spaced is a name the way the lists hold it.
+func spaced(name string) string {
+	return strings.Trim(strings.ReplaceAll(Fold(name), "-", " "), ".")
+}
+
+// These four are named like countries, and sport and politics treat them so.
+var homeNations = map[string]bool{"England": true, "Scotland": true, "Wales": true, "Northern Ireland": true}
 
 func (db *DB) loadGazetteer() error {
-	var rows [][5]any
-	if err := gunzip(gazetteerGz, &rows); err != nil {
+	var doc struct {
+		Provinces []string
+		Places    [][]any
+	}
+	if err := gunzip(gazetteerGz, &doc); err != nil {
 		return err
 	}
-	add := func(p place) {
-		db.places[p.Name] = p
-		db.maxWords = max(db.maxWords, strings.Count(p.Name, " ")+1)
+	longest := func(key string) { db.maxWords = max(db.maxWords, strings.Count(key, " ")+1) }
+	for _, r := range doc.Places {
+		p := place{Mention{r[0].(string), r[1].(float64), r[2].(float64), r[3].(string), !homeNations[r[0].(string)], doc.Provinces[int(r[5].(float64))]}, int(r[4].(float64))}
+		key := spaced(p.Name)
+		if len(r) > 6 {
+			key = spaced(r[6].(string))
+		}
+		longest(key)
+		if db.home[p.ISO3] == nil {
+			db.home[p.ISO3] = map[string]place{}
+		}
+		db.home[p.ISO3][key] = p
+		if p.reach == 0 {
+			db.places[key] = p
+		}
 	}
-	for _, r := range rows {
-		add(place{r[0].(string), r[1].(float64), r[2].(float64), r[3].(string), r[4].(string)[0]})
+	nation := func(key string, c *Country) {
+		longest(key)
+		db.places[key] = place{Mention: Mention{Name: c.Name, Lat: c.Lat, Lon: c.Lon, ISO3: c.ISO3}}
 	}
 	for _, c := range db.Countries {
-		if n := Fold(c.Name); len(n) > 3 && !notPlaces[n] {
-			add(place{n, c.Lat, c.Lon, c.ISO3, 'n'})
+		if n := spaced(c.Name); len(n) > 3 && !notPlaces[n] {
+			nation(n, c)
 		}
 	}
-	for n, iso := range aliases {
-		if c := db.iso3[iso]; c != nil {
-			add(place{n, c.Lat, c.Lon, iso, 'n'})
+	for iso, names := range aliases {
+		for n := range strings.SplitSeq(names, ", ") {
+			nation(n, db.iso3[iso])
 		}
+	}
+	for _, n := range notThere {
+		db.places[n] = place{}
 	}
 	return nil
 }
@@ -537,39 +610,82 @@ type Mention struct {
 	Lon      float64 `json:"lon"`
 	ISO3     string  `json:"iso3"`
 	Specific bool    `json:"specific"` // a city or province rather than a whole country
+	Province string  `json:"-"`
 }
 
-// Mentions finds the places named in a headline, longest names first. Only
-// capitalised words count, so "nice weather" never lands on the Riviera.
-func (db *DB) Mentions(text string) []Mention {
-	words := strings.FieldsFunc(text, func(r rune) bool {
-		return !(unicode.IsLetter(r) || r == '\'' || r == '’' || r == '.' || r == '-')
+// Mentions finds the places named in a headline. Only capitalised words count,
+// so "a nice day" never lands on the Riviera. A newsroom at home in a country,
+// if there is one, means the places of its own country first.
+func (db *DB) Mentions(text, home string) []Mention {
+	return db.find(text, func(key string) (place, bool) {
+		if p, ok := db.home[home][key]; ok && p.reach < 2 {
+			return p, true
+		}
+		p, ok := db.places[key]
+		return p, ok
 	})
+}
+
+// Areas finds the places of one country in a list that is known to be about
+// it. There, Victoria is a state and Nice a city.
+func (db *DB) Areas(text, iso3 string) []Mention {
+	return db.find(text, func(key string) (place, bool) { p, ok := db.home[iso3][key]; return p, ok })
+}
+
+func (db *DB) find(text string, look func(key string) (place, bool)) []Mention {
+	words := cut(text)
+	// The longest name that starts here, and how many words it has.
+	at := func(i int) (place, int) {
+		if i >= len(words) || !unicode.IsUpper([]rune(words[i].s)[0]) {
+			return place{}, 0
+		}
+		for n := min(db.maxWords, len(words)-i); n >= 1; n-- {
+			var b strings.Builder
+			for _, w := range words[i : i+n-1] {
+				b.WriteString(w.s + " ")
+			}
+			last := strings.TrimSuffix(strings.TrimSuffix(words[i+n-1].s, "'s"), "’s") // Indonesia's
+			key := strings.Trim(Fold(b.String()+last), ".")
+			p, ok := look(key)
+			if !ok && strings.HasSuffix(key, "s") { // the Russians
+				p, ok = look(key[:len(key)-1])
+				ok = ok && !p.Specific
+			}
+			if ok && (key != "us" || last == "US") && (!people[key] || i > 0 && within[strings.ToLower(words[i-1].s)]) {
+				return p, n
+			}
+		}
+		return place{}, 0
+	}
 	var out []Mention
 	seen := map[string]bool{}
+	end := -1 // of the last name
 	for i := 0; i < len(words); {
-		step := 1
-		if !unicode.IsUpper([]rune(words[i])[0]) {
+		p, n := at(i)
+		if n == 0 {
 			i++
 			continue
 		}
-		for n := min(db.maxWords, len(words)-i); n >= 1; n-- {
-			key := strings.TrimSuffix(strings.Trim(Fold(strings.Join(words[i:i+n], " ")), ".-"), "s ")
-			p, ok := db.places[key]
-			if !ok {
-				p, ok = db.places[strings.TrimSuffix(key, "s")] // "Indonesia's" folds to "indonesias"
-			}
-			if !ok || (key == "us" && words[i] != "US") {
+		from, to := i, i+n
+		i = to
+		if p.Name == "" || words[to-1].tied {
+			continue
+		}
+		// Between hyphens, a city needs another place beside it: "Sydney-Hobart",
+		// but not the Swiss Crans-Montana or somebody called Rogers-Irvine.
+		if p.Specific && words[from].joined && end != from {
+			continue
+		}
+		if p.Specific && to < len(words) && words[to].joined {
+			if _, more := at(to); more == 0 {
 				continue
 			}
-			if !seen[p.Name] {
-				seen[p.Name] = true
-				out = append(out, Mention{p.Name, p.Lat, p.Lon, p.ISO3, p.Type != 'n'})
-			}
-			step = n
-			break
 		}
-		i += step
+		end = to
+		if id := p.ISO3 + p.Name; !seen[id] {
+			seen[id] = true
+			out = append(out, p.Mention)
+		}
 	}
 	sort.SliceStable(out, func(a, b int) bool { return out[a].Specific && !out[b].Specific })
 	return out

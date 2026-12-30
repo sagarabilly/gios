@@ -169,12 +169,22 @@ input[type='range'] { height: 14px; margin: 0; cursor: pointer; min-width: 0; }
 .rail b.l2 { color: var(--amber); }
 
 /* -------------------------------------------------------- country list */
-.theatres { flex: none; max-height: 44%; overflow-y: auto; scrollbar-width: none; }
-.theatres li > * { display: grid; grid-template-columns: 24px minmax(0, 1fr) 31px 21px 23px 37px 35px; align-items: center; gap: 4px; height: 18.5px; width: 100%; padding: 0 10px 0 9px; }
+.lands { flex: none; max-height: 54%; position: relative; display: flex; flex-direction: column; }
+.lands.more .theatres { mask-image: linear-gradient(180deg, #000 calc(100% - 26px), transparent); }
+.lands.more::after { content: '▾'; position: absolute; inset: auto 0 1px; text-align: center; font-size: 11px; line-height: 1; color: var(--cyan); pointer-events: none; }
+.theatres { min-height: 0; overflow-y: auto; scrollbar-width: none; scroll-padding-block: 17px 22px; }
+.theatres li > * { display: grid; grid-template-columns: 24px minmax(0, 1fr) 31px 20px 26px 39px 35px; align-items: center; gap: 4px; height: 18.5px; width: 100%; padding: 0 10px 0 9px; }
 .theatres li button:hover { background: var(--raise); }
 .theatres li button[aria-current='true'] { background: linear-gradient(90deg, var(--cur-a), var(--cur-b)); box-shadow: inset 2px 0 var(--glow); }
 .theatres .code { font: 10.5px var(--code); color: var(--cyan); }
-.theatres li > .cap { height: 16px; color: var(--faint); font-size: 9.5px; }
+.theatres li:first-child { position: sticky; top: 0; z-index: 1; background: var(--pane-a); }
+.theatres li > .cap { height: 17px; color: var(--faint); font-size: 9.5px; }
+.theatres .cap button { display: flex; justify-content: flex-end; align-items: baseline; white-space: nowrap; font: inherit; color: inherit; background: none; }
+.theatres .cap button:first-of-type { justify-content: flex-start; }
+.theatres .cap button:is(:hover, [aria-pressed='true']) { color: var(--cyan); background: none; }
+.theatres .cap .way { margin-inline: 1px 0; }
+.theatres li > .any { display: block; color: var(--faint); font-size: 9.5px; text-align: center; }
+.theatres li > .any:hover { color: var(--cyan); }
 .pips { display: flex; gap: 4px; font: 700 10.5px var(--num); justify-content: flex-end; }
 .pip { display: inline-flex; align-items: center; gap: 2px; }
 .pip::before { content: ''; width: 5px; height: 5px; background: currentColor; }
@@ -493,7 +503,7 @@ button.gridrow:hover { background: var(--raise); }
   .deck { grid-template-columns: var(--side, calc(264px * var(--size, 1))) minmax(0, 1fr) min(var(--right, 380px), 46vw) calc(56px * var(--size, 1)); }
   .deck.pulled { grid-template-columns: var(--side, calc(264px * var(--size, 1))) minmax(0, 1fr) var(--right) calc(56px * var(--size, 1)); }
   .clocks { width: 164px; } .mark { width: 104px; } .mark small { display: none; }
-  .theatres li > * { grid-template-columns: minmax(0, 1fr) 32px 22px 24px 34px 34px; gap: 4px; }
+  .theatres li > * { grid-template-columns: minmax(0, 1fr) 31px 20px 26px 38px 35px; gap: 4px; }
   .theatres li > * > :first-child { display: none; } /* the code gives way to the name */
   .gauge { padding-inline: 7px; } .gauge.spare { display: none; } /* fewer instruments, but no number cut short */
 }

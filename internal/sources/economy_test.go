@@ -190,7 +190,7 @@ func TestAllCurrencies(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := unpack[Now](t, r, "fxnow")
-	if x := now.Rates["IDR"]; x < 18000 || x > 19000 || now.Rates["USD"] != 1 || now.Rates["ETH"] != 0 || len(r.Samples) != 11 {
+	if x := now.Rates["IDR"]; x < 18000 || x > 19000 || now.Rates["USD"] != 1 || now.Rates["ETH"] != 0 || len(r.Samples) != 20 { // of 23 countries, three have the euro
 		t.Errorf("%+v with %d samples", now, len(r.Samples))
 	}
 	for _, c := range world.Countries {

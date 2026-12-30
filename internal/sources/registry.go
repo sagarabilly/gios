@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"fmt"
 	"slices"
 	"time"
 )
@@ -63,8 +64,8 @@ func all() []Source {
 			Fetch: simple("https://severeweather.wmo.int/json/wmo_all.json", ParseWMO)},
 		{ID: "bmkgw", Feeds: []string{"bmkgw"}, Snapshot: true, Name: "Indonesia weather warnings", Org: "BMKG Indonesia", Class: "official", Home: "https://www.bmkg.go.id/", Terms: "Open data, credit BMKG", Every: 10 * minute,
 			Fetch: simple("https://www.bmkg.go.id/alerts/nowcast/id", ParseBMKGWarn)},
-		{ID: "openmeteo", Name: "City weather", Org: "Open-Meteo", Class: "open", Home: "https://open-meteo.com/", Terms: "CC BY 4.0, non-commercial", Every: 60 * minute, Fetch: fetchCityWeather},
-		{ID: "openmeteo-air", Feeds: []string{"aqi"}, Look: time.Hour, Name: "City air quality", Org: "Open-Meteo / Copernicus CAMS", Class: "open", Home: "https://open-meteo.com/", Terms: "CC BY 4.0, non-commercial", Every: 2 * time.Hour, Fetch: fetchCityAir},
+		{ID: "openmeteo", Name: "City weather", Org: "Open-Meteo", Class: "open", Home: "https://open-meteo.com/", Terms: "CC BY 4.0, non-commercial", Every: skies.every, Rev: 1, Fetch: fetchCityWeather},
+		{ID: "openmeteo-air", Feeds: []string{"aqi"}, Look: time.Hour, Name: "City air quality", Org: "Open-Meteo / Copernicus CAMS", Class: "open", Home: "https://open-meteo.com/", Terms: "CC BY 4.0, non-commercial", Every: airs.every, Rev: 1, Fetch: fetchCityAir},
 		{ID: "gfs", Name: "Global weather model", Org: "NOAA GFS via University of Hawaii", Class: "official", Home: "https://www.pacioos.hawaii.edu/", Terms: "Free to use", Every: 3 * time.Hour, Fetch: fetchGFS},
 		{ID: "clouds", Name: "Global cloud mosaic", Org: "NOAA nowCOAST", Class: "official", Home: "https://nowcoast.noaa.gov/", Terms: "Public domain", Every: 60 * minute, Fetch: fetchClouds},
 
@@ -117,7 +118,7 @@ func all() []Source {
 		{ID: "celestrak", Name: "Satellite orbits", Org: "CelesTrak", Class: "open", Home: "https://celestrak.org/", Terms: "Free to use", Every: 8 * time.Hour, Fetch: fetchSatellites},
 
 		// Society
-		{ID: "news", Name: "Headlines from 16 newsrooms", Org: "Public broadcasters and newspapers", Class: "media", Home: "", Terms: "Headline and link only", Every: 10 * minute, Fetch: newHeadlines()},
+		{ID: "news", Name: fmt.Sprintf("Headlines from %d newsrooms", len(Outlets())), Org: "Public broadcasters and newspapers", Class: "media", Home: "", Terms: "Headline and link only", Every: 10 * minute, Fetch: newHeadlines()},
 		{ID: "gdelt", Feeds: []string{"gdelt"}, Look: 24 * time.Hour, Name: "Coded news events", Org: "The GDELT Project", Class: "academic", Home: "https://www.gdeltproject.org/", Terms: "Free to use, credit GDELT", Every: 5 * minute, Fetch: newGDELT(30 * time.Hour)},
 		{ID: "ioda", Feeds: []string{"ioda"}, Look: 3 * days, Name: "Internet outages", Org: "IODA, Georgia Tech", Class: "academic", Home: "https://ioda.inetintel.cc.gatech.edu/", Terms: "Research and personal use", Every: 15 * minute, Fetch: fetchIODA(3)},
 		{ID: "who", Feeds: []string{"who"}, Look: 600 * days, Name: "Disease Outbreak News", Org: "World Health Organization", Class: "official", Home: "https://www.who.int/", Terms: "CC BY-NC-SA 3.0 IGO", Every: 6 * time.Hour,
@@ -155,9 +156,11 @@ func all() []Source {
 
 // Outlets lists the newsrooms behind the headline feed.
 func Outlets() []string {
-	out := make([]string, len(outlets))
-	for i, o := range outlets {
-		out[i] = o.name
+	var out []string
+	for _, o := range outlets {
+		if !slices.Contains(out, o.name) {
+			out = append(out, o.name)
+		}
 	}
 	return out
 }

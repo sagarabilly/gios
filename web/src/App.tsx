@@ -99,7 +99,7 @@ export function App() {
       <div class="deck" classList={{ adrift: quiet(), pulled: settings.wide > 0 }} style={{ '--right': `${room(page(), settings, win())}px`, '--size': settings.text, '--side': settings.left ? undefined : '0px', '--foot': settings.strip ? undefined : '0px' }}>
         <Bar test={test()} onSearch={() => setSearch(true)} />
         <Show when={quiet()}><p class="adrift-line l2" role="status">Nothing reaches GIOS right now. {newest() ? `The newest figures here are ${span(now() - newest())} old.` : 'Check the internet connection.'} It tries again every minute.</p></Show>
-        <Show when={settings.left}><Left /></Show>
+        <Show when={settings.left}><Left onSearch={() => setSearch(true)} /></Show>
         <main class="main">
           <Scope />
           <Show when={settings.time}><Timeline /></Show>

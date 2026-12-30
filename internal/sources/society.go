@@ -13,6 +13,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -412,6 +413,9 @@ func newsVolume(lands []string, rows []CodedEvent, t int64) []model.Sample {
 
 type outlet struct{ id, name, url, iso3 string }
 
+// outlets are the feeds that are read. A newsroom with one feed for the world
+// and one for its own country is in here twice, by the same name, and counts as
+// one. The national feed comes later, because it knows better where a story is.
 var outlets = []outlet{
 	{"bbc", "BBC", "https://feeds.bbci.co.uk/news/world/rss.xml", ""},
 	{"aljazeera", "Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", ""},
@@ -420,7 +424,7 @@ var outlets = []outlet{
 	{"france24", "France 24", "https://www.france24.com/en/rss", ""},
 	{"npr", "NPR", "https://feeds.npr.org/1004/rss.xml", ""},
 	{"un", "UN News", "https://news.un.org/feed/subscribe/en/news/all/rss.xml", ""},
-	{"abc", "ABC Australia", "https://www.abc.net.au/news/feed/51120/rss.xml", ""},
+	{"abc", "ABC Australia", "https://www.abc.net.au/news/feed/51120/rss.xml", "AUS"},
 	{"cna", "CNA", "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6311", ""},
 	{"antara", "Antara", "https://en.antaranews.com/rss/news.xml", "IDN"},
 	{"japantimes", "The Japan Times", "https://www.japantimes.co.jp/feed/", "JPN"},
@@ -429,7 +433,24 @@ var outlets = []outlet{
 	{"dawn", "Dawn", "https://www.dawn.com/feeds/home", "PAK"},
 	{"agenciabrasil", "Agência Brasil", "https://agenciabrasil.ebc.com.br/en/rss/ultimasnoticias/feed.xml", "BRA"},
 	{"dailystar", "The Daily Star", "https://www.thedailystar.net/top-news/rss.xml", "BGD"},
+	{"aa", "Anadolu Agency", "https://www.aa.com.tr/en/rss/default?cat=turkiye", "TUR"},
+	{"dw-de", "Deutsche Welle", "https://rss.dw.com/rdf/rss-en-ger", "DEU"},
+	{"bbc-uk", "BBC", "https://feeds.bbci.co.uk/news/uk/rss.xml", "GBR"},
+	{"rfi", "RFI", "https://www.rfi.fr/en/france/rss", "FRA"},
+	{"sabc", "SABC News", "https://www.sabcnews.com/sabcnews/south-africa/feed/", "ZAF"},
+	{"ansa", "ANSA", "https://www.ansa.it/english/news/english_nr_rss.xml", "ITA"},
+	{"yonhap", "Yonhap", "https://en.yna.co.kr/RSS/national.xml", "KOR"},
+	{"batimes", "Buenos Aires Times", "https://www.batimes.com.ar/feed", "ARG"},
+	{"cbc", "CBC", "https://www.cbc.ca/webfeed/rss/rss-canada", "CAN"},
+	{"saudigazette", "Saudi Gazette", "https://saudigazette.com.sa/rssFeed/74", "SAU"},
 }
+
+// marked is what agencies put before a title: a later version of the story, as
+// in "(2nd LD)", or its urgency.
+var marked = regexp.MustCompile(`^\((?:LEAD|\d+[a-z]{2} LD|URGENT)\) *`)
+
+// opinion is what the papers of the day think, or a page of the calendar, and no news.
+var opinion = regexp.MustCompile(`^\(EDITORIAL\b|^Today in Korean history$`)
 
 // ParseHeadlines places each story by the places its headline names. A
 // national outlet's story with no place named is filed under its own country.
@@ -439,9 +460,10 @@ func ParseHeadlines(b []byte, o outlet, env *Env) ([]*model.Event, error) {
 		return nil, err
 	}
 	now := env.Now().Unix()
+	seen := map[string]bool{} // some print a story in two sections, or once more after each change
 	var out []*model.Event
 	for _, it := range items {
-		title, t, link := plain(string(it.Title), 180), it.when(), safeURL(it.Link)
+		title, t, link := marked.ReplaceAllString(plain(string(it.Title), 180), ""), it.when(), safeURL(it.Link)
 		if link == "" {
 			for _, l := range it.Links {
 				if l.Rel == "" || l.Rel == "alternate" {
@@ -449,13 +471,14 @@ func ParseHeadlines(b []byte, o outlet, env *Env) ([]*model.Event, error) {
 				}
 			}
 		}
-		if title == "" || link == "" || t < now-10*86400 || it.paid() {
+		if title == "" || link == "" || t < now-10*86400 || it.paid() || seen[title] || opinion.MatchString(title) {
 			continue
 		}
+		seen[title] = true
 		e := &model.Event{ID: "news:" + hash(link), Src: "news", Kind: model.News, Title: title, Note: plain(it.Desc, 260), T0: min(t, now), T1: min(t, now), Upd: t, URL: link,
 			Props: map[string]any{"outlet": o.name}}
-		if m := env.Geo.Mentions(title); len(m) > 0 {
-			e.Geo, e.Lat, e.Lon, e.ISO3, e.Place = true, m[0].Lat, m[0].Lon, m[0].ISO3, titleCase(m[0].Name)
+		if m := env.Geo.Mentions(title, o.iso3); len(m) > 0 {
+			e.Geo, e.Lat, e.Lon, e.ISO3, e.Place = true, m[0].Lat, m[0].Lon, m[0].ISO3, m[0].Name
 			e.Props["places"] = m
 		} else if o.iso3 != "" {
 			e.ISO3 = o.iso3
@@ -471,44 +494,55 @@ func newHeadlines() func(context.Context, *Env) (*Result, error) {
 	silent := map[string]bool{}
 	return func(ctx context.Context, env *Env) (*Result, error) {
 		type got struct {
-			name string
 			ev   []*model.Event
 			same bool
 			err  error
 		}
-		ch := make(chan got, len(outlets))
-		for _, o := range outlets {
-			go func() {
-				g := got{name: o.name}
+		all := make([]got, len(outlets))
+		var wg sync.WaitGroup
+		for i, o := range outlets {
+			wg.Go(func() {
+				g := &all[i]
 				r, err := env.HTTP.Get(ctx, egress.Req{URL: o.url, Timeout: 20 * time.Second})
 				if g.err = err; err == nil && r.NotModified {
 					g.same = true
 				} else if err == nil {
 					g.ev, g.err = ParseHeadlines(r.Body, o, env)
 				}
-				ch <- g
-			}()
+			})
 		}
+		wg.Wait()
 		res := &Result{}
 		var errs []error
-		for range outlets {
-			g := <-ch
+		at := map[string]int{}
+		for i, g := range all {
 			if g.err != nil {
 				errs = append(errs, g.err)
 			}
 			if !g.same {
-				silent[g.name] = len(g.ev) == 0
+				silent[outlets[i].id] = len(g.ev) == 0
 			}
-			res.Events = append(res.Events, g.ev...)
+			for _, e := range g.ev {
+				if k, twice := at[e.ID]; twice {
+					res.Events[k] = e
+					continue
+				}
+				at[e.ID] = len(res.Events)
+				res.Events = append(res.Events, e)
+			}
 		}
 		if len(errs) > len(outlets)/2 {
 			return nil, errors.Join(errs[:3]...)
 		}
 		var none []string
-		for _, o := range outlets {
-			if silent[o.name] {
-				none = append(none, o.name)
+		for i, o := range outlets {
+			if !silent[o.id] {
+				continue
 			}
+			if slices.ContainsFunc(outlets[:i], func(x outlet) bool { return x.name == o.name }) {
+				o.name += " (" + env.Geo.ByISO3(o.iso3).Name + ")"
+			}
+			none = append(none, o.name)
 		}
 		if len(none) > 0 {
 			res.Note = "No stories came from " + strings.Join(none, ", ") + "."
@@ -547,8 +581,8 @@ func ParseWHO(b []byte, env *Env) (*Result, error) {
 		tail := title[strings.LastIndexAny(title, "-–")+1:]
 		if c := env.Geo.ByName(strings.TrimSpace(tail)); c != nil {
 			e.Geo, e.Lat, e.Lon, e.ISO3, e.Place = true, c.Lat, c.Lon, c.ISO3, c.Name
-		} else if m := env.Geo.Mentions(title); len(m) > 0 {
-			e.Geo, e.Lat, e.Lon, e.ISO3, e.Place = true, m[0].Lat, m[0].Lon, m[0].ISO3, titleCase(m[0].Name)
+		} else if m := env.Geo.Mentions(title, ""); len(m) > 0 {
+			e.Geo, e.Lat, e.Lon, e.ISO3, e.Place = true, m[0].Lat, m[0].Lon, m[0].ISO3, m[0].Name
 		}
 		out = append(out, e)
 	}

@@ -66,6 +66,7 @@ type Result struct {
 	Grid    *Grid
 	Ticks   []Tick        // prices that have just moved
 	Retry   time.Duration // part of it was missing: ask again this soon
+	Reach   time.Duration // how far back it has no holes, if that is further than the source's Look
 }
 
 // Source is one scheduled feed.
@@ -118,7 +119,7 @@ func (env *Env) nasa() string { return cmp.Or(env.Key("nasa"), env.NASA) }
 
 const watchKey = "watch"
 
-// SetWatch changes which countries are watched besides the first twelve, and
+// SetWatch changes which countries are watched besides the Theatres, and
 // remembers it.
 func (env *Env) SetWatch(more []string) error {
 	if err := env.Geo.Watch(more); err != nil {

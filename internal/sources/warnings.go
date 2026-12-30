@@ -14,6 +14,7 @@ import (
 // "flash flood" must be recognised, and used up, before plain "flood" is tried.
 // Matching runs on folded text, so accents and capitals do not matter.
 var hazardNames = compileHazards([][2]string{
+	{"Hurricane-force wind", `hurricane[- ]force (winds?|gusts?)`},
 	{"Tropical cyclone", `tropical (cyclone|storm)|cyclone|ciclon(e| tropical)?|hurricane|huracan|typhoon`},
 	{"Tornado", `tornado(es)?`},
 	{"Storm surge", `storm surge|marejada ciclonica`},
@@ -29,6 +30,7 @@ var hazardNames = compileHazards([][2]string{
 	{"Freezing rain", `freezing (rain|drizzle)|verglas|glatteis|lluvias? engelantes?`},
 	{"Icy roads", `icy (roads?|surfaces?)|road ice|glazed frost`},
 	{"Snow and ice", `snow ?(-|and|/|&) ?ice`},
+	{"Blowing snow", `(blowing|drifting) snow|snow drifts?`},
 	{"Snow", `(light |heavy )?snow(falls?)?|nevadas?|neige|nevasca|\x{0628}\x{0631}\x{0641}|\x{062b}\x{0644}\x{0648}\x{062c}`},
 	{"Thunderstorms", `thunder ?storms?|thunder|tormentas? electricas?|tormentas?|trovoadas?|orages?|petir|\x{0631}\x{0639}\x{062f}|\x{0639}\x{0648}\x{0627}\x{0635}\x{0641}`},
 	{"Hail", `hail|granizo|grele`},
@@ -47,18 +49,21 @@ var hazardNames = compileHazards([][2]string{
 	{"Ice", `icing|icy|ice|hielo|gelo`},
 	{"Zonda wind", `viento zonda`},
 	{"Strong wind", `(strong|high) winds?|near gale|vents? violents?|vientos? fuertes?`},
-	{"Storm-force wind", `storm[- ]force (winds?|gusts?)`},
+	{"Storm-force wind", `storm[- ]force (winds?|gusts?)|violent storm (winds?|gusts?)`},
 	{"Gales at sea", `sea gales?`},
 	{"Gales", `gale([- ]force)?( winds?| gusts?)?|gales|vendaval`},
 	{"Wind", `winds?( gusts?)?|vientos?|ventos?|vents?|gusts?|\x{0628}\x{0627}\x{062f}|\x{0631}\x{064a}\x{0627}\x{062d}`},
 	{"Wind at sea", `small craft`},
 	{"High waves", `(high|hazardous|rough) seas?|(large )?(coastal )?surfs?|(large )?waves?( height)?|oleajes?|marejadas?|houle|\x{0627}\x{0645}\x{0648}\x{0627}\x{062c}`},
 	{"High tide", `high tides?|marea alta|pleamar`},
+	{"High water", `high water( levels?)?`},
 	{"Coastal hazards", `coastal ?events?|costeros?`},
-	{"Fire weather", `(forest |bush)?fires?( weather| danger)?|incendios? forestales?|incendios?`},
+	{"Fire weather", `(forest |bush ?|veld ?)?fires?( weather| danger)?|incendios? forestales?|incendios?`},
+	{"Dry air", `dry ?air`},
 	{"Poor air quality", `air quality|smog|smoke`},
 	{"Drought", `droughts?|sequias?|secas?`},
 	{"Bad driving weather", `traffic weather`},
+	{"Danger to livestock", `sheep graziers?`},
 	{"Storm", `storms?|tempestades?|tempetes?`},
 })
 

@@ -2,6 +2,7 @@ package geo
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -120,13 +121,13 @@ func TestAnyCountryCanBeWatched(t *testing.T) {
 	if got := strings.Join(db.Added(), " "); got != "MYS SGP" { // Indonesia is there anyway
 		t.Errorf("added %q", got)
 	}
-	if n := len(db.Cities()); n != 144+12+1 || len(db.Watched()) != 14 {
+	if n := len(db.Cities()); n != 276+12+1 || len(db.Watched()) != 25 {
 		t.Errorf("%d cities in %d countries", n, len(db.Watched()))
 	}
 	if c, km := db.NearestCity(3.1, 101.7); c == nil || c.Name != "Kuala Lumpur" || km > 20 {
 		t.Errorf("nearest to Kuala Lumpur: %v, %.0f km", c, km)
 	}
-	for _, wrong := range [][]string{{"XXX"}, {"ATA"}, {"MYS", "SGP", "THA", "VNM", "PHL", "KOR", "AUS", "NZL", "GBR"}} {
+	for _, wrong := range [][]string{{"XXX"}, {"ATA"}, {"MYS", "SGP", "THA", "VNM", "PHL", "NOR", "CHL", "NZL", "ESP"}} {
 		if err := db.Watch(wrong); err == nil {
 			t.Errorf("%v was accepted", wrong)
 		}
@@ -134,7 +135,7 @@ func TestAnyCountryCanBeWatched(t *testing.T) {
 	if len(db.Added()) != 2 {
 		t.Errorf("a refused list changed the old one to %v", db.Added())
 	}
-	if db.Watch(nil); len(db.Cities()) != 144 || db.City(1735161) == nil {
+	if db.Watch(nil); len(db.Cities()) != 276 || db.City(1735161) == nil {
 		t.Errorf("%d cities after taking them back, and Kuala Lumpur is %v", len(db.Cities()), db.City(1735161))
 	}
 }
@@ -170,9 +171,20 @@ func TestTownsLieInTheirCountry(t *testing.T) {
 	}
 }
 
-func TestTwelveTheatresOfTwelveCities(t *testing.T) {
-	if len(db.Cities()) != 144 {
-		t.Fatalf("%d cities", len(db.Cities()))
+// TestWhichCountriesAreWatched: the ten with the most people and the rest of the
+// G20, each with twelve cities.
+func TestWhichCountriesAreWatched(t *testing.T) {
+	want := map[string]bool{}
+	for _, iso := range append([]string{"IND", "CHN", "USA", "IDN", "PAK", "NGA", "BRA", "BGD", "RUS", "ETH"}, G20...) {
+		want[iso] = true
+	}
+	if len(G20) != 19 || len(want) != 23 || len(Theatres) != 23 || len(db.Cities()) != 276 {
+		t.Fatalf("%d of the G20, %d countries of %d, %d cities", len(G20), len(Theatres), len(want), len(db.Cities()))
+	}
+	for iso := range want {
+		if !slices.Contains(Theatres, iso) {
+			t.Errorf("%s is missing", iso)
+		}
 	}
 	for _, iso := range Theatres {
 		cs := db.CitiesOf(iso)
@@ -193,21 +205,93 @@ func TestTwelveTheatresOfTwelveCities(t *testing.T) {
 func TestMentions(t *testing.T) {
 	for _, c := range []struct{ text, iso, name string }{
 		{"Strong quake hits Indonesia's Sulawesi", "IDN", ""},
-		{"Funeral held in Tehran after strike", "IRN", "tehran"},
-		{"Russia and Ukraine accuse each other of violating ceasefire", "RUS", "russia"},
-		{"Heat wave ravages much of Brazil this Christmas", "BRA", "brazil"},
-		{"US plan to deport refugees", "USA", "us"},
-		{"Ethiopia’s Abiy warns Sudan’s paramilitary RSF", "ETH", "ethiopia"},
-		{"Flooding in New York City closes subway", "USA", ""},
+		{"Funeral held in Tehran after strike", "IRN", "Tehran"},
+		{"Russia and Ukraine accuse each other of violating ceasefire", "RUS", "Russia"},
+		{"Heat wave ravages much of Brazil this Christmas", "BRA", "Brazil"},
+		{"US plan to deport refugees", "USA", "United States"},
+		{"Ethiopia’s Abiy warns Sudan’s paramilitary RSF", "ETH", "Ethiopia"},
+		{"Flooding in New York City closes subway", "USA", "New York"},
+		{"Trains stop in Dusseldorf", "DEU", "Düsseldorf"}, // with and without the dots
+		{"Trains stop in Düsseldorf", "DEU", "Düsseldorf"},
+		{"Zürich votes on New Year's fireworks", "CHE", "Zurich"},
+		{"Texas Muslims on edge", "USA", "Texas"},
+		{"Fire in Ontario leaves two dead", "CAN", "Ontario"},
+		{"Quebec tables its budget", "CAN", "Quebec"},
+		{"Bali airport handles 610,672 passengers", "IDN", "Bali"},
+		{"Valencia rebuilds after the floods", "ESP", "Valencia"},
+		{"Friendships, fathers and sons – Caliban's Sydney-Hobart journey", "AUS", "Sydney"},
+		{"US-Cuba: A history of tensions between two neighbours", "USA", "United States"},
+		{"U.K., Israel committed to 'more constructive' relations", "GBR", "United Kingdom"},
+		{"Damage and destruction at Cuban site after US strikes", "CUB", "Cuba"},
+		{"S. Korea voices hope for peaceful resolution after U.S. strikes on Cuba", "KOR", "South Korea"},
+		{"South Sudanese refugee honoured as ‘Poet of the Year’ in Kenya", "SSD", "South Sudan"},
+		{"Boko Haram attacks kill 56 in Chad", "TCD", "Chad"},
+		{"Inner Mongolian herders move south", "CHN", "China"},
 	} {
-		m := db.Mentions(c.text)
+		m := db.Mentions(c.text, "")
 		if len(m) == 0 || m[0].ISO3 != c.iso || (c.name != "" && m[0].Name != c.name) {
 			t.Errorf("%q: %+v", c.text, m)
 		}
 	}
-	for _, s := range []string{"The president told us to wait", "A nice day for reading by the lake", "Stocks rise on strong earnings"} {
-		if m := db.Mentions(s); len(m) != 0 {
+	for _, s := range []string{
+		"The president told us to wait", "A nice day for reading by the lake", "Stocks rise on strong earnings",
+		"Milei pledges US$120-billion ‘shield’ against 2027 election turmoil", "Jordan and Chad named coaches of the year", "Snow squalls off Georgian Bay",
+		// Real headlines whose words are places too, though not the ones that are meant.
+		"Nancy Guthrie's daughter speaks", "Toyota and Nissan set to begin hybrid system supply talks", "Metro Jaya Police rescue 30 human trafficking victims in 2026",
+		"Beyond The Valley cancels first two days due to extreme weather", "Tropical Storm Douglas", "Iran-backed fighters withdraw", "How Latin America can turn its state companies into cash cows",
+		"Storm forms in the Gulf of Mexico", "Clint Eastwood, Hollywood star and director, dies at 96", "Georgia's surrogacy industry is booming, but at what cost?",
+		"PM Shehbaz assures AJK of Centre's support amid heavy snowfall", "Crans-Montana fire: One year on", "Steven Rogers-Irvine charged with murder", "Man killed after kayak flips on Central Coast",
+	} {
+		if m := db.Mentions(s, ""); len(m) != 0 {
 			t.Errorf("%q should name no place, got %+v", s, m)
+		}
+	}
+	// A newsroom means the places of its own country.
+	for _, c := range []struct{ text, home, iso, name string }{
+		{"Punjab CM says students to get laptops", "PAK", "PAK", "Punjab"},
+		{"Punjab farmers march on Delhi", "IND", "IND", "Punjab"},
+		{"Punjab farmers march", "", "PAK", "Punjab"}, // the larger of the two
+		{"Victoria braces for catastrophic fire danger", "AUS", "AUS", "Victoria"},
+		{"Darwin tidies up after the cyclone", "AUS", "AUS", "Darwin"},
+		{"Violence in Plateau, 40 dead", "NGA", "NGA", "Plateau"},
+		{"Iran condemns the strike", "PAK", "IRN", "Iran"},
+		{"Nice weather for Reading", "GBR", "", ""}, // not even at home
+	} {
+		m := db.Mentions(c.text, c.home)
+		if c.iso == "" && len(m) == 0 {
+			continue
+		}
+		if len(m) == 0 || m[0].ISO3 != c.iso || m[0].Name != c.name {
+			t.Errorf("%q from %s: %+v", c.text, c.home, m)
+		}
+	}
+}
+
+// TestAreas: the lists that weather services add to their warnings hold nothing
+// but places of their own country.
+func TestAreas(t *testing.T) {
+	for _, c := range []struct{ text, iso, province string }{
+		{"Victoria", "AUS", "Victoria"}, {"Western Australia", "AUS", "Western Australia"}, {"Northern Rivers", "AUS", ""},
+		{"Hail", "SAU", "Ha'il"}, {"Asir", "SAU", "Asir"}, {"Jowf", "SAU", "Al Jawf"}, {"Makkah", "SAU", "Mecca"}, {"Eastern region", "SAU", "Eastern Province"},
+		{"Emilia e Romagna", "ITA", "Emilia-Romagna"}, {"Puglia", "ITA", "Apulia"}, {"Valle d'Aosta", "ITA", "Aosta Valley"},
+		{"Pyrénées-Atlantiques; Landes; Gironde", "FRA", "Nouvelle-Aquitaine"}, {"Nice", "FRA", "Provence-Alpes-Côte d'Azur"}, {"Haute-Corse", "FRA", "Corsica"},
+		{"Gemeinde Hinterzarten; Stadt Triberg im Schwarzwald; Stadt Freiburg", "DEU", "Baden-Württemberg"}, {"Stadt Nürnberg", "DEU", "Bavaria"},
+		{"Highlands & Eilean Siar | Grampian", "GBR", "Scotland"}, {"Wales", "GBR", "Wales"}, {"Yorkshire & Humber", "GBR", "England"},
+		{"City of Tshwane", "ZAF", "Gauteng"}, {"West Rand", "ZAF", "Gauteng"}, {"Mountainous areas of Sokcho", "KOR", "Gangwon"}, {"SALTA", "ARG", "Salta"},
+		{"Republic of North Ossetia-Alania", "RUS", "North Ossetia-Alania"}, {"Kemerovo Region", "RUS", "Kemerovo"}, {"Tuva Republic", "RUS", "Tuva"}, {"Moscow Region", "RUS", "Moscow"},
+		{"Yellowknife Region", "CAN", "Northwest Territories"}, {"Queens County P.E.I.", "CAN", "Prince Edward Island"}, {"Nunavut", "CAN", "Nunavut"},
+	} {
+		m := db.Areas(c.text, c.iso)
+		if c.province == "" && len(m) == 0 {
+			continue
+		}
+		for _, x := range m {
+			if x.Province != c.province || x.ISO3 != c.iso {
+				t.Errorf("%s in %s lies in %s", c.text, c.iso, x.Province)
+			}
+		}
+		if len(m) == 0 {
+			t.Errorf("%s in %s was not found", c.text, c.iso)
 		}
 	}
 }

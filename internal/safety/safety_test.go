@@ -60,8 +60,8 @@ func TestNumbersAreWhole(t *testing.T) {
 	}
 }
 
-// TestKnownNumbers pins what the official pages of the twelve countries on the
-// front row say, so that a new run of the tool cannot change it unnoticed.
+// TestKnownNumbers pins what the official pages of the countries on the front
+// row say, so that a new run of the tool cannot change it unnoticed.
 func TestKnownNumbers(t *testing.T) {
 	want := map[string]map[string]string{
 		"USA": {"any": "911"}, "IND": {"any": "112"}, "NGA": {"any": "112"}, "MEX": {"any": "911"}, "RUS": {"any": "112"}, "BGD": {"any": "999"},
@@ -70,7 +70,13 @@ func TestKnownNumbers(t *testing.T) {
 		"IDN": {"police": "110", "ambulance": "118", "fire": "113"},
 		"BRA": {"police": "190", "ambulance": "192", "fire": "193"},
 		"PAK": {"police": "15"},
-		"GBR": {"any": "999"}, "AUS": {"any": "000"}, "NZL": {"any": "111"}, "DEU": {"police": "110", "ambulance": "112", "fire": "112"}, "ZAF": {},
+		"GBR": {"any": "999"}, "AUS": {"any": "000"}, "CAN": {"any": "911"}, "SAU": {"any": "911"}, "TUR": {"any": "112"}, "NZL": {"any": "111"},
+		"DEU": {"police": "110", "ambulance": "112", "fire": "112"},
+		"FRA": {"any": "112", "police": "17", "ambulance": "15", "fire": "18"},
+		"ITA": {"police": "112", "ambulance": "118", "fire": "115"},
+		"KOR": {"police": "112", "ambulance": "119", "fire": "119"},
+		"ARG": {"police": "911", "ambulance": "107", "fire": "100"},
+		"ZAF": {"any": "112", "police": "10111", "ambulance": "10177"},
 	}
 	for _, iso := range geo.Theatres {
 		if e := All().Countries[iso]; e == nil || len(e.Core) == 0 {

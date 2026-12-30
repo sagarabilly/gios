@@ -314,9 +314,10 @@ export interface Settings {
   text: number // size of everything around the globe, 1 is normal
   wide: number // of the page in pixels, or 0 for what suits it
   left: boolean; time: boolean; strip: boolean // panels that are shown
+  lands: 'all' | 'top' | 'g20' // which countries the list on the left has
   folded: string[]; hidden: string[]; tiles: string[] // groups of the rail, pages and instruments put away
 }
-export const STANDARD: Readonly<Settings> = { start: 'overview', home: 0, watch: 500, notify: false, volume: 0.7, follow: true, text: 1, wide: 0, left: true, time: true, strip: true, folded: [], hidden: [], tiles: [] }
+export const STANDARD: Readonly<Settings> = { start: 'overview', home: 0, watch: 500, notify: false, volume: 0.7, follow: true, text: 1, wide: 0, left: true, time: true, strip: true, lands: 'all', folded: [], hidden: [], tiles: [] }
 const recall = <V extends object>(key: string, or: V): V => {
   try {
     return { ...or, ...(JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<V>) }

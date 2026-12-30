@@ -17,6 +17,14 @@ func AtWorst(e *event) (model.Level, string) {
 	return c.Level, c.Why
 }
 
+// Sight tells how far an airport sees. Most of them count no further than 10 km.
+func Sight(km float64) string {
+	if km >= 9.5 {
+		return "10 km or more"
+	}
+	return fmt.Sprintf("%.0f km", km)
+}
+
 // Grade sets an event's level and says in plain words what set it. An
 // authority's own assessment outranks a rule of thumb, and anything coded by
 // software from news text never counts for more than an advisory.
@@ -154,6 +162,10 @@ func Grade(e *event, g *geo.DB) {
 		// The same figure is an emergency in one city and an ordinary winter
 		// day in another, so it is also held against the city's past month.
 		aqi, norm, surge, manner, peak := e.Mag, val("norm"), e.Props["surge"] == true, "", ""
+		if sees := val("sees"); sees > 0 {
+			raise(model.Advisory, "Doubtful. An airport %.0f km away sees %s, too far for air as bad as the model says", val("far"), Sight(sees))
+			break
+		}
 		if e.Now > 0 {
 			aqi, surge = e.Now, surge && e.Now >= 1.5*norm
 			if e.Mag > 500 && e.Now <= 500 {

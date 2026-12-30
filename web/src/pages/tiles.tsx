@@ -142,7 +142,7 @@ export function PowerTile() {
   const open = (id: string) => () => { setGrid(id); setPage('power') }
   return (
     <Tile name="Power" page="power" side={theatre() ? list().map((g) => g.name).join(', ') : fresh().length ? `${fresh().length} grids` : ''}>
-      <Show when={fresh().length} fallback={<p class="dim">{list().length || asleep('power-gb', 'power-fr', 'power-de') ? 'No grid has answered lately.' : 'Asking the grids.'}</p>}>
+      <Show when={fresh().length} fallback={<p class="dim">{theatre() && list().length ? `The grid’s latest figures are ${span(now() - Math.max(...list().map((g) => g.t)))} old.` : list().length || asleep('power-gb', 'power-fr', 'power-de') ? 'No grid has answered lately.' : 'Asking the grids.'}</p>}>
         <Show when={all()}><div class="bars" style={{ margin: '2px 0 3px' }}><For each={SOURCES}>{(s, i) => <Show when={mix()[i()] > 0}><i title={`${s.name}: ${num((mix()[i()] / all()) * 100)}%`} style={{ flex: mix()[i()], background: s.ink }} /></Show>}</For></div></Show>
         <Kv k="Used right now" v={`${num(fresh().reduce((n, g) => n + size(g), 0) / 1000)} GW`} />
         <Show when={low() !== null} fallback={<Kv k="Made from" v="not told" />}>
@@ -183,7 +183,8 @@ export function MoneyTile(p: { iso: string }) {
 export function PoliticsTile() {
   const iso = theatre
   const lead = () => leader(iso())
-  const soon = createMemo(() => { const d = new Date(now() * 1000).toISOString().slice(0, 10); return (elections() ?? []).filter((e) => e.next && e.next >= d && (!iso() || e.iso3 === iso())).sort((a, b) => a.next!.localeCompare(b.next!)) })
+  const soon = createMemo(() => { const d = new Date(now() * 1000).toISOString().slice(0, 10); return (elections() ?? []).filter((e) => !e.named && e.next && e.next >= d && (!iso() || e.iso3 === iso())).sort((a, b) => a.next!.localeCompare(b.next!)) })
+  const appointed = () => (elections() ?? []).find((e) => e.named && !e.upper && e.iso3 === iso())?.chamber
   const fresh = createMemo(() => Object.keys(leaders() ?? {}).flatMap((k) => { const x = leader(k); return x?.since ? [{ k, x }] : [] }).sort((a, b) => b.x.since!.localeCompare(a.x.since!)).slice(0, 3))
   const free = () => Object.entries(living() ?? {}).filter(([k, c]) => k !== 'WLD' && REGIMES.indexOf(c.words?.regime?.v as (typeof REGIMES)[number]) >= 2).length
   const go = () => setPage('politics')
@@ -200,7 +201,7 @@ export function PoliticsTile() {
         <Kv k="In office" v={lead()?.since ? tenure(lead()!.since!, now()) : '–'} go={go} />
         <Kv k="Party" v={lead()?.party || '–'} title={lead()?.party} go={go} />
         <Kv k="V-Dem calls it" v={regime(iso()!)?.v ?? '–'} title="By the measure of V-Dem" go={go} />
-        <Kv k="Next election" v={soon()[0] ? due(soon()[0].next!) : '–'} title={soon()[0]?.chamber} go={go} />
+        <Kv k="Next election" v={soon()[0] ? due(soon()[0].next!) : appointed() ? 'none, appointed' : '–'} title={soon()[0]?.chamber ?? (appointed() ? `The members of its ${appointed()} are appointed` : undefined)} go={go} />
       </Show>
     </Tile>
   )

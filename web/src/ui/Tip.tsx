@@ -1,6 +1,7 @@
 import { createMemo, For, Match, Show, Switch, type JSX } from 'solid-js'
 import type { Airports, Buoys, Ev, Metar, Peak, Sigmet, WxShips } from '../lib/types'
 import { ago, aqi, clock, compass, coords, eruption, measure, num, plural, sky, span, stamp, utcDay } from '../lib/fmt'
+import { doubted } from '../lib/air'
 import { airportName, CATEGORY, flightLevel, grave, warning, weatherWords } from '../lib/flying'
 import { levelAt } from '../lib/spell'
 import { countdown, timed } from '../lib/heavens'
@@ -31,7 +32,7 @@ export function Tip(p: { t: Target; globe: Globe | null }) {
           return (
             <>
               <b>{c().name}</b> <span class="dim">{clock(now(), c().tz)} local</span>
-              <div class="dim">{[n()?.temp != null && `${num(n()!.temp)}°C, ${sky(n()!.code).toLowerCase()}`, n()?.aqi != null && `AQI ${aqi(n()!.aqi)}`, `${num(c().pop / 1e6, 1)}M people`].filter(Boolean).join(', ')}</div>
+              <div class="dim">{[n()?.temp != null && `${num(n()!.temp)}°C, ${sky(n()!.code).toLowerCase()}`, n()?.aqi != null && (doubted(n()) ? 'air not certain' : `AQI ${aqi(n()!.aqi)}`), `${num(c().pop / 1e6, 1)}M people`].filter(Boolean).join(', ')}</div>
               <div class="go">Click to open the city display</div>
             </>
           )

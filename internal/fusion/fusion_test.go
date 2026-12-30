@@ -242,6 +242,7 @@ func TestSpellsAreJudgedByToday(t *testing.T) {
 		{"smog at its worst today", event{Kind: model.Air, Mag: 404, Now: 404, Props: map[string]any{"surge": true, "norm": 210.0}}, model.Warning, model.Warning, "Hazardous, and well above normal here"},
 		{"weeks of smog, twice as bad today", event{Kind: model.Air, Mag: 528, Now: 471, T1: 31 * 86400, Props: map[string]any{"surge": true, "norm": 228.0}}, model.Warning, model.Caution, "Hazardous, and well above normal here. Peaked at 500+"},
 		{"smog in a city without a record", event{Kind: model.Air, Mag: 310, Now: 310, Props: map[string]any{"surge": false}}, model.Caution, model.Caution, "Hazardous"},
+		{"dust that no airport sees", event{Kind: model.Air, Mag: 2700, Now: 2397, Props: map[string]any{"surge": false, "norm": 1549.0, "airport": "OERK", "sees": 9.7, "far": 29.0}}, model.Advisory, model.Advisory, "Doubtful. An airport 29 km away sees 10 km or more, too far for air as bad as the model says"},
 		{"smog lifting", event{Kind: model.Air, Mag: 190, Now: 120, Props: map[string]any{"surge": true, "norm": 90.0}}, model.Advisory, model.Advisory, "Easing. Peaked at 190"},
 	} {
 		c.e.Open = true

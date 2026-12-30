@@ -482,6 +482,23 @@ func (p *pack) fires(ctx context.Context) {
 // air tells how the monitored cities stand by the Copernicus model.
 func (p *pack) air(cities []*sources.CityNow) {
 	sort.Slice(cities, func(i, j int) bool { return val(cities[i].AQI) > val(cities[j].AQI) })
+	named := func(c *sources.CityNow) string {
+		if g := p.env.Geo.City(c.ID); g != nil {
+			return g.Name + ", " + p.env.Geo.ByISO3(g.ISO3).Name
+		}
+		return ""
+	}
+	var unsure []string
+	cities = slices.DeleteFunc(cities, func(c *sources.CityNow) bool {
+		no := c.Doubt != nil && val(c.AQI) > 150
+		if no && named(c) != "" {
+			unsure = append(unsure, named(c))
+		}
+		return no
+	})
+	if len(cities) == 0 {
+		return
+	}
 	bad := 0
 	for _, c := range cities {
 		if val(c.AQI) > 150 {
@@ -489,10 +506,13 @@ func (p *pack) air(cities []*sources.CityNow) {
 		}
 	}
 	p.add("fire", pick(bad > 0, model.Advisory, model.Info), bad > 0, "", []string{"Copernicus CAMS"}, "%d of the %d monitored cities %s above the unhealthy air threshold (US AQI 150).", bad, len(cities), pick(bad == 1, "is", "are"))
+	if len(unsure) > 0 {
+		p.add("fire", model.Info, false, "", []string{"Copernicus CAMS", "NOAA Aviation Weather Center"}, "The air of %s is not counted: the model has it thick with dust or smoke, but an airport nearby sees too far for that.", join(unsure))
+	}
 	var worst []string
 	for _, c := range cities[:min(4, len(cities))] {
-		if g := p.env.Geo.City(c.ID); g != nil && val(c.AQI) > 200 {
-			worst = append(worst, fmt.Sprintf("%s, %s (%.0f)", g.Name, p.env.Geo.ByISO3(g.ISO3).Name, *c.AQI))
+		if named(c) != "" && val(c.AQI) > 200 {
+			worst = append(worst, fmt.Sprintf("%s (%s)", named(c), index(*c.AQI)))
 		}
 	}
 	if len(worst) > 0 {
@@ -502,14 +522,23 @@ func (p *pack) air(cities []*sources.CityNow) {
 	level := model.Info
 	for _, e := range p.events(model.Air, p.from, func(e *event) bool { return e.Now > 200 && e.Level >= model.Caution }) {
 		norm, _ := e.Props["norm"].(float64)
-		if c := p.env.Geo.ByISO3(e.ISO3); c != nil && norm > 0 && e.Now >= 1.5*norm && len(odd) < 5 {
-			odd = append(odd, fmt.Sprintf("%s, %s (%.0f against %.0f)", e.Place, c.Name, e.Now, norm))
+		if c := p.env.Geo.ByISO3(e.ISO3); c != nil && norm > 0 && norm <= 500 && e.Now >= 1.5*norm && len(odd) < 5 {
+			odd = append(odd, fmt.Sprintf("%s, %s (%s against %.0f)", e.Place, c.Name, index(e.Now), norm))
 			level = max(level, e.Level)
 		}
 	}
 	if len(odd) > 0 {
 		p.add("fire", level, true, "", []string{"Copernicus CAMS"}, "The air is well above the city's own 30-day norm in %s.", join(odd))
 	}
+}
+
+// index writes an air quality index. The official scale ends at 500, though the
+// model goes on.
+func index(v float64) string {
+	if v > 500 {
+		return "over 500"
+	}
+	return fmt.Sprintf("%.0f", v)
 }
 
 func val(f *float64) float64 {

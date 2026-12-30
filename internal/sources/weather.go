@@ -2,9 +2,11 @@ package sources
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -142,14 +144,45 @@ func ParseNWS(b []byte, env *Env) (*Result, error) {
 
 // ---------------------------------------------------------------- WMO SWIC
 
+// Some write the state first: "Victoria: Central Coast" in Australia, "Asir
+// region - Abha : The entire governorate" in Saudi Arabia.
+var beforeColon = regexp.MustCompile(`([^:;|]+?)(?: region - [^:;|]*)?:`)
+
+// The number of a Chinese warning starts with that of the province. The names of
+// the counties do not help: there is a Fangshan near Beijing and one in Shanxi.
+var chineseProvinces = map[string]string{
+	"11": "Beijing", "12": "Tianjin", "13": "Hebei", "14": "Shanxi", "15": "Inner Mongolia", "21": "Liaoning", "22": "Jilin", "23": "Heilongjiang",
+	"31": "Shanghai", "32": "Jiangsu", "33": "Zhejiang", "34": "Anhui", "35": "Fujian", "36": "Jiangxi", "37": "Shandong",
+	"41": "Henan", "42": "Hubei", "43": "Hunan", "44": "Guangdong", "45": "Guangxi", "46": "Hainan",
+	"50": "Chongqing", "51": "Sichuan", "52": "Guizhou", "53": "Yunnan", "54": "Tibet", "61": "Shaanxi", "62": "Gansu", "63": "Qinghai", "64": "Ningxia", "65": "Xinjiang",
+}
+
+// warned finds the places that a warning is for.
+func warned(g *geo.DB, id, areas, iso3 string) (at []geo.Mention) {
+	for _, m := range beforeColon.FindAllStringSubmatch(areas, -1) {
+		at = append(at, g.Areas(m[1], iso3)...)
+	}
+	if len(at) == 0 {
+		at = g.Areas(areas, iso3)
+	}
+	if iso3 == "CHN" && len(id) > 2 && chineseProvinces[id[:2]] != "" {
+		p := chineseProvinces[id[:2]]
+		at = slices.DeleteFunc(at, func(m geo.Mention) bool { return m.Province != p })
+		if len(at) == 0 {
+			at = g.Areas(p, iso3)
+		}
+	}
+	return at
+}
+
 // ParseWMO groups the World Meteorological Organization's worldwide warning
-// list by country, region and type. The US and Indonesia have richer feeds of
+// list by country, province and type. The US and Indonesia have richer feeds of
 // their own and are skipped here.
 func ParseWMO(b []byte, env *Env) (*Result, error) {
 	var doc struct {
 		Items []struct {
-			Event, Headline, Sent, Expires, Effective, AreaDesc, CapURL, URL string
-			S                                                                int
+			ID, Event, Headline, Sent, Expires, Effective, AreaDesc, CapURL, URL string
+			S                                                                    int
 		}
 	}
 	if err := json.Unmarshal(b, &doc); err != nil {
@@ -158,12 +191,24 @@ func ParseWMO(b []byte, env *Env) (*Result, error) {
 	now := env.Now().Unix()
 	groups := map[string]*warnGroup{}
 	perCountry := map[string]int{}
+	// Argentina draws its areas without naming them, and sends all of them again
+	// with every forecast. Only the last set counts.
+	last := map[string]int64{}
+	for _, it := range doc.Items {
+		if link := it.CapURL + it.URL; len(link) > 1 && it.AreaDesc == "" {
+			last[link[:2]] = max(last[link[:2]], unix(it.Sent))
+		}
+	}
 	for _, it := range doc.Items {
 		link := it.CapURL + it.URL
-		if len(link) < 2 {
+		if len(link) < 2 || (it.AreaDesc == "" && unix(it.Sent) < last[link[:2]]-600) {
 			continue
 		}
-		c := env.Geo.ByISO2(link[:2])
+		cc := link[:2]
+		if cc == "uk" { // the only one that does not go by its ISO code
+			cc = "gb"
+		}
+		c := env.Geo.ByISO2(cc)
 		if c == nil || c.ISO3 == "USA" || c.ISO3 == "IDN" {
 			continue
 		}
@@ -175,17 +220,6 @@ func ParseWMO(b []byte, env *Env) (*Result, error) {
 		if it.S < 3 && !(it.S == 2 && slices.Contains(env.Geo.Watched(), c.ISO3)) {
 			continue
 		}
-		name := warnName(it.Event)
-		// Chinese titles carry the province: "Bozhou Meteorological Observatory…".
-		region, lat, lon := c.Name, c.Lat, c.Lon
-		for _, m := range env.Geo.Mentions(plain(it.AreaDesc, 120) + ". " + plain(it.Headline, 160)) {
-			if m.Specific && m.ISO3 == c.ISO3 {
-				region, lat, lon = titleCase(m.Name)+", "+c.Name, m.Lat, m.Lon
-				break
-			}
-		}
-		key := c.ISO3 + "|" + name + "|" + region
-		g := groups[key]
 		t0 := unix(it.Effective)
 		if t0 == 0 {
 			t0 = unix(it.Sent)
@@ -193,9 +227,24 @@ func ParseWMO(b []byte, env *Env) (*Result, error) {
 		if t0 == 0 {
 			continue
 		}
+		// One province, or the country if the areas lie in several of them.
+		name, region := warnName(it.Event), c.Name
+		at := warned(env.Geo, it.ID, plain(it.AreaDesc, 1500), c.ISO3)
+		if len(at) > 0 && !slices.ContainsFunc(at, func(m geo.Mention) bool { return m.Province != at[0].Province }) {
+			if region = at[0].Province; !strings.Contains(region, c.Name) { // "Western Australia" says it already
+				region += ", " + c.Name
+			}
+		}
+		key := c.ISO3 + "|" + name + "|" + region
+		g := groups[key]
 		if g == nil {
-			g = &warnGroup{event: name, region: region, iso3: c.ISO3, lat: lat, lon: lon, t0: t0, note: plain(it.Headline, 220), url: "https://severeweather.wmo.int/"}
+			g = &warnGroup{event: name, region: region, iso3: c.ISO3, lat: c.Lat, lon: c.Lon, t0: t0, note: plain(it.Headline, 220), url: "https://severeweather.wmo.int/"}
 			groups[key] = g
+		}
+		for _, m := range at { // the middle of all that are named
+			g.located++
+			g.lat += (m.Lat - g.lat) / float64(g.located)
+			g.lon += (m.Lon - g.lon) / float64(g.located)
 		}
 		g.n++
 		g.t0, g.t1, g.upd = min(g.t0, t0), max(g.t1, exp), max(g.upd, unix(it.Sent))
@@ -303,6 +352,7 @@ type CityNow struct {
 	UV     *float64 `json:"uv"`
 	Norm   *float64 `json:"norm"` // mean temperature at this hour over the last 30 days
 	AQNorm *float64 `json:"aqNorm"`
+	Doubt  *Doubt   `json:"doubt,omitempty"` // an airport contradicts the bad air of the model
 }
 
 func coords(cs []geo.City) string {
@@ -315,21 +365,25 @@ func coords(cs []geo.City) string {
 
 const cityBatch = 48
 
-// eachBatch walks the cities in request-sized groups. unitCost is Open-Meteo's
-// own price for one location, so the budget matches what they count.
-func eachBatch(ctx context.Context, env *Env, cities []geo.City, base string, unitCost float64, each func(c geo.City, raw json.RawMessage)) error {
-	for i := 0; i < len(cities); i += cityBatch {
-		cs := cities[i:min(i+cityBatch, len(cities))]
-		r, err := env.HTTP.Get(ctx, egress.Req{URL: base + "&" + coords(cs), Cost: int(math.Ceil(unitCost * float64(len(cs)))), Fresh: true, Timeout: 60 * time.Second})
+// eachBatch walks the cities in request-sized groups. Open-Meteo counts every
+// city as one question, as long as it is about ten values for two weeks or one
+// value for a month.
+func eachBatch(ctx context.Context, env *Env, cities []geo.City, base string, each func(c geo.City, hours map[string][]*float64)) error {
+	for cs := range slices.Chunk(cities, cityBatch) {
+		r, err := env.HTTP.Get(ctx, egress.Req{URL: base + "&" + coords(cs), Cost: len(cs), Fresh: true, Timeout: 60 * time.Second})
 		if err != nil {
 			return err
 		}
-		var rows []json.RawMessage
-		if err := json.Unmarshal(r.Body, &rows); err != nil || len(rows) != len(cs) {
+		body := r.Body
+		if len(cs) == 1 { // about a single city the answer is not a list
+			body = slices.Concat([]byte("["), body, []byte("]"))
+		}
+		var rows []struct{ Hourly map[string][]*float64 }
+		if err := json.Unmarshal(body, &rows); err != nil || len(rows) != len(cs) {
 			return fmt.Errorf("unexpected format: %d of %d locations", len(rows), len(cs))
 		}
-		for j, raw := range rows {
-			each(cs[j], raw)
+		for i, row := range rows {
+			each(cs[i], row.Hourly)
 		}
 	}
 	return nil
@@ -348,86 +402,237 @@ func latestCities(env *Env) map[int]*CityNow {
 	return out
 }
 
+var cityLock sync.Mutex
+
+// A forecaster tells the hours around now for any number of places.
+type forecaster struct {
+	name  string // of the record it fills, and of the outlooks it leaves
+	base  string
+	vars  []string // the first is the one on record
+	ahead int      // hours to ask for, enough until a city's turn comes again
+	every time.Duration
+}
+
 var (
-	cityLock  sync.Mutex
-	cityAsked = map[string]int64{} // when each value of each city last came in
+	skies = forecaster{"temp", "https://api.open-meteo.com/v1/forecast?timeformat=unixtime&wind_speed_unit=kn",
+		[]string{"temperature_2m", "relative_humidity_2m", "apparent_temperature", "is_day", "precipitation", "weather_code", "cloud_cover", "pressure_msl", "wind_speed_10m", "wind_direction_10m"}, 6, time.Hour}
+	airs = forecaster{"aqi", "https://air-quality-api.open-meteo.com/v1/air-quality?timeformat=unixtime",
+		[]string{"us_aqi", "pm2_5", "pm10", "ozone", "nitrogen_dioxide", "sulphur_dioxide", "carbon_monoxide", "dust", "uv_index"}, 8, 2 * time.Hour}
 )
 
-// due leaves out the cities that were asked about a moment ago, so that adding
-// a country costs no more requests than its own cities need.
-func due(env *Env, what string, every time.Duration) []geo.City {
-	cityLock.Lock()
-	defer cityLock.Unlock()
-	now := env.Now().Unix()
-	return slices.DeleteFunc(slices.Clone(env.Geo.Cities()), func(c geo.City) bool {
-		t, known := cityAsked[fmt.Sprintf("%s.%d", what, c.ID)]
-		return known && now >= t && float64(now-t) < 0.8*every.Seconds()
-	})
+// outlook is what a forecaster said about a city, hour by hour.
+type outlook struct {
+	Asked int64        `json:"asked"`
+	From  int64        `json:"from"` // the first hour
+	V     [][]*float64 `json:"v"`    // in the order of vars
 }
 
-func answered(env *Env, what string, cities []geo.City) {
-	cityLock.Lock()
-	defer cityLock.Unlock()
-	for _, c := range cities {
-		cityAsked[fmt.Sprintf("%s.%d", what, c.ID)] = env.Now().Unix()
+// outlooks is what is kept of them between two visits and across restarts.
+type outlooks struct {
+	Round  int64            `json:"round"` // the last ordinary visit
+	Cities map[int]*outlook `json:"cities"`
+}
+
+func (o *outlook) hour(v int, t int64) *float64 {
+	if i := (t - o.From) / 3600; v < len(o.V) && t >= o.From && i < int64(len(o.V[v])) {
+		return o.V[v][i]
 	}
+	return nil
 }
 
-const (
-	weatherAPI = "https://api.open-meteo.com/v1/forecast?timeformat=unixtime"
-	airAPI     = "https://air-quality-api.open-meteo.com/v1/air-quality?timeformat=unixtime"
-)
+// at reads a value between two hours.
+func (o *outlook) at(v int, now int64, places int) *float64 {
+	h := now / 3600 * 3600
+	a, b := o.hour(v, h), o.hour(v, h+3600)
+	if a == nil || b == nil {
+		return a
+	}
+	x := round(*a+(*b-*a)*float64(now-h)/3600, places)
+	return &x
+}
 
-// month reads what one hourly value of some cities was over thirty days.
-func month(ctx context.Context, env *Env, cities []geo.City, base, field, prefix string, res *Result) (map[int][]store.Point, error) {
+// near is for what cannot be halfway, such as day and night.
+func (o *outlook) near(v int, now int64) *float64 { return o.hour(v, nearest(now)) }
+
+// during is for what an hour brings, which carries the time of its end.
+func (o *outlook) during(v int, now int64) *float64 { return o.hour(v, now/3600*3600+3600) }
+
+func nearest(now int64) int64 { return (now + 1800) / 3600 * 3600 }
+
+// covers tells whether the hours before and after now are there.
+func (o *outlook) covers(now int64, vars int) bool {
+	return len(o.V) == vars && o.Asked <= now && o.From <= now && now/3600*3600+3600 < o.From+3600*int64(len(o.V[0]))
+}
+
+// visit brings the outlooks up to date. A visit of the usual rhythm asks about
+// half of the cities, those that have waited longest, and any visit about those
+// of which nothing is known for now. So a city that has just been added costs
+// its own questions only, and everything together stays far below the 10,000 a
+// day that Open-Meteo gives away. It tells how many hours back the answers go.
+func (f *forecaster) visit(ctx context.Context, env *Env, record map[int][]store.Point) (*outlooks, int64, error) {
+	now, l := env.Now().Unix(), &outlooks{}
+	if b, _, err := env.Store.GetKV("outlook:" + f.name); err == nil && b != nil {
+		_ = json.Unmarshal(b, l)
+	}
+	old := l.Cities
+	l.Cities = map[int]*outlook{}
+	var ask, rest []geo.City
+	for _, c := range env.Geo.Cities() {
+		if o := old[c.ID]; o != nil && o.covers(now, len(f.vars)) {
+			l.Cities[c.ID] = o
+			rest = append(rest, c)
+		} else {
+			ask = append(ask, c)
+		}
+	}
+	if now < l.Round || float64(now-l.Round) >= 0.8*f.every.Seconds() {
+		l.Round = now
+		slices.SortStableFunc(rest, func(a, b geo.City) int { return cmp.Compare(l.Cities[a.ID].Asked, l.Cities[b.ID].Asked) })
+		if n := (len(rest)+len(ask)+1)/2 - len(ask); n > 0 {
+			ask = append(ask, rest[:n]...)
+		}
+	}
+	// Reach back to the last hour on record, so that a night with the computer
+	// off leaves no hole. Two weeks cost no more than one hour.
+	back := int64(3)
+	for _, c := range ask {
+		if p := record[c.ID]; len(p) > 0 {
+			back = min(max(back, (now-p[len(p)-1].T)/3600+1), 13*24)
+		}
+	}
+	came := false
+	err := eachBatch(ctx, env, ask, fmt.Sprintf("%s&hourly=%s&past_hours=%d&forecast_hours=%d", f.base, strings.Join(f.vars, ","), back, f.ahead), func(c geo.City, hours map[string][]*float64) {
+		o := &outlook{Asked: now, V: make([][]*float64, len(f.vars))}
+		if t := hours["time"]; len(t) > 0 && t[0] != nil {
+			o.From = int64(*t[0])
+		}
+		for i, v := range f.vars {
+			o.V[i] = hours[v]
+		}
+		if o.covers(now, len(f.vars)) {
+			l.Cities[c.ID] = o
+			came = came || o.near(0, now) != nil
+		}
+	})
+	if len(ask) > 0 && !came { // otherwise what did come is worth having
+		return nil, 0, cmp.Or(err, errors.New("no city has a value for this hour"))
+	}
+	return l, back, nil
+}
+
+// keep stores the hours that the next visits may need.
+func (f *forecaster) keep(env *Env, l *outlooks) error {
+	now := env.Now().Unix()
+	for id, o := range l.Cities {
+		skip := (now/3600*3600 - o.From) / 3600
+		short := outlook{Asked: o.Asked, From: o.From + skip*3600, V: make([][]*float64, len(o.V))}
+		for i, v := range o.V {
+			short.V[i] = v[min(int(skip), len(v)):]
+		}
+		l.Cities[id] = &short
+	}
+	b, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	return env.Store.SetKV("outlook:"+f.name, now, b)
+}
+
+// month reads what the first value of some cities was over thirty days.
+func (f *forecaster) month(ctx context.Context, env *Env, cities []geo.City, res *Result) (map[int][]store.Point, error) {
 	now := env.Now().Unix()
 	out := map[int][]store.Point{}
-	const price = 31.0 / 14 // Open-Meteo prices history per two weeks
-	err := eachBatch(ctx, env, cities, base+"&hourly="+field+"&past_days=30&forecast_days=1", price, func(c geo.City, raw json.RawMessage) {
-		var d struct{ Hourly map[string][]*float64 }
-		if json.Unmarshal(raw, &d) != nil {
-			return
-		}
-		times := d.Hourly["time"]
+	err := eachBatch(ctx, env, cities, f.base+"&hourly="+f.vars[0]+"&past_days=30&forecast_days=1", func(c geo.City, hours map[string][]*float64) {
+		times := hours["time"]
 		pts := []store.Point{}
-		for i, v := range d.Hourly[field] {
+		for i, v := range hours[f.vars[0]] {
 			if v == nil || i >= len(times) || times[i] == nil || int64(*times[i]) > now {
 				continue
 			}
 			pts = append(pts, store.Point{T: int64(*times[i]), V: *v})
-			res.Samples = append(res.Samples, model.Sample{Series: fmt.Sprintf("%s.%d", prefix, c.ID), T: int64(*times[i]), V: *v})
+			res.Samples = append(res.Samples, model.Sample{Series: fmt.Sprintf("%s.%d", f.name, c.ID), T: int64(*times[i]), V: *v})
 		}
 		out[c.ID] = pts
 	})
 	return out, err
 }
 
-// newcomers finds the cities of added countries that have no month on record
-// yet. The first twelve countries get theirs on the first launch.
-func newcomers(ctx context.Context, env *Env, prefix string) []geo.City {
+// recall reads the past thirty days of every city from the record. Cities that
+// have none, because their country was added or is new in this release, get
+// theirs from the forecaster. Only on a first launch, when no city has any, is
+// this left to cityHistory.
+func (f *forecaster) recall(ctx context.Context, env *Env, res *Result) (map[int][]store.Point, error) {
 	now := env.Now().Unix()
-	var out []geo.City
-	for _, iso := range env.Geo.Added() {
-		for _, c := range env.Geo.CitiesOf(iso) {
-			if p, err := env.Store.Series(ctx, fmt.Sprintf("%s.%d", prefix, c.ID), now-30*86400, now); err == nil && len(p) < 48 {
-				out = append(out, c)
-			}
+	record := map[int][]store.Point{}
+	var bare []geo.City
+	cities := env.Geo.Cities()
+	for _, c := range cities {
+		p, err := env.Store.Series(ctx, fmt.Sprintf("%s.%d", f.name, c.ID), now-30*86400, now)
+		if err != nil {
+			return nil, err
+		}
+		if record[c.ID] = p; len(p) < 48 {
+			bare = append(bare, c)
 		}
 	}
-	return out
+	if len(bare) == 0 || len(bare) == len(cities) {
+		return record, nil
+	}
+	got := Result{}
+	months, err := f.month(ctx, env, bare, &got)
+	if err != nil { // the present matters more, and the month is asked for again next time
+		return record, ctx.Err()
+	}
+	res.Samples = append(res.Samples, got.Samples...)
+	for id, p := range months {
+		record[id] = p
+	}
+	return record, nil
 }
 
-// pastMonth gives the thirty days that an hour of a city is held against, from
-// what was just read or else from the record.
-func pastMonth(ctx context.Context, env *Env, fresh map[int][]store.Point, prefix string, city int, hour int64) []store.Point {
-	if p := fresh[city]; len(p) > 0 {
-		return slices.DeleteFunc(slices.Clone(p), func(x store.Point) bool { return x.T >= hour })
-	}
-	p, err := env.Store.Series(ctx, fmt.Sprintf("%s.%d", prefix, city), hour-30*86400, hour-1)
+// look is one visit: the hours that have passed go on record, and each makes of
+// a city's outlook and its past month what the city has now.
+func (f *forecaster) look(ctx context.Context, env *Env, each func(c geo.City, o *outlook, past []store.Point, res *Result) func(*CityNow)) (*Result, error) {
+	res := &Result{}
+	record, err := f.recall(ctx, env, res)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	return p
+	l, back, err := f.visit(ctx, env, record)
+	if err != nil {
+		return nil, err
+	}
+	now, cities := env.Now().Unix(), env.Geo.Cities()
+	changes := map[int]func(*CityNow){}
+	for _, c := range cities {
+		o := l.Cities[c.ID]
+		if o == nil {
+			continue
+		}
+		past := record[c.ID]
+		for i, v := range o.V[0] {
+			t := o.From + int64(i)*3600
+			if v == nil || t > now {
+				continue
+			}
+			// What is on record stays as it is, and only the holes are filled.
+			if at, known := slices.BinarySearchFunc(past, t, func(p store.Point, t int64) int { return cmp.Compare(p.T, t) }); !known {
+				past = slices.Insert(past, at, store.Point{T: t, V: *v})
+				res.Samples = append(res.Samples, model.Sample{Series: fmt.Sprintf("%s.%d", f.name, c.ID), T: t, V: *v})
+			}
+		}
+		changes[c.ID] = each(c, o, past, res)
+	}
+	res.Count, res.Reach = len(changes), time.Duration(back)*time.Hour
+	if n := len(cities) - len(changes); n > 0 {
+		res.Retry, res.Note = 5*time.Minute, fmt.Sprintf("%d cities got no answer and will be asked about again.", n)
+	}
+	if err := f.keep(env, l); err != nil {
+		return nil, err
+	}
+	b, err := mergeCities(env, changes)
+	res.Blobs = map[string]Blob{"cities": b}
+	return res, err
 }
 
 // mergeCities applies one feed's changes to the shared table. Weather and air
@@ -459,59 +664,23 @@ func mergeCities(env *Env, changes map[int]func(*CityNow)) (Blob, error) {
 }
 
 func fetchCityWeather(ctx context.Context, env *Env) (*Result, error) {
-	changes := map[int]func(*CityNow){}
-	res := &Result{}
-	fresh, err := month(ctx, env, newcomers(ctx, env, "temp"), weatherAPI, "temperature_2m", "temp", res)
-	if err != nil { // the present matters more, and the month is asked for again next time
-		*res = Result{}
-	}
-	cities := due(env, "temp", time.Hour)
-	base := weatherAPI + "&wind_speed_unit=kn&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m"
-	err = eachBatch(ctx, env, cities, base, 1, func(c geo.City, raw json.RawMessage) {
-		var d struct {
-			Current struct {
-				Time  int64
-				T     *float64 `json:"temperature_2m"`
-				RH    *float64 `json:"relative_humidity_2m"`
-				Feels *float64 `json:"apparent_temperature"`
-				Day   *float64 `json:"is_day"`
-				Rain  *float64 `json:"precipitation"`
-				Code  *float64 `json:"weather_code"`
-				Cloud *float64 `json:"cloud_cover"`
-				Press *float64 `json:"pressure_msl"`
-				Wind  *float64 `json:"wind_speed_10m"`
-				Dir   *float64 `json:"wind_direction_10m"`
-			}
+	return skies.look(ctx, env, func(_ geo.City, o *outlook, past []store.Point, _ *Result) func(*CityNow) {
+		now := env.Now().Unix()
+		norm := sameHourMean(past, nearest(now))
+		return func(n *CityNow) {
+			n.T, n.Norm = now, norm
+			n.Temp, n.RH, n.Feels, n.Cloud, n.Press, n.Wind = o.at(0, now, 1), o.at(1, now, 0), o.at(2, now, 1), o.at(6, now, 0), o.at(7, now, 1), o.at(8, now, 1)
+			n.Day, n.Dir, n.Rain, n.Code = o.near(3, now), o.near(9, now), o.during(4, now), o.during(5, now)
 		}
-		if json.Unmarshal(raw, &d) != nil || d.Current.Time == 0 {
-			return
-		}
-		w := d.Current
-		var norm *float64
-		if w.T != nil {
-			hour := w.Time / 3600 * 3600
-			res.Samples = append(res.Samples, model.Sample{Series: fmt.Sprintf("temp.%d", c.ID), T: hour, V: *w.T})
-			norm = sameHourMean(pastMonth(ctx, env, fresh, "temp", c.ID, hour), hour)
-		}
-		changes[c.ID] = func(n *CityNow) {
-			n.T, n.Temp, n.RH, n.Feels, n.Day, n.Rain, n.Code, n.Cloud, n.Press, n.Wind, n.Dir, n.Norm = w.Time, w.T, w.RH, w.Feels, w.Day, w.Rain, w.Code, w.Cloud, w.Press, w.Wind, w.Dir, norm
-		}
-		res.Count++
 	})
-	if err != nil {
-		return nil, err
-	}
-	answered(env, "temp", cities)
-	b, err := mergeCities(env, changes)
-	res.Blobs = map[string]Blob{"cities": b}
-	return res, err
 }
 
-func sameHourMean(past []store.Point, hour int64) *float64 {
+// sameHourMean is what a city had at this hour of the day on the days before.
+func sameHourMean(past []store.Point, at int64) *float64 {
 	var sum float64
 	n := 0
 	for _, p := range past {
-		if (hour-p.T)%86400 == 0 {
+		if p.T < at && (at-p.T)%86400 == 0 {
 			sum += p.V
 			n++
 		}
@@ -524,53 +693,25 @@ func sameHourMean(past []store.Point, hour int64) *float64 {
 }
 
 func fetchCityAir(ctx context.Context, env *Env) (*Result, error) {
-	changes := map[int]func(*CityNow){}
-	res := &Result{}
-	fresh, err := month(ctx, env, newcomers(ctx, env, "aqi"), airAPI, "us_aqi", "aqi", res)
-	if err != nil {
-		*res = Result{}
-	}
-	cities := due(env, "aqi", 2*time.Hour)
-	base := airAPI + "&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide,dust,uv_index"
-	err = eachBatch(ctx, env, cities, base, 1, func(c geo.City, raw json.RawMessage) {
-		var d struct {
-			Current struct {
-				Time int64
-				AQI  *float64 `json:"us_aqi"`
-				PM25 *float64 `json:"pm2_5"`
-				PM10 *float64 `json:"pm10"`
-				O3   *float64 `json:"ozone"`
-				NO2  *float64 `json:"nitrogen_dioxide"`
-				SO2  *float64 `json:"sulphur_dioxide"`
-				CO   *float64 `json:"carbon_monoxide"`
-				Dust *float64 `json:"dust"`
-				UV   *float64 `json:"uv_index"`
-			}
-		}
-		if json.Unmarshal(raw, &d) != nil || d.Current.Time == 0 || d.Current.AQI == nil {
-			return
-		}
-		a := d.Current
+	before, airports := latestCities(env), lastReports(env)
+	return airs.look(ctx, env, func(c geo.City, o *outlook, past []store.Point, res *Result) func(*CityNow) {
+		now := env.Now().Unix()
 		var norm *float64
-		hour := a.Time / 3600 * 3600
-		res.Samples = append(res.Samples, model.Sample{Series: fmt.Sprintf("aqi.%d", c.ID), T: hour, V: *a.AQI})
-		past := pastMonth(ctx, env, fresh, "aqi", c.ID, hour)
 		if m := median(past); !math.IsNaN(m) {
 			norm = &m
 		}
-		res.Events = append(res.Events, AirEpisodes(c, append(past, store.Point{T: hour, V: *a.AQI}))...)
-		changes[c.ID] = func(n *CityNow) {
-			n.AQI, n.PM25, n.PM10, n.O3, n.NO2, n.SO2, n.CO, n.Dust, n.UV, n.AQNorm = a.AQI, a.PM25, a.PM10, a.O3, a.NO2, a.SO2, a.CO, a.Dust, a.UV, norm
+		var doubt *Doubt
+		if n := before[c.ID]; n != nil {
+			doubt = n.Doubt
 		}
-		res.Count++
+		doubt = airports.judge(c, doubt, o.at(1, now, 1), o.at(2, now, 1), o.at(7, now, 0), now)
+		res.Events = append(res.Events, AirEpisodes(c, past, doubt)...)
+		return func(n *CityNow) {
+			n.AQI, n.AQNorm, n.Doubt = o.at(0, now, 0), norm, doubt
+			n.PM25, n.PM10, n.O3, n.NO2, n.SO2 = o.at(1, now, 1), o.at(2, now, 1), o.at(3, now, 0), o.at(4, now, 1), o.at(5, now, 1)
+			n.CO, n.Dust, n.UV = o.at(6, now, 0), o.at(7, now, 0), o.at(8, now, 1)
+		}
 	})
-	if err != nil {
-		return nil, err
-	}
-	answered(env, "aqi", cities)
-	b, err := mergeCities(env, changes)
-	res.Blobs = map[string]Blob{"cities": b}
-	return res, err
 }
 
 // cityHistory gives every city a thirty-day baseline on first launch, so
@@ -578,17 +719,21 @@ func fetchCityAir(ctx context.Context, env *Env) (*Result, error) {
 func cityHistory(ctx context.Context, env *Env) (*Result, error) {
 	res := &Result{}
 	cities := env.Geo.Cities()
-	air, err := month(ctx, env, cities, airAPI, "us_aqi", "aqi", res)
+	air, err := airs.month(ctx, env, cities, res)
 	if err != nil {
 		return nil, err
 	}
-	temp, err := month(ctx, env, cities, weatherAPI, "temperature_2m", "temp", res)
+	temp, err := skies.month(ctx, env, cities, res)
 	if err != nil {
 		return nil, err
 	}
-	changes := map[int]func(*CityNow){}
+	changes, known := map[int]func(*CityNow){}, latestCities(env)
 	for _, c := range cities {
-		res.Events = append(res.Events, AirEpisodes(c, air[c.ID])...)
+		var doubt *Doubt
+		if n := known[c.ID]; n != nil {
+			doubt = n.Doubt
+		}
+		res.Events = append(res.Events, AirEpisodes(c, air[c.ID], doubt)...)
 		changes[c.ID] = func(n *CityNow) { n.compare(temp[c.ID], air[c.ID]) }
 	}
 	res.Count = len(res.Samples)
@@ -601,14 +746,7 @@ func cityHistory(ctx context.Context, env *Env) (*Result, error) {
 // before the month that it is held against.
 func (n *CityNow) compare(temp, air []store.Point) {
 	if n.Norm == nil && n.T > 0 {
-		hour := n.T / 3600 * 3600
-		past := make([]store.Point, 0, len(temp))
-		for _, p := range temp {
-			if p.T < hour {
-				past = append(past, p)
-			}
-		}
-		n.Norm = sameHourMean(past, hour)
+		n.Norm = sameHourMean(temp, nearest(n.T))
 	}
 	if m := median(air); n.AQNorm == nil && !math.IsNaN(m) {
 		n.AQNorm = &m
@@ -630,18 +768,22 @@ func median(p []store.Point) float64 {
 // AirEpisodes finds spells of unhealthy air (US AQI above 150) in a city's
 // hourly record. A spell counts as a surge only if it also stands well above
 // that city's own recent normal, so chronic pollution is reported but never
-// mistaken for something new.
-func AirEpisodes(c geo.City, pts []store.Point) []*model.Event {
+// mistaken for something new. If an airport contradicts the model, that is said
+// of every spell, because a model that is wrong about a place is so for weeks.
+func AirEpisodes(c geo.City, pts []store.Point, doubt *Doubt) []*model.Event {
 	norm := median(pts)
 	var out []*model.Event
 	var cur *model.Event
 	hours := 0
 	flush := func() {
 		if cur != nil && hours >= 3 {
-			surge := !math.IsNaN(norm) && cur.Mag >= 1.5*norm
+			surge := doubt == nil && !math.IsNaN(norm) && cur.Mag >= 1.5*norm
 			cur.Props = map[string]any{"city": c.ID, "norm": round(norm, 0), "surge": surge, "hours": hours}
 			if math.IsNaN(norm) {
 				delete(cur.Props, "norm")
+			}
+			if doubt != nil {
+				cur.Props["airport"], cur.Props["sees"], cur.Props["far"] = doubt.ID, doubt.Sees, doubt.Far
 			}
 			cur.Title = fmt.Sprintf("Unhealthy air, %s", c.Name)
 			out = append(out, cur)

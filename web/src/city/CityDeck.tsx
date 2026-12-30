@@ -1,7 +1,8 @@
 import { createMemo, createResource, For, Show } from 'solid-js'
 import type { Airports, City, CityNow, Gauge, Metar, Series } from '../lib/types'
 import { airportName, nearestReport, weatherWords } from '../lib/flying'
-import { ago, airInk, apart, aqi, aqiBand, clock, compass, lead, localDay, num, signed, sky } from '../lib/fmt'
+import { ago, apart, clock, compass, lead, localDay, num, signed, sky } from '../lib/fmt'
+import { airText, airTone, airWords, doubted } from '../lib/air'
 import { distance, sunAltitude } from '../lib/sphere'
 import { AMBER, MAGENTA } from '../lib/theme'
 import { activeAll, beat, chooseCity, chooseEvent, cityNow, countryName, data, get, near, now, serious, setPage } from '../state'
@@ -65,7 +66,7 @@ export function CityDeck(p: { c: City }) {
 
       <div class="sub"><h3>Air quality</h3><span>Copernicus model</span></div>
       <div class="pad" style={{ 'padding-block': '0 6px' }}>
-        <span class={`hero ${airInk(n()?.aqi)}`}>{aqi(n()?.aqi)}</span> <span class="dim">US AQI. {aqiBand(n()?.aqi).name}</span>
+        <span class={`hero ${airTone(n())}`}>{airText(n())}</span> <span class="dim">{doubted(n()) ? '' : 'US AQI. '}{airWords(n())}</span>
       </div>
       <dl class="facts" style={{ 'grid-template-columns': 'repeat(4, 1fr)' }}>
         <For each={POLLUTANTS}>{([k, name, unit]) => <div title={unit}><dt>{name}</dt><dd class="calc">{num(n()?.[k] as number | null, k === 'uv' ? 1 : 0)}</dd></div>}</For>

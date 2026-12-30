@@ -1,17 +1,17 @@
 /** The keys along the right edge: every page, in groups that fold away. */
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js'
+import { createEffect, createMemo, For, on, Show } from 'solid-js'
 import { PAGE } from '../lib/icons'
 import { GROUPS, PROGRAM } from '../lib/layout'
 import { ailing } from '../lib/services'
 import { isOn, station } from '../lib/tuner'
 import { alerts, analysis, asleep, data, desk, feeds, inTrouble, journal, page, setPage, setSetting, settings, type Page } from '../state'
-import { Icon } from './bits'
+import { Icon, useMore } from './bits'
 
 const AMBER: readonly Page[] = ['system', 'log', 'flights', 'networks']
 
 export function Rail() {
   let box!: HTMLDivElement
-  const [more, setMore] = createSignal(false)
+  const [more, watch, look] = useMore()
   const alarms = data<{ ac: unknown[] }>('alarms')
   const badge = createMemo<Partial<Record<Page, string>>>(() => ({
     alerts: String(alerts().filter((e) => e.level >= 2).length || ''),
@@ -26,13 +26,6 @@ export function Rail() {
   const folded = (id: string) => settings.folded.includes(id)
   const fold = (id: string) => setSetting('folded', folded(id) ? settings.folded.filter((x) => x !== id) : [...settings.folded, id])
   const ours = () => PROGRAM.includes(page())
-  const look = () => setMore(box.scrollTop + box.clientHeight < box.scrollHeight - 6)
-  onMount(() => {
-    const o = new ResizeObserver(look)
-    o.observe(box)
-    for (const x of box.children) o.observe(x)
-    onCleanup(() => o.disconnect())
-  })
   createEffect(on([page, () => settings.folded], () => queueMicrotask(() => (box.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' }), look()))))
 
   const One = (p: { k: Page }) => (
@@ -42,7 +35,7 @@ export function Rail() {
   )
   return (
     <nav class="rail" classList={{ more: more() }} aria-label="Pages">
-      <div class="reel" ref={box} onScroll={look}>
+      <div class="reel" ref={(el) => watch((box = el))} onScroll={look}>
         <For each={GROUPS}>{(g) => {
           const all = () => g.pages.filter((k) => !settings.hidden.includes(k) || page() === k)
           const shown = () => all().filter((k) => !folded(g.id) || page() === k) // where you are stays in sight

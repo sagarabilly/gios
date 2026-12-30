@@ -58,7 +58,7 @@ function Look() {
 
 function Layout() {
   const full = () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
-  const reset = () => { for (const k of ['text', 'wide', 'left', 'time', 'strip', 'folded', 'hidden', 'tiles'] as const) setSetting(k, STANDARD[k]) }
+  const reset = () => { for (const k of ['text', 'wide', 'left', 'time', 'strip', 'lands', 'folded', 'hidden', 'tiles'] as const) setSetting(k, STANDARD[k]) }
   return (
     <>
       <Item name="Width of the page" about="Drag the line between the globe and the page. Press it twice for the usual width, which depends on the page."><Key disabled={!settings.wide} onPress={() => setSetting('wide', 0)}>{settings.wide ? `${settings.wide} px, go back to usual` : 'Usual'}</Key></Item>
@@ -98,7 +98,7 @@ function Places() {
       <Item name="Distance to watch" about="Events closer than this to your home city count as near you.">
         <Choice<number> label="Distance to watch" value={settings.watch} onPick={(v) => setSetting('watch', v)} options={[[100, '100 km'], [250, '250'], [500, '500'], [1000, '1,000']]} />
       </Item>
-      <Item name="Watched countries" about={<>The twelve with the most people are always on the list. Up to eight others can join them, with the weather and the air of up to twelve cities each. <Show when={say()}><span class="l2">{say()}</span></Show></>}>
+      <Item name="Watched countries" about={<>The ten countries with the most people and those of the G20 are always on the list. Up to eight others can join them, with the weather and the air of up to twelve cities each. <Show when={say()}><span class="l2">{say()}</span></Show></>}>
         <div class="keys" style={{ 'max-width': '300px', 'justify-content': 'flex-end' }}>
           <For each={added()}>{(t) => <Key title={`Take ${t.name} off the list`} onPress={() => change(t.iso3, false)}>{t.short} ×</Key>}</For>
           <select class="field" aria-label="Add a country" disabled={added().length >= 8} onChange={(e) => { const iso = e.currentTarget.value; e.currentTarget.value = ''; if (iso) change(iso, true) }}>

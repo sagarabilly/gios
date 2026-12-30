@@ -513,6 +513,9 @@ var uriAttr = regexp.MustCompile(`URI="([^"]+)"`)
 func (r *Radio) playlist(w http.ResponseWriter, b []byte, base *url.URL) {
 	local := func(ref string) string {
 		u, err := base.Parse(strings.TrimSpace(ref))
+		if err == nil && u.Scheme == "http" && u.Port() == "" {
+			u.Scheme = "https" // the BBC's lists name the one and answer to both
+		}
 		if err != nil || egress.CheckStream(u) != nil {
 			return "about:blank"
 		}

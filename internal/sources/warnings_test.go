@@ -66,6 +66,13 @@ func TestWarnName(t *testing.T) {
 		"Meteorological Department Curacao":              "Weather warning",
 		"Moderate avalanches warning":                    "Avalanches",
 		"Large Coastal Surf":                             "High waves",
+		"HURRICANE-FORCE GUSTS":                          "Hurricane-force wind", // over Germany, where no hurricane goes
+		"Hurricane Warning":                              "Tropical cyclone",
+		"violent storm gusts":                            "Storm-force wind",
+		"blowing snow":                                   "Blowing snow",
+		"DryAir Advisory":                                "Dry air",
+		"Sheep Grazier Warning":                          "Danger to livestock",
+		"High Water Level":                               "High water",
 	} {
 		if got := warnName(in); got != want {
 			t.Errorf("%q became %q, want %q", in, got, want)

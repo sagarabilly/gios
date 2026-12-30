@@ -98,12 +98,12 @@ func TestPlaylistsStayInside(t *testing.T) {
 	r := player(t)
 	base, _ := url.Parse("https://radio.example/live/index.m3u8")
 	w := httptest.NewRecorder()
-	r.playlist(w, []byte("#EXTM3U\r\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXTINF:6,\nseg1.ts?a=1\nhttp://plain.example/seg2.ts\nhttps://cdn.example/3.aac\n"), base)
+	r.playlist(w, []byte("#EXTM3U\r\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXTINF:6,\nseg1.ts?a=1\nhttp://plain.example/seg2.ts\nhttp://plain.example:8000/seg2.ts\nhttps://cdn.example/3.aac\n"), base)
 	body := w.Body.String()
 	if strings.Contains(body, "example") {
 		t.Errorf("an outside address was left in:\n%s", body)
 	}
-	if strings.Count(body, "/api/radio/part/") != 3 || !strings.Contains(body, "about:blank") {
+	if strings.Count(body, "/api/radio/part/") != 4 || strings.Count(body, "about:blank") != 1 || !strings.Contains(body, r.sign("https://plain.example/seg2.ts")) {
 		t.Errorf("rewritten as:\n%s", body)
 	}
 	token := r.sign("https://cdn.example/3.aac")

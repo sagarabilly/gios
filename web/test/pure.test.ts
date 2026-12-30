@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Ev, Metar } from '../src/lib/types'
+import type { CityNow, Ev, Metar } from '../src/lib/types'
+import { airText, airTone, airWords, doubted, sureAir } from '../src/lib/air'
 import { otherNames } from '../src/lib/countries'
 import { fit, wordsOf } from '../src/lib/find'
 import { fireAt, fromUS } from '../src/lib/facts'
@@ -194,6 +195,16 @@ describe('what is told about a place', () => {
     expect(at('gas', 'Natural gas, US')).toBeGreaterThan(at('gas', 'Chevron', 'oil and gas'))
     expect([at('oslo', 'Bergen'), at('', 'Bergen')]).toEqual([-1, 0])
     expect(otherNames('CYN', '-99')).toBe('CYN')
+  })
+  it('does not believe the air of a model that an airport contradicts', () => {
+    const city = (aqi: number | null, doubt?: object) => ({ aqi, doubt }) as unknown as CityNow
+    const dust = city(2397, { at: 0, id: 'OERK', far: 29, sees: 9.7, most: 2.4 })
+    expect([doubted(dust), sureAir(dust), airText(dust), airTone(dust)]).toEqual([true, null, '?', 'dim'])
+    expect(airWords(dust)).toBe('The Copernicus model says 500+, but an airport 29 km away sees 10 km or more. Air that bad would leave 2.4 km at best, so GIOS does not count it')
+    expect(airWords(city(900, { at: 0, id: 'X', far: 3, sees: 6.4, most: 3.1 }))).toContain('sees 6 km.')
+    expect([sureAir(city(974)), airText(city(974)), airTone(city(974)), airWords(city(974))]).toEqual([974, '500+', 'l3', 'Hazardous'])
+    expect([doubted(city(42, dust.doubt)), airText(city(42, dust.doubt)), airWords(city(42, dust.doubt))]).toEqual([false, '42', 'Good'])
+    expect([doubted(undefined), sureAir(undefined), airText(undefined)]).toEqual([false, null, '–'])
   })
   it('gives no record to a thermometer that its neighbours contradict', () => {
     const m = { id: ['KLWV', 'KIND', 'KEVV'], lat: [38.7, 39.7, 38], lon: [-87.6, -86.3, -87.5], temp: [-39, 7, 9], spd: [null, 12, 4], qnh: [1013, 1012, 1015], odd: { temp: [0] } } as unknown as Metar

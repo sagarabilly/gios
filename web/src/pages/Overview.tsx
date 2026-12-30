@@ -3,6 +3,7 @@ import type { Advice, Airports, Buoys, City, Entry, Ev, Faa, Feed, Guide as Loca
 import { ADVICE, adviceLevel, briefly, factOf, fireAt, fromUS, numbersOf } from '../lib/facts'
 import { airportName, CATEGORIES, CATEGORY, hazard, inCountry, nearestReport, record } from '../lib/flying'
 import { ago, airInk, aqi, clock, compass, dayOf, describeAge, isoDay, localDay, measure, num, plural, short, signed, sky, span, stormScale, the, utc, utcDay, xrayClass } from '../lib/fmt'
+import { airText, airTone, airWords, sureAir } from '../lib/air'
 import { moon, moonPath, nextMoon, nextPass, timed } from '../lib/heavens'
 import { homeCity, homeLand, nearHome } from '../lib/home'
 import { population, worldPopulation } from '../lib/people'
@@ -105,7 +106,7 @@ function Home() {
         <>
           <div class="big calc">{num(n()?.temp)}°<small>{sky(n()?.code)}{stale('openmeteo') && `, ${stale('openmeteo')} ago`}</small></div>
           <Show when={real()}>{(r) => <Kv k={stale('metar') ? `Measured ${stale('metar')} ago` : `Measured, ${num(r().km)} km away`} v={`${num(metar()!.temp[r().i])}°`} title={metar()!.raw[r().i]} />}</Show>
-          <Kv k="Air quality" v={aqi(n()?.aqi)} ink={airInk(n()?.aqi)} />
+          <Kv k="Air quality" v={airText(n())} ink={airTone(n())} title={airWords(n())} />
           <Show when={close()[0]} fallback={<Kv k={`Within ${num(settings.watch)} km`} v={blind().size ? 'none known' : 'no alert'} ink={blind().size ? 'dim' : 'good'} />}>{(x) => <Kv k={x().e.title} v={`${num(x().km)} km`} ink={`l${x().e.level}`} go={() => chooseEvent(x().e.id)} title={x().e.why} />}</Show>
           <Kv k="SOS" ink="most" v={briefly(safety()?.countries[c().iso3]) || '–'} title={numbersOf(safety()?.countries[c().iso3])} go={() => { chooseTheatre(c().iso3); setPage('guide') }} />
         </>
@@ -246,7 +247,7 @@ function Fires(p: { list: Ev[] }) {
 }
 
 function Air() {
-  const list = createMemo(() => (boot()?.theatres ?? []).filter((t) => !theatre() || t.iso3 === theatre()).flatMap((t) => t.cities).map((c) => ({ c, v: cityNow(c.id)?.aqi })).filter((x): x is { c: City; v: number } => x.v != null).sort((a, b) => b.v - a.v))
+  const list = createMemo(() => (boot()?.theatres ?? []).filter((t) => !theatre() || t.iso3 === theatre()).flatMap((t) => t.cities).map((c) => ({ c, v: sureAir(cityNow(c.id)) })).filter((x): x is { c: City; v: number } => x.v !== null).sort((a, b) => b.v - a.v))
   const bands = createMemo(() => list().reduce((n, { v }) => (n[v <= 50 ? 0 : v <= 100 ? 1 : v <= 150 ? 2 : v <= 200 ? 3 : v <= 300 ? 4 : 5]++, n), [0, 0, 0, 0, 0, 0]))
   return (
     <Tile name="Air quality" page="fire" side={<Aside of="openmeteo-air">{list().length ? plural(list().length, 'city', 'cities') : ''}</Aside>}>

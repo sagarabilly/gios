@@ -1,8 +1,9 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
-import type { Ev, Series } from '../lib/types'
+import type { CityNow, Ev, Series } from '../lib/types'
 import { countryAt } from '../lib/countries'
 import { fireAt } from '../lib/facts'
-import { airInk, aqi, aqiBand, num, plural, span, the } from '../lib/fmt'
+import { airBand, airText, airTone, airWords, doubted, sureAir } from '../lib/air'
+import { aqi, num, plural, span, the } from '../lib/fmt'
 import { distance } from '../lib/sphere'
 import { MAGENTA, pen } from '../lib/theme'
 import { beat, binary, boot, chooseCity, chooseEvent, city, cityNow, countryName, events, get, inScope, none, now, place, rev, selected, theatre } from '../state'
@@ -53,12 +54,15 @@ export function Fire() {
     for (const e of fires()) if (e.unit === 'MW' && e.iso3) m.set(e.iso3, (m.get(e.iso3) ?? 0) + (e.mag ?? 0))
     return [...m].sort((a, b) => b[1] - a[1]).slice(0, 10)
   })
-  const cities = createMemo(() => (boot()?.theatres ?? []).filter((t) => !theatre() || t.iso3 === theatre()).flatMap((t) => t.cities).map((c) => ({ c, v: cityNow(c.id)?.[by()] ?? null, n: cityNow(c.id) })).filter((x) => x.v !== null).sort((a, b) => b.v! - a.v!))
+  /** Dust and smoke are what an airport can tell about, gases are not. */
+  const lost = (n?: CityNow) => doubted(n) && by() !== 'o3' && by() !== 'no2'
+  const cities = createMemo(() => (boot()?.theatres ?? []).filter((t) => !theatre() || t.iso3 === theatre()).flatMap((t) => t.cities).map((c) => ({ c, v: cityNow(c.id)?.[by()] ?? null, n: cityNow(c.id) })).filter((x) => x.v !== null).sort((a, b) => Number(lost(a.n)) - Number(lost(b.n)) || b.v! - a.v!))
+  const unsure = createMemo(() => cities().filter((x) => doubted(x.n)))
   const bands = createMemo(() => {
     const n = [0, 0, 0, 0, 0, 0]
     for (const t of boot()?.theatres ?? []) if (!theatre() || t.iso3 === theatre()) for (const c of t.cities) {
-      const v = cityNow(c.id)?.aqi
-      if (v != null) n[v <= 50 ? 0 : v <= 100 ? 1 : v <= 150 ? 2 : v <= 200 ? 3 : v <= 300 ? 4 : 5]++
+      const v = sureAir(cityNow(c.id))
+      if (v !== null) n[v <= 50 ? 0 : v <= 100 ? 1 : v <= 150 ? 2 : v <= 200 ? 3 : v <= 300 ? 4 : 5]++
     }
     return n
   })
@@ -110,15 +114,16 @@ export function Fire() {
             <thead><tr><th>City</th><th class="n fit">{NAMES[by()][0]}</th><th>Band</th><th class="n fit">PM2.5</th><th class="n fit" title="Average of the past month">Month</th></tr></thead>
             <tbody><For each={cities().slice(0, 18)}>{({ c, v, n }) => (
               <tr class="go" onClick={() => chooseCity(c)}>
-                <td class="cut"><button style={{ color: 'var(--cyan)' }}>{c.name}</button> <span class="dim">{c.iso3}</span></td><td class={`n fit ${by() === 'aqi' ? airInk(v) : 'calc'}`}>{by() === 'aqi' ? aqi(v) : num(v)}</td>
-                <td class="cut dim">{aqiBand(n?.aqi).name}</td><td class="n fit calc">{num(n?.pm25)}</td><td class="n fit dim">{aqi(n?.aqNorm)}</td>
+                <td class="cut"><button style={{ color: 'var(--cyan)' }}>{c.name}</button> <span class="dim">{c.iso3}</span></td><td class={`n fit ${by() === 'aqi' ? airTone(n) : lost(n) ? 'dim' : 'calc'}`} title={lost(n) ? airWords(n) : undefined}>{by() === 'aqi' ? airText(n) : lost(n) ? '?' : num(v)}</td>
+                <td class="cut dim">{airBand(n)}</td><td class={`n fit ${doubted(n) ? 'dim' : 'calc'}`}>{doubted(n) ? '?' : num(n?.pm25)}</td><td class="n fit dim">{aqi(n?.aqNorm)}</td>
               </tr>
             )}</For></tbody>
           </table>
+          <Show when={unsure().length}><p class="note">Not counted: {unsure().map((x) => x.c.name).join(', ')}. The model has the air there thick with dust or smoke, but an airport nearby sees too far for that.</p></Show>
           </Show>
         </section>
         <Show when={(past.latest?.[`aqi.${worst()?.id}`]?.length ?? 0) > 20}>
-          <TimeChart title={`${worst()!.name}, 30 days`} unit="AQI" height={104} from={now() - 30 * 86400} to={now()} min={0} tracks={[{ name: 'AQI', pts: past.latest![`aqi.${worst()!.id}`], ink: MAGENTA }]} refs={[{ v: 150, label: 'unhealthy' }]} note="From the Copernicus atmosphere model, not from street-level sensors." />
+          <TimeChart title={`${worst()!.name}, 30 days`} unit="AQI" height={104} from={now() - 30 * 86400} to={now()} min={0} tracks={[{ name: 'AQI', pts: past.latest![`aqi.${worst()!.id}`], ink: MAGENTA }]} refs={[{ v: 150, label: 'unhealthy' }]} note={doubted(cityNow(worst()!.id)) ? `${airWords(cityNow(worst()!.id))}.` : 'From the Copernicus atmosphere model, not from street-level sensors.'} />
         </Show>
       </div></div>
     </>

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -200,6 +203,69 @@ func TestWMOSkipsCountriesWithRicherFeeds(t *testing.T) {
 	}
 }
 
+// TestWarningsNameTheirProvince: every service lists its areas in its own way.
+func TestWarningsNameTheirProvince(t *testing.T) {
+	env := testEnv()
+	env.Now = func() time.Time { return time.Date(2026, 12, 30, 21, 30, 0, 0, time.UTC) }
+	r, err := ParseWMO(fixture(t, "wmo-areas.json"), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]*model.Event{}
+	for _, e := range r.Events {
+		got[e.Title] = e
+	}
+	// The place each should be close to, and how many warnings went into it.
+	for title, want := range map[string][3]float64{
+		"Snow, Scotland, United Kingdom":                  {56.8, -4, 1},
+		"Snow, United Kingdom":                            {55.9, -2.9, 1}, // for England too
+		"Danger to livestock, New South Wales, Australia": {-33.7, 151, 1},
+		"Wind, Western Australia":                         {-31.9, 116, 1}, // which needs no "Australia" after it
+		"Rain, Qassim, Saudi Arabia":                      {26.2, 43.9, 1}, // though a Riyadh Al Khabra is on its list
+		"Fog, Asir, Saudi Arabia":                         {18.8, 42.5, 2},
+		"Rain, Emilia-Romagna, Italy":                     {44.5, 11.3, 1},
+		"Wind, Apulia, Italy":                             {41, 16.8, 1},
+		"Coastal hazards, Nouvelle-Aquitaine, France":     {44, -0.8, 1},
+		"Flooding, France":                                {50, 0.9, 1}, // in Normandy and in the north
+		"Gales, Bavaria, Germany":                         {47.5, 11.1, 1},
+		"Cold wave, Qinghai, China":                       {36.5, 101.5, 1}, // where a county has the name of the province of Henan
+		"Cold wave, Shandong, China":                      {36.3, 118.3, 1}, // and one that of a town near Hong Kong
+		"Gales, Beijing, China":                           {39.9, 116.4, 1},
+		"Dry air, Gangwon, South Korea":                   {37.9, 128.8, 1},
+		"Avalanches, North Ossetia-Alania, Russia":        {43.1, 44.6, 1},
+		"Avalanches, Buryatia, Russia":                    {52, 107.6, 1},
+		"Thunderstorms, Salta, Argentina":                 {-24.8, -65.4, 1},
+	} {
+		e := got[title]
+		if e == nil {
+			t.Errorf("no %q", title)
+			continue
+		}
+		if km := geo.Km(e.Lat, e.Lon, want[0], want[1]); km > 120 || e.Props["areas"] != int(want[2]) || e.Place == "" {
+			t.Errorf("%s: %.0f km off at %.1f %.1f, %v areas", title, km, e.Lat, e.Lon, e.Props["areas"])
+		}
+	}
+	// Argentina names no areas for most, and sends the whole set again each time.
+	n := 0
+	for title, e := range got {
+		if strings.HasSuffix(title, ", Argentina") && !strings.Contains(title, "Salta") {
+			n += e.Props["areas"].(int)
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d areas in Argentina, of which 3 are of the last set", n)
+	}
+	for _, name := range chineseProvinces {
+		at := world.Areas(name, "CHN")
+		if len(at) != 1 || at[0].Province != name {
+			t.Errorf("%s is %+v", name, at)
+		}
+	}
+	if len(chineseProvinces) != 31 {
+		t.Errorf("%d provinces", len(chineseProvinces))
+	}
+}
+
 func TestGDELT(t *testing.T) {
 	rows, err := ParseGDELT(fixture(t, "gdelt.zip"), world)
 	if err != nil {
@@ -326,6 +392,9 @@ func TestHeadlinesAreNews(t *testing.T) {
 		item("Top real money sites", "/2", "Promoted Stories", "Fri, "+day+" 05:00:00")+
 		item("Ten years of growth", "/promoted/3-ten-years", "Business", "Fri, "+day+" 05:00:00")+
 		item("Newly promoted club wins", "/sport/4", "Promoted clubs", "Fri, "+day+" 05:00:00")+
+		item("(2nd LD) Another train derails", "/news/5", "Transport", "Fri, "+day+" 05:40:00")+ // the same story once more
+		item("(EDITORIAL from Korea Times on Dec. 31)", "/news/6", "Opinion", "Fri, "+day+" 05:40:00")+
+		item("(URGENT) Another train derails", "/news/7", "Transport", "Fri, "+day+" 05:20:00")+
 		"</channel></rss>"), outlet{"x", "X", "", "BGD"}, testEnv())
 	if err != nil || len(ev) != 2 || ev[0].Title != "Another train derails" || ev[1].Title != "Newly promoted club wins" {
 		t.Fatalf("%v, %d stories", err, len(ev))
@@ -334,6 +403,7 @@ func TestHeadlinesAreNews(t *testing.T) {
 
 // TestSilentNewsroomIsNamed: a feed that answers with nothing for years must not go unnoticed.
 func TestSilentNewsroomIsNamed(t *testing.T) {
+	hurry(t, "feeds.bbci.co.uk", "rss.dw.com")
 	env, answer := testEnv(), map[string]int{}
 	env.HTTP = egress.New()
 	env.HTTP.HTTP.Transport = web(func(u string) (int, string) {
@@ -356,6 +426,32 @@ func TestSilentNewsroomIsNamed(t *testing.T) {
 	run("it has nothing new, another is gone", "No stories came from "+first.name+", "+second.name+".", len(outlets)-2)
 	answer[first.url] = 0
 	run("the first is back", "No stories came from "+second.name+".", len(outlets)-1)
+	uk := slices.IndexFunc(outlets, func(o outlet) bool { return o.id == "bbc-uk" })
+	answer[second.url], answer[outlets[uk].url] = 0, 404
+	run("a second feed is gone", "No stories came from BBC (United Kingdom).", len(outlets)-1)
+}
+
+// TestTwoFeedsOneNewsroom: a story may be in the feed for the world and in the
+// one for the country. It is one story, of one newsroom, and the national feed
+// knows which Newport is meant.
+func TestTwoFeedsOneNewsroom(t *testing.T) {
+	hurry(t, "feeds.bbci.co.uk", "rss.dw.com")
+	names := Outlets()
+	if slices.Sort(names); len(slices.Compact(slices.Clone(names))) != len(names) || len(names) != len(outlets)-2 {
+		t.Errorf("%d newsrooms for %d feeds: %v", len(names), len(outlets), names)
+	}
+	env := testEnv()
+	env.HTTP = egress.New()
+	env.HTTP.HTTP.Transport = web(func(u string) (int, string) {
+		if !strings.Contains(u, "bbci") {
+			return 200, "<rss><channel></channel></rss>"
+		}
+		return 200, "<rss><channel><item><title>Newport bridge closed by high winds</title><link>https://www.bbc.co.uk/news/1</link><pubDate>" + captured.Format(time.RFC1123Z) + "</pubDate></item></channel></rss>"
+	})
+	r, err := newHeadlines()(context.Background(), env)
+	if err != nil || len(r.Events) != 1 || r.Events[0].ISO3 != "GBR" || !strings.HasPrefix(r.Events[0].Place, "Newport") {
+		t.Errorf("%v, %d stories, %+v", err, len(r.Events), r.Events)
+	}
 }
 
 func TestOutagesNeedDepthNotAge(t *testing.T) {
@@ -448,20 +544,20 @@ func TestAirEpisodes(t *testing.T) {
 		pts[i].V = 210
 	}
 	pts[50].V = 400 // a single bad hour is a glitch, not an episode
-	ev := AirEpisodes(c, pts)
+	ev := AirEpisodes(c, pts, nil)
 	if len(ev) != 1 || ev[0].T0 != 100*3600 || ev[0].T1 != 109*3600 || ev[0].Props["surge"] != true || ev[0].Open {
 		t.Fatalf("got %+v", ev)
 	}
 	for i := 230; i < 240; i++ { // still going, but past its worst
 		pts[i].V = 500 - 30*float64(i-230)
 	}
-	if ev = AirEpisodes(c, pts); len(ev) != 2 || !ev[1].Open || ev[1].Mag != 500 || ev[1].Now != 230 || ev[0].Now != 0 {
+	if ev = AirEpisodes(c, pts, nil); len(ev) != 2 || !ev[1].Open || ev[1].Mag != 500 || ev[1].Now != 230 || ev[0].Now != 0 {
 		t.Errorf("an ongoing spell: %+v", ev)
 	}
 	for i := range pts {
 		pts[i].V = 190
 	}
-	if ev = AirEpisodes(c, pts); len(ev) != 1 || ev[0].Props["surge"] != false {
+	if ev = AirEpisodes(c, pts, nil); len(ev) != 1 || ev[0].Props["surge"] != false {
 		t.Error("chronically bad air must not count as a surge")
 	}
 }
@@ -834,7 +930,7 @@ func TestWindFile(t *testing.T) {
 // TestFirstReadingIsCompared: on the very first launch the weather is there a
 // few seconds before the month it is held against.
 func TestFirstReadingIsCompared(t *testing.T) {
-	const now = 1798148700 // 21:45 UTC
+	const now = 1798146900 // 21:15 UTC
 	hour := int64(now / 3600 * 3600)
 	var temp, air []store.Point
 	for h := int64(720); h >= 0; h-- {
@@ -852,6 +948,10 @@ func TestFirstReadingIsCompared(t *testing.T) {
 	n = CityNow{T: now, Norm: &own}
 	if n.compare(temp, nil); *n.Norm != 12.5 || n.AQNorm != nil {
 		t.Error("a normal that is already known must stay, and none must be made up")
+	}
+	n = CityNow{T: now + 1800} // at 21:45 it is nearly ten
+	if n.compare(temp, nil); n.Norm == nil || *n.Norm != 32 {
+		t.Errorf("normal %v at 21:45", n.Norm)
 	}
 	n = CityNow{}
 	if n.compare(temp, air); n.Norm != nil {
@@ -925,77 +1025,254 @@ func TestLargeFilesOnlyFillGaps(t *testing.T) {
 	run("still nothing", "hour")
 }
 
-// TestAddedCountry: a country that the reader adds gets its weather, and the
-// month that this is held against, without asking for all the others again.
-func TestAddedCountry(t *testing.T) {
+// meteo answers like Open-Meteo, which sends a list, or a bare object if it is
+// asked about one place only. What it says follows from the hour of the day.
+type meteo struct {
+	clock              *time.Time
+	present, month     int // how many places were asked about
+	back, asks, broken int // hours into the past, requests, and the first of them that fails
+	dust               float64
+}
+
+func warmth(h int64) float64 { return 20 + float64(h/3600%24)/2 }
+func smog(h int64) float64   { return 60 + 3*float64(h/3600%24) }
+
+func (m *meteo) answer(u string) (int, string) {
+	if m.asks++; m.broken > 0 && m.asks >= m.broken {
+		return 500, "{}"
+	}
+	p, _ := url.Parse(u)
+	q := p.Query()
+	number := func(k string) time.Duration { n, _ := strconv.Atoi(q.Get(k)); return time.Duration(n) }
+	n := len(strings.Split(q.Get("latitude"), ","))
+	from, to := m.clock.Truncate(time.Hour).Add(-number("past_hours")*time.Hour), m.clock.Truncate(time.Hour).Add((number("forecast_hours")-1)*time.Hour)
+	if q.Has("past_days") {
+		from = m.clock.Truncate(24 * time.Hour).Add(-number("past_days") * 24 * time.Hour)
+		to = m.clock.Truncate(24 * time.Hour).Add(number("forecast_days")*24*time.Hour - time.Hour)
+		m.month += n
+	} else {
+		m.present += n
+		m.back = int(number("past_hours"))
+	}
+	hours := map[string][]any{}
+	for t := from; !t.After(to); t = t.Add(time.Hour) {
+		h := t.Unix()
+		hours["time"] = append(hours["time"], h)
+		for _, v := range strings.Split(q.Get("hourly"), ",") {
+			x := map[string]float64{"temperature_2m": warmth(h), "us_aqi": smog(h), "precipitation": float64(t.UTC().Hour()) / 10, "weather_code": float64(t.UTC().Hour()), "is_day": float64(t.UTC().Hour() / 12), "dust": m.dust, "pm10": m.dust, "pm2_5": m.dust / 8}[v]
+			hours[v] = append(hours[v], x)
+		}
+	}
+	row, _ := json.Marshal(map[string]any{"hourly": hours})
+	if n == 1 {
+		return 200, string(row)
+	}
+	return 200, "[" + strings.TrimSuffix(strings.Repeat(string(row)+",", n), ",") + "]"
+}
+
+// hurry drops the pause between two requests. Nobody has to be spared here.
+func hurry(t *testing.T, hosts ...string) {
+	for _, h := range hosts {
+		rule := egress.Allow[h]
+		quick := rule
+		quick.Gap = 0
+		egress.Allow[h] = quick
+		t.Cleanup(func() { egress.Allow[h] = rule })
+	}
+}
+
+func weatherRoom(t *testing.T, clock *time.Time) (*Env, *meteo) {
+	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "gios.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	t.Cleanup(func() { st.Close() })
 	g, err := geo.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	clock := captured.Truncate(time.Hour).Add(20 * time.Minute)
-	env := &Env{Store: st, Geo: g, HTTP: egress.New(), Now: func() time.Time { return clock }}
-	present, month := 0, 0
-	env.HTTP.HTTP.Transport = web(func(u string) (int, string) {
-		q, _ := url.Parse(u)
-		n := len(strings.Split(q.Query().Get("latitude"), ","))
-		row := fmt.Sprintf(`{"current":{"time":%d,"temperature_2m":31,"us_aqi":60}}`, clock.Unix())
-		if q.Query().Has("hourly") {
-			month += n
-			var at, v []string
-			for h := clock.Truncate(time.Hour).Add(-30 * 24 * time.Hour); h.Before(clock.Add(5 * time.Hour)); h = h.Add(time.Hour) {
-				at, v = append(at, fmt.Sprint(h.Unix())), append(v, "25")
-			}
-			row = fmt.Sprintf(`{"hourly":{"time":[%s],"%s":[%s]}}`, strings.Join(at, ","), q.Query().Get("hourly"), strings.Join(v, ","))
-		} else {
-			present += n
-		}
-		return 200, "[" + strings.TrimSuffix(strings.Repeat(row+",", n), ",") + "]"
-	})
-	visit := func(what string, fetch func(context.Context, *Env) (*Result, error), now, past int) map[int]*CityNow {
+	hurry(t, "api.open-meteo.com", "air-quality-api.open-meteo.com")
+	m := &meteo{clock: clock}
+	env := &Env{Store: st, Geo: g, HTTP: egress.New(), Now: func() time.Time { return *clock }}
+	env.HTTP.HTTP.Transport = web(m.answer)
+	return env, m
+}
+
+// TestCityWeather follows the weather of the cities from a first launch through
+// an added country, a restart, a night with the computer off and a service that
+// fails halfway.
+func TestCityWeather(t *testing.T) {
+	clock := captured.Truncate(24 * time.Hour).Add(10*time.Hour + 20*time.Minute)
+	env, m := weatherRoom(t, &clock)
+	visit := func(what string, fetch func(context.Context, *Env) (*Result, error), now, past int) (map[int]*CityNow, *Result) {
 		t.Helper()
-		present, month = 0, 0
+		m.present, m.month, m.asks = 0, 0, 0
 		r, err := fetch(context.Background(), env)
 		if err != nil {
 			t.Fatal(what, err)
 		}
-		st.PutSamples(r.Samples)
-		if present != now || month != past {
-			t.Errorf("%s: asked for %d cities and the month of %d, want %d and %d", what, present, month, now, past)
+		env.Store.PutSamples(r.Samples)
+		if m.present != now || m.month != past {
+			t.Errorf("%s: asked for %d cities and the month of %d, want %d and %d", what, m.present, m.month, now, past)
 		}
-		return latestCities(env)
+		return latestCities(env), r
 	}
-	visit("the first twelve", fetchCityWeather, 144, 0)
+	const jakarta, kl, singapore = 1642911, 1735161, 1880252
+	unbroken := func(what, series string, days int) {
+		t.Helper()
+		p, err := env.Store.Series(context.Background(), series, clock.Unix()-int64(days)*86400, clock.Unix())
+		if err != nil || len(p) < 24*days {
+			t.Errorf("%s: %d hours on record in %d days, %v", what, len(p), days, err)
+		}
+		for i := range p {
+			if i > 0 && p[i].T != p[i-1].T+3600 {
+				t.Errorf("%s: a hole before %s", what, time.Unix(p[i].T, 0).UTC())
+			}
+			if want := map[bool]float64{true: warmth(p[i].T), false: smog(p[i].T)}[series[0] == 't']; p[i].V != want {
+				t.Errorf("%s: %v at %s, want %v", what, p[i].V, time.Unix(p[i].T, 0).UTC(), want)
+			}
+		}
+	}
+
+	// On a first launch the month is the business of cityHistory.
+	all, _ := visit("the first launch", fetchCityWeather, 276, 0)
+	if c := all[jakarta]; c == nil || *c.Temp != 25.2 || *c.Rain != 1.1 || *c.Code != 11 || *c.Day != 0 || c.Norm != nil || c.T != clock.Unix() {
+		t.Errorf("at 10:20 Jakarta has %+v", c)
+	}
+	if all, _ = visit("the month", cityHistory, 0, 2*276); all[jakarta].Norm == nil || *all[jakarta].Norm != 25 {
+		t.Errorf("Jakarta's usual temperature: %+v", all[jakarta])
+	}
+
+	// A country that is added costs its own questions only.
 	if err := env.SetWatch([]string{"MYS"}); err != nil {
 		t.Fatal(err)
 	}
-	clock = clock.Add(5 * time.Minute)
-	const kl = 1735161
+	clock = clock.Add(25 * time.Minute)
 	visit("a new country", fetchCityWeather, 12, 12)
-	all := visit("its air", fetchCityAir, 156, 12) // nothing has asked for the air of the others yet
-	if c := all[kl]; c == nil || *c.Temp != 31 || c.Norm == nil || *c.Norm != 25 || *c.AQI != 60 || c.AQNorm == nil || *c.AQNorm != 25 {
-		t.Errorf("Kuala Lumpur: %+v", c)
+	all, _ = visit("the air of all", fetchCityAir, 288, 12)
+	if c := all[kl]; c == nil || *c.Temp != 25.4 || c.Norm == nil || *c.Norm != 25.5 || *c.Day != 0 || *c.AQI != 92 || c.AQNorm == nil {
+		t.Errorf("at 10:45 Kuala Lumpur has %+v", c)
+	}
+	unbroken("Kuala Lumpur", fmt.Sprintf("aqi.%d", kl), 29)
+
+	// Each visit asks about half of them, and the present is read from the rest.
+	clock = clock.Add(time.Hour)
+	all, _ = visit("an ordinary visit", fetchCityWeather, 144, 0)
+	for id, c := range all {
+		if c.T != clock.Unix() || *c.Temp != 25.9 || *c.Day != 1 {
+			t.Fatalf("at 11:45 city %d has %+v", id, c)
+		}
 	}
 	clock = clock.Add(time.Hour)
-	visit("an ordinary visit", fetchCityWeather, 156, 0)
+	visit("the next one", fetchCityWeather, 144, 0)
+	var l outlooks
+	b, _, _ := env.Store.GetKV("outlook:temp")
+	if json.Unmarshal(b, &l); len(l.Cities) != 288 {
+		t.Errorf("%d outlooks are kept", len(l.Cities))
+	}
+	for id, o := range l.Cities {
+		if clock.Unix()-o.Asked > 3600 {
+			t.Fatalf("city %d waits longer than two hours", id)
+		}
+	}
 
-	// After a restart it is still there, and gone once it is taken back.
+	// A restart asks for nothing again. One city alone gets no list for an answer.
+	var err error
 	if env.Geo, err = geo.Load(); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.Recall(); err != nil || len(env.Geo.Cities()) != 156 {
+	if err := env.Recall(); err != nil || len(env.Geo.Cities()) != 288 {
 		t.Errorf("after a restart %d cities, %v", len(env.Geo.Cities()), err)
+	}
+	clock = clock.Add(5 * time.Minute)
+	visit("after a restart", fetchCityWeather, 0, 0)
+	if err := env.SetWatch([]string{"MYS", "SGP"}); err != nil {
+		t.Fatal(err)
+	}
+	if all, _ = visit("a single city", fetchCityWeather, 1, 1); all[singapore] == nil || all[singapore].Norm == nil {
+		t.Errorf("Singapore: %+v", all[singapore])
 	}
 	if err := env.SetWatch(nil); err != nil {
 		t.Fatal(err)
 	}
+
+	// The hours of a night are asked for in the morning.
+	clock = clock.Add(9 * time.Hour)
+	_, r := visit("after a night", fetchCityWeather, 276, 0)
+	if m.back < 10 || r.Reach < 10*time.Hour || len(latestCities(env)) != 276 {
+		t.Errorf("reached %d h back, says %v, and keeps %d cities", m.back, r.Reach, len(latestCities(env)))
+	}
+	unbroken("Jakarta after a night", fmt.Sprintf("temp.%d", jakarta), 29)
 	clock = clock.Add(time.Hour)
-	if all := visit("without it", fetchCityWeather, 144, 0); len(all) != 144 {
-		t.Errorf("%d cities are kept", len(all))
+	visit("awake again", fetchCityWeather, 138, 0)
+
+	// What comes before a failure is kept, and only the rest is asked again.
+	clock, m.broken = clock.Add(12*time.Hour), 3
+	before := latestCities(env)[jakarta].T
+	all, r = visit("a failure halfway", fetchCityWeather, 96, 0)
+	if r.Retry == 0 || r.Note == "" || r.Count != 96 || all[jakarta].T != before && all[jakarta].T != clock.Unix() {
+		t.Errorf("%d cities, again in %v, %q", r.Count, r.Retry, r.Note)
+	}
+	clock, m.broken = clock.Add(r.Retry), 0
+	if all, r = visit("the rest", fetchCityWeather, 180, 0); r.Retry != 0 || all[jakarta].T != clock.Unix() {
+		t.Errorf("again in %v, Jakarta at %d", r.Retry, all[jakarta].T)
+	}
+	clock, m.broken, m.asks = clock.Add(3*time.Hour), 1, 0
+	if r, err := fetchCityWeather(context.Background(), env); err == nil {
+		t.Errorf("a service that is down passes for an answer: %+v", r)
+	}
+}
+
+// TestCountriesOfANewRelease: the cities that a new version brings get their
+// month too, although the record of the others began long ago.
+func TestCountriesOfANewRelease(t *testing.T) {
+	clock := captured.Truncate(time.Hour).Add(10 * time.Minute)
+	env, m := weatherRoom(t, &clock)
+	var old []model.Sample
+	for _, c := range env.Geo.Cities()[:144] {
+		for h := clock.Truncate(time.Hour).Add(-72 * time.Hour); h.Before(clock); h = h.Add(time.Hour) {
+			old = append(old, model.Sample{Series: fmt.Sprintf("aqi.%d", c.ID), T: h.Unix(), V: 50})
+		}
+	}
+	if err := env.Store.PutSamples(old); err != nil {
+		t.Fatal(err)
+	}
+	r, err := fetchCityAir(context.Background(), env)
+	if err != nil || m.present != 276 || m.month != 132 || r.Count != 276 {
+		t.Errorf("asked for %d and the month of %d, %v", m.present, m.month, err)
+	}
+	for _, x := range r.Samples { // what is on record is not written over
+		if slices.Contains(old, model.Sample{Series: x.Series, T: x.T, V: 50}) {
+			t.Fatalf("%+v replaces an old hour", x)
+		}
+	}
+}
+
+func TestReadingAnOutlook(t *testing.T) {
+	x := func(v ...float64) (out []*float64) {
+		for _, f := range v {
+			out = append(out, &f)
+		}
+		return out
+	}
+	o := &outlook{Asked: 7200, From: 3600, V: [][]*float64{x(10, 20, 30), x(0, 1, 1), x(5, 6, 7)}}
+	o.V[2][2] = nil
+	show := func(p *float64) string {
+		if p == nil {
+			return "-"
+		}
+		return fmt.Sprint(*p)
+	}
+	for now, want := range map[int64]string{3600: "10 0 6", 5000: "13.9 0 6", 5400: "15 1 6", 7199: "20 1 6", 7200: "20 1 -", 10800: "30 1 -", 0: "- - 5"} {
+		if got := show(o.at(0, now, 1)) + " " + show(o.near(1, now)) + " " + show(o.during(2, now)); got != want {
+			t.Errorf("at %d: %s, want %s", now, got, want)
+		}
+	}
+	for now, want := range map[int64]bool{0: false, 7199: false, 7200: true, 10799: true, 10800: false} { // asked at 7200
+		if o.covers(now, 3) != want {
+			t.Errorf("covers %d: %v", now, !want)
+		}
 	}
 }
 

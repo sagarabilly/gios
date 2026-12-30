@@ -108,7 +108,7 @@ func TestMemorySurvivesRestart(t *testing.T) {
 	r := newRig(t)
 	r.feed("usgs", false, quake("usgs", "b", 6.2))
 	r.ingest(&sources.Source{ID: "x"}, &sources.Result{Blobs: map[string]sources.Blob{"fires": {Type: "application/octet-stream", Data: []byte("a\nb"), At: 7}}})
-	r.succeeded(&sources.Source{ID: "usgs", Feeds: []string{"usgs"}, Look: time.Hour, Every: time.Minute})
+	r.done(&sources.Source{ID: "usgs", Feeds: []string{"usgs"}, Look: time.Hour, Every: time.Minute})
 	r.persist()
 	r.Store().Close()
 	r.open()
@@ -126,6 +126,9 @@ func TestMemorySurvivesRestart(t *testing.T) {
 
 func (r *rig) Store() *store.Store { return r.env.Store }
 
+// done books a visit that brought no more than the feed always brings.
+func (r *rig) done(s *sources.Source) { r.succeeded(s, s.Look) }
+
 // TestOldFormsAreLeftBehind: after an update the disk still holds what the
 // older version stored. A data set whose form has changed must not reach the
 // interface, which would look for columns that are not there.
@@ -139,8 +142,8 @@ func TestOldFormsAreLeftBehind(t *testing.T) {
 	put("flights", "application/json\n{\"t\":1,\"call\":[\"KLM1\"]}") // as version 2 wrote it
 	put("power", "application/json\n{\"form\":\"as ever\"}")
 	put("airports", "application/json\n{\"WIII\":[\"Jakarta, Hatta International\",\"CGK\",\"IDN\"]}")
-	r.succeeded(&sources.Source{ID: "opensky", Every: time.Hour, Rev: 2}) // yet the feed has run, as when someone went back to version 2 for a while
-	r.succeeded(&sources.Source{ID: "power-gb", Every: time.Hour})
+	r.done(&sources.Source{ID: "opensky", Every: time.Hour, Rev: 2}) // yet the feed has run, as when someone went back to version 2 for a while
+	r.done(&sources.Source{ID: "power-gb", Every: time.Hour})
 	r.save("runs", r.runs)
 	r.Store().Close()
 	r.open()
@@ -313,29 +316,34 @@ func TestCoverageBooks(t *testing.T) {
 	live := &sources.Source{ID: "ioda", Feeds: []string{"ioda"}, Look: 72 * time.Hour, Every: 15 * time.Minute}
 	past := &sources.Source{ID: "ioda-month", Feeds: []string{"ioda"}, Look: 30 * 24 * time.Hour, Once: true}
 	since := func() int64 { return (r.clock - r.Since()["ioda"]) / 3600 }
-	r.succeeded(live)
+	r.done(live)
 	if since() != 72 || !r.hole(past) {
 		t.Errorf("first fetch: complete for %d h, history needed %v", since(), r.hole(past))
 	}
-	r.succeeded(past)
+	r.done(past)
 	if since() != 720 || r.hole(past) {
 		t.Errorf("after history: %d h, needed %v", since(), r.hole(past))
 	}
 	for range 5 {
 		r.clock += 15 * 60
-		r.succeeded(live)
+		r.done(live)
 	}
 	if since() != 721 || r.hole(past) {
 		t.Errorf("running normally: %d h, needed %v", since(), r.hole(past))
 	}
 	r.clock += 6 * day // the computer was off for six days
-	r.succeeded(live)
+	r.done(live)
 	if since() != 72 || !r.hole(past) {
 		t.Errorf("after a gap: %d h, history needed %v", since(), r.hole(past))
 	}
-	r.succeeded(past)
+	r.done(past)
 	if since() != 720 || r.hole(past) {
 		t.Errorf("after healing: %d h, needed %v", since(), r.hole(past))
+	}
+	r.clock += 6 * day // off again, but now the answer itself reaches back to where the record ends
+	r.succeeded(live, 6*24*time.Hour)
+	if since() != 720+6*24 || r.hole(past) {
+		t.Errorf("after a gap that was filled: %d h, history needed %v", since(), r.hole(past))
 	}
 }
 
@@ -471,8 +479,8 @@ func TestHealthSurvivesARestart(t *testing.T) {
 	r := newRig(t)
 	list := []sources.Source{{ID: "usgs", Name: "USGS", Every: time.Minute}, {ID: "firms", Name: "FIRMS", Every: time.Hour}, {ID: "who", Name: "WHO", Every: time.Hour}}
 	r.enrol(list)
-	r.succeeded(&list[0])
-	r.succeeded(&list[1])
+	r.done(&list[0])
+	r.done(&list[1])
 	r.note("usgs", func(x *Health) { x.Count, x.Took, x.Note = 42, 300, "a note" })
 	r.persist()
 	r.clock += 20 * 60
@@ -606,27 +614,32 @@ func TestJournalTellsWhatChangedInDataSets(t *testing.T) {
 
 func TestNewReleaseAsksASlowFeedAgain(t *testing.T) {
 	r := newRig(t)
-	s := sources.Source{ID: "slow", Every: 7 * 24 * time.Hour}
+	s := sources.Source{ID: "slow", Feeds: []string{"slow"}, Look: time.Hour, Every: 7 * 24 * time.Hour}
 	r.enrol([]sources.Source{s})
-	r.succeeded(&s)
+	r.done(&s)
 	r.persist()
 	r.open()
 	r.enrol([]sources.Source{s})
 	if r.lastRun("slow") == 0 {
 		t.Fatal("a plain restart forgot the last visit")
 	}
+	began := r.Since()["slow"]
+	r.clock += 2 * day
 	s.Rev = 1
 	r.open()
 	r.enrol([]sources.Source{s})
 	if r.lastRun("slow") != 0 {
 		t.Fatal("the new release did not ask again")
 	}
-	r.succeeded(&s)
+	r.done(&s)
 	r.persist()
 	r.open()
 	r.enrol([]sources.Source{s})
 	if r.lastRun("slow") == 0 {
 		t.Error("it asks again at every start")
+	}
+	if since := r.Since()["slow"]; since != began {
+		t.Errorf("the record begins %d s later than it did, though nothing is missing", since-began)
 	}
 }
 

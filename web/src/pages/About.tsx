@@ -3,7 +3,7 @@ import { createMemo, createResource, createSignal, For, Match, Show, Switch } fr
 import { num, span, stamp } from '../lib/fmt'
 import { PAGE } from '../lib/icons'
 import { NEWS, REPO } from '../lib/project'
-import { analysis, events, feeds, get, liveFeeds, now, PAGES, rev, setPage, works } from '../state'
+import { boot, analysis, events, feeds, get, liveFeeds, now, PAGES, rev, setPage, works } from '../state'
 import { Logo } from '../ui/Bar'
 import { Choice, Out } from '../ui/bits'
 
@@ -24,7 +24,7 @@ export function About() {
             <div class="row" style={{ gap: '16px' }}><Logo size={62} /><div><div style={{ font: '700 25px/1.1 var(--text)', 'letter-spacing': '0.05em' }}>GIOS</div><div class="dim" style={{ 'font-size': '12px' }}>Global Intelligence Overseer System{a.latest ? `, version ${a.latest.version}` : ''}</div></div></div>
             <section class="prose">
               <p style={{ 'margin-top': 0 }}>GIOS watches the planet from one window: earthquakes, storms, fires, air, volcanoes, floods and the sun, and what people keep in motion: aircraft, ships, prices, currencies, electricity, networks and the news. It also knows what countries are like: who governs them, who lives there, and what they grow, make and sell. It reads {liveFeeds().length || 'dozens of'} public feeds, each at its own pace, puts what they say on one globe and one timeline, and keeps a record on this computer.</p>
-              <p>Any place can be opened: click it on the globe, or press /. The twelve countries with the most people are on the list from the start, with the weather and the air of twelve cities each. Watch, beside the name of any other country, adds it with its own cities. Eight can be added.</p>
+              <p>Any place can be opened: click it on the globe, or press /. The ten countries with the most people and those of the G20, {(boot()?.theatres ?? []).filter((t) => !t.added).length || 23} in all, are on the list from the start, with the weather and the air of twelve cities each. Watch, beside the name of any other country, adds it with its own cities. Eight can be added.</p>
               <p>It also looks for links between events. That is easy to get wrong, because on a busy planet something always happens after something else. So every link is tested against chance, shown with the case for it and the case against it, and never called a cause. Prices and traffic take no part in this. They change every minute, so something would always seem to go with them.</p>
             </section>
             <div class="quad">

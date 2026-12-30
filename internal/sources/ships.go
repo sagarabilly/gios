@@ -1368,7 +1368,7 @@ func shipFeeds() []Source {
 			Fetch: simple("https://www.ndbc.noaa.gov/data/realtime2/ship_obs.txt", parseWeatherShips)},
 		{ID: "straits", Name: "Ships through 28 straits and canals", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 12 * time.Hour, Fetch: patient(fetchStraits)},
 		{ID: "ports", Name: "Ships and goods at 2,000 ports", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 24 * time.Hour, Fetch: patient(fetchPorts)},
-		{ID: "trade", Name: "Sea trade of every country", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 24 * time.Hour, Fetch: patient(fetchTrade)},
+		{ID: "trade", Name: "Sea trade of every country", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 24 * time.Hour, Rev: 1, Fetch: patient(fetchTrade)},
 		{ID: "disruptions", Name: "Disrupted sea routes", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 6 * time.Hour, Fetch: patient(fetchDisruptions)},
 		{ID: "portcalls", Name: "Arrivals at ports of Finland and Hong Kong", Org: "Fintraffic and Hong Kong Marine Department", Class: "official", Home: "https://www.mardep.gov.hk/en/public-services/enquiry-services/arrival-departure/index.html", Terms: "CC BY 4.0 and DATA.GOV.HK terms", Every: 10 * time.Minute, Demand: true, Fetch: fetchPortCalls},
 		{ID: "borders", Name: "Waits at US land borders", Org: "US Customs and Border Protection", Class: "official", Home: "https://bwt.cbp.gov/", Terms: "Public domain", Every: 15 * time.Minute, Demand: true,

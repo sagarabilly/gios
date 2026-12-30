@@ -231,7 +231,7 @@ func load(env *sources.Env, path string) (*hub.Hub, error) {
 		return nil, err
 	}
 	env.Store = st
-	if err := env.Recall(); err != nil { // only the first twelve countries are watched then
+	if err := env.Recall(); err != nil { // only the Theatres are watched then
 		log.Printf("the added countries cannot be read: %v", err)
 	}
 	h := hub.New(env, log.Printf)
