@@ -1251,6 +1251,18 @@ func TestCountriesOfANewRelease(t *testing.T) {
 	if err != nil || m.present != 276 || m.month != 132 || r.Count != 276 {
 		t.Errorf("asked for %d and the month of %d, %v", m.present, m.month, err)
 	}
+	usual := func() (out []float64) {
+		for _, c := range latestCities(env) {
+			out = append(out, *c.AQNorm)
+		}
+		slices.Sort(out)
+		return out
+	}
+	first := usual() // from the month as it came, and then from the record
+	env.Store.PutSamples(r.Samples)
+	if _, err := newCityAir()(context.Background(), env); err != nil || !slices.Equal(first, usual()) {
+		t.Errorf("what is usual changes from one look to the next, %v", err)
+	}
 	for _, x := range r.Samples { // what is on record is not written over
 		if slices.Contains(old, model.Sample{Series: x.Series, T: x.T, V: 50}) {
 			t.Fatalf("%+v replaces an old hour", x)

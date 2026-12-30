@@ -549,8 +549,10 @@ func (f *forecaster) month(ctx context.Context, env *Env, cities []geo.City, res
 			if v == nil || i >= len(times) || times[i] == nil || int64(*times[i]) > now {
 				continue
 			}
-			pts = append(pts, store.Point{T: int64(*times[i]), V: *v})
 			res.Samples = append(res.Samples, model.Sample{Series: fmt.Sprintf("%s.%d", f.name, c.ID), T: int64(*times[i]), V: *v})
+			if int64(*times[i]) >= now-30*86400 { // the answer begins at midnight, and the record is read for thirty days
+				pts = append(pts, store.Point{T: int64(*times[i]), V: *v})
+			}
 		}
 		out[c.ID] = pts
 	})
