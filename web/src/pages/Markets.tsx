@@ -88,6 +88,7 @@ function One(p: { q: Quote }) {
         )}</Show>
         <div class="dim" style={{ 'margin-top': '4px', 'font-size': '10px', 'line-height': 1.4 }}>
           {p.q.src}, {p.q.live ? 'live' : `${ago(p.q.t, now())}${now() - p.q.t < 45 ? '' : ' old'}`}{p.q.shut ? '. Its market is closed now' : p.q.thin ? '. Hardly anyone is trading it now' : ''}
+          <Show when={(p.q.d == null || p.q.w == null || p.q.m == null) && p.q.away}>{(a) => <div>From {utcDay(a()[0])} to {utcDay(a()[1])} this token had left the price of its {p.q.group === 'share' ? 'share' : 'fund'}. GIOS measures no change from then.</div>}</Show>
           <Show when={usa() && exchangeOf().get('USA')}>{(x) => <div>New York {trading(x(), now()).open ? 'is open' : 'is closed'}, {bell(x(), now())}</div>}</Show>
         </div>
       </div>

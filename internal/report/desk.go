@@ -97,6 +97,14 @@ func (d *Desk) look() {
 	}
 }
 
+// writer is the local model, if there is one.
+func (d *Desk) writer() *local {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.look()
+	return d.ai
+}
+
 func (d *Desk) phase(busy bool, s string, err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -127,6 +135,7 @@ func (d *Desk) Request() bool {
 func (d *Desk) Run(ctx context.Context) {
 	launch, launched := time.Now(), true
 	var waiting time.Time // since when today's report is due
+	var rest time.Time    // after a slip, which would only happen again
 	tick := time.NewTicker(20 * time.Second)
 	defer tick.Stop()
 	for {
@@ -134,9 +143,9 @@ func (d *Desk) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-d.ask:
-			d.make(ctx, false)
+			d.write(ctx, false)
 		case <-tick.C:
-			if time.Since(launch) < 3*time.Minute {
+			if time.Since(launch) < 3*time.Minute || time.Now().Before(rest) {
 				continue // the feeds are still coming in
 			}
 			now := d.env.Now().UTC()
@@ -149,10 +158,11 @@ func (d *Desk) Run(ctx context.Context) {
 				waiting = time.Now()
 			}
 			switch {
-			case closing && most:
-				d.make(ctx, true)
-			case opening && d.hub.Analysis() != nil && (most || heard > 0 && time.Since(waiting) > 12*time.Minute):
-				d.make(ctx, false)
+			case closing && most, opening && d.hub.Analysis() != nil && (most || heard > 0 && time.Since(waiting) > 12*time.Minute):
+				if !d.write(ctx, closing) {
+					rest = time.Now().Add(time.Hour)
+					continue
+				}
 			case closing || opening:
 				continue // not yet
 			}
@@ -206,13 +216,21 @@ func (d *Desk) Stop() {
 	}
 }
 
+// write makes a report and tells whether that worked. What goes wrong in here
+// must not end the whole program.
+func (d *Desk) write(ctx context.Context, closing bool) bool {
+	err := model.Guard(func() error { d.make(ctx, closing); return nil })
+	if err != nil {
+		d.log("no report was written, because of an error in GIOS itself: %v", err)
+		d.phase(false, "", fmt.Errorf("no report was written, because of an error in GIOS itself: %w", err))
+	}
+	return err == nil
+}
+
 func (d *Desk) make(ctx context.Context, closing bool) {
 	began := time.Now()
 	d.phase(true, "Gathering facts", nil)
-	d.mu.Lock()
-	d.look()
-	ai := d.ai
-	d.mu.Unlock()
+	ai := d.writer()
 	now := d.env.Now().UTC()
 	day := now
 	if closing {

@@ -434,9 +434,15 @@ func (h *Hub) fold() {
 	merged := map[model.Kind][]*event{}
 	for k, l := range work {
 		sort.Slice(l, func(i, j int) bool { return l[i].ID < l[j].ID })
-		merged[k] = fusion.Merge(k, l)
-		for _, e := range merged[k] {
-			fusion.Grade(e, h.env.Geo)
+		if err := model.Guard(func() error {
+			all := fusion.Merge(k, l)
+			for _, e := range all {
+				fusion.Grade(e, h.env.Geo)
+			}
+			merged[k] = all
+			return nil
+		}); err != nil {
+			h.trouble("events of the kind %s stay as they were: %v", k, err)
 		}
 	}
 
@@ -630,7 +636,11 @@ func (h *Hub) analyse() {
 		in.Wind, in.WindAt = h.grid.Wind, h.grid.T
 	}
 	h.mu.Unlock()
-	a := correlate.Run(in)
+	var a *correlate.Analysis
+	if err := model.Guard(func() error { a = correlate.Run(in); return nil }); err != nil {
+		h.trouble("the links stay as they were: %v", err)
+		return
+	}
 	h.mu.Lock()
 	was := h.analysis
 	h.analysis = a

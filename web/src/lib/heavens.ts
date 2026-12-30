@@ -38,6 +38,37 @@ export function moonPath(angle: number, r: number): string {
   return `M0 ${-r}A${r} ${r} 0 0 ${right ? 1 : 0} 0 ${r}A${Math.abs(k).toFixed(2)} ${r} 0 0 ${bulge} 0 ${-r}Z`
 }
 
+interface Group { region: number; latitude: number | null; longitude: number | null }
+/**
+ * Where groups of sunspots stand on a sun of radius r around 0,0, and where to
+ * write their numbers: there where a number covers neither another one nor
+ * another group, if a few tries find such places within the edge.
+ */
+export function sunspots(groups: Group[], r: number, edge: number) {
+  const at = groups.filter((g) => g.latitude != null && g.longitude != null && Math.abs(g.longitude) < 80)
+    .map((g) => ({ n: g.region, x: r * Math.cos(g.latitude! * RAD) * Math.sin(g.longitude! * RAD), y: -r * Math.sin(g.latitude! * RAD) }))
+  const hit = (dx: number, dy: number, w: number, h: number) => Math.abs(dx) < w && Math.abs(dy) < h
+  let best: number[][] = []
+  for (let first = 0, least = Infinity; first < at.length && least > 0; first++) {
+    const put = at.map(() => [NaN, NaN])
+    let sum = 0
+    for (let k = 0; k < 2 * at.length; k++) { // twice around, each time from another group
+      if (k === at.length) sum = 0
+      const i = (first + k) % at.length
+      let low = Infinity
+      for (const [dx, dy] of [[0, -16], [0, 17], [23, 0], [-23, 0], [17, -13], [-17, -13], [17, 13], [-17, 13]]) {
+        const x = at[i].x + dx, y = at[i].y + dy
+        let cost = hit(x, y, edge - 13, edge - 5) ? 0 : 3
+        at.forEach((o, j) => { if (j !== i) cost += (hit(put[j][0] - x, put[j][1] - y, 26, 10) ? 2 : 0) + (hit(o.x - x, o.y - y, 21, 13) ? 1 : 0) })
+        if (cost < low) [low, put[i]] = [cost, [x, y]]
+      }
+      sum += low
+    }
+    if (sum < least) [least, best] = [sum, put]
+  }
+  return at.map((g, i) => ({ ...g, tx: best[i][0], ty: best[i][1] }))
+}
+
 export interface Pass { from: number; to: number; high: number; rise: number; set: number }
 /**
  * The next time a satellite can be seen with the naked eye: it stands at least

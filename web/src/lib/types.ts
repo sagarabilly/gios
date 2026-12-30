@@ -150,6 +150,8 @@ export interface Desk { busy: boolean; phase: string; ai: boolean; model?: strin
 export interface Quote {
   id: string; name: string; what: string; group: 'index' | 'share' | 'material' | 'coin' | 'fx'; iso3?: string; unit?: string; dp: number
   p: number; d?: number; w?: number; m?: number; lo?: number; hi?: number; t: number; live?: boolean; thin?: boolean; shut?: boolean; src: string; s?: number[]
+  /** From when to when a token had left the price it follows. */
+  away?: [number, number]
 }
 export interface Course { id: string; span: string; src: string; line: [number, number][] }
 export interface Exchange { code: string; name: string; city: string; iso3: string; lat: number; lon: number; offset: number; open: [number, number][] | null; shut?: string[]; sure?: boolean; note?: string }

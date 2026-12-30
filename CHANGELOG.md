@@ -19,7 +19,11 @@ All countries of the G20 are on the list.
 - Adding a country with a single city, such as Singapore, could stop the weather of all cities.
 - Headlines are now also placed by words such as "Cuban" or "S. Korea", and "US$" no longer counts as the United States.
 - Some parliaments had broken names, such as Russia's, or were houses that no longer exist. The parties in Mexico's were missing. Many names of parties are now written out.
-- The daily report gave air quality above 500, where the scale ends.
+- The daily report gave air quality above 500, where the scale ends. When it lists warnings, it now names each country once.
+- A token that leaves the price of its share or fund and comes back days later no longer looks like a move of the market.
+- Quizzes, editorials and summaries of the day no longer stand among the headlines.
+- An error in one part, such as the report, no longer ends the whole program. GIOS notes it in the log and goes on.
+- Northern lights fade as you come closer, and the numbers of sunspots no longer cover each other.
 
 ## 4.1.0 (29 December 2026)
 

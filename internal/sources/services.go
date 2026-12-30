@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gios/internal/egress"
+	"gios/internal/model"
 )
 
 // ---------------------------------------------------------------- the services everybody leans on
@@ -194,7 +195,7 @@ func fetchServices(ctx context.Context, env *Env) (*Result, error) {
 			r, err := env.HTTP.Get(ctx, egress.Req{URL: x.url, Fresh: true, Timeout: 20 * time.Second})
 			s := Service{}
 			if err == nil {
-				s, err = x.parse(r.Body, env.Now())
+				err = model.Guard(func() (err error) { s, err = x.parse(r.Body, env.Now()); return err })
 			}
 			if err != nil {
 				s = Service{State: "silent", Text: "Its status page did not answer", Open: []string{}}

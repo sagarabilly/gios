@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"gios/internal/egress"
+	"gios/internal/model"
 )
 
 // ---------------------------------------------------------------- currencies
@@ -781,7 +782,7 @@ func fetchBusiness(ctx context.Context, env *Env) (*Result, error) {
 			r, err := env.HTTP.Get(ctx, egress.Req{URL: p.url, Fresh: true, Timeout: 20 * time.Second})
 			var l []Story
 			if err == nil {
-				l, err = parseStories(r.Body, p.name, p.bank)
+				err = model.Guard(func() (err error) { l, err = parseStories(r.Body, p.name, p.bank); return err })
 			}
 			mu.Lock()
 			defer mu.Unlock()

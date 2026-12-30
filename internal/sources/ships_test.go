@@ -161,6 +161,37 @@ func TestListenComesBack(t *testing.T) {
 	}
 }
 
+// A message that nobody can read, or a slip beside the listening, costs the
+// line and not the program.
+func TestListenSurvivesItsOwnSlips(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ws, err := websocket.Accept(w, r, nil); err == nil {
+			_ = ws.Write(r.Context(), websocket.MessageText, []byte("news"))
+			_, _, _ = ws.Read(r.Context()) // until the other side hangs up
+		}
+	}))
+	defer srv.Close()
+	for want, how := range map[string]struct {
+		beside func(context.Context, *websocket.Conn)
+		take   func([]byte) error
+	}{
+		"index out of range [9] with length 4, in ships_test.go": {nil, func(b []byte) error { return errors.New(string(b[len(b)+5])) }},
+		"nobody is there, in ships_test.go":                      {func(context.Context, *websocket.Conn) { panic("nobody is there") }, func([]byte) error { return nil }},
+	} {
+		ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)
+		var notes []string
+		listenWith(ctx, srv.Client(), "wss"+strings.TrimPrefix(srv.URL, "https"), nil, time.Millisecond, func(up bool, note string) {
+			if notes = append(notes, note); !up && len(notes) >= 4 {
+				stop()
+			}
+		}, how.beside, how.take)
+		if ctx.Err() != context.Canceled || !strings.Contains(notes[1], want) || notes[2] != "listening" {
+			t.Errorf("%v, %q", ctx.Err(), notes)
+		}
+		stop()
+	}
+}
+
 func TestWeatherShips(t *testing.T) {
 	r, err := parseWeatherShips(fixture(t, "ship-obs.txt"), sunday())
 	if err != nil {

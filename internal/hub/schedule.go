@@ -12,6 +12,7 @@ import (
 
 	"gios/internal/egress"
 	"gios/internal/journal"
+	"gios/internal/model"
 	"gios/internal/sources"
 )
 
@@ -123,21 +124,32 @@ func (h *Hub) listen(ctx context.Context, s *sources.Source) {
 				}
 			}()
 		}
-		s.Stream(run, h.env, func(r *sources.Result) {
-			h.ingest(s, r)
-			// Prices move every second, which is not worth a message each time.
-			if now := h.now(); len(r.Ticks) == 0 || now-told >= 15 {
-				told = now
-				h.note(s.ID, func(x *Health) { x.State, x.Err, x.Last, x.Count = "ok", "", now, x.Count+r.Count })
-			}
-		}, func(up bool, note string) {
-			h.note(s.ID, func(x *Health) {
-				if x.State, x.Err = "ok", ""; !up {
-					x.State, x.Err = "failing", clip(note)
+		err := model.Guard(func() error {
+			s.Stream(run, h.env, func(r *sources.Result) {
+				h.ingest(s, r)
+				// Prices move every second, which is not worth a message each time.
+				if now := h.now(); len(r.Ticks) == 0 || now-told >= 15 {
+					told = now
+					h.note(s.ID, func(x *Health) { x.State, x.Err, x.Last, x.Count = "ok", "", now, x.Count+r.Count })
 				}
+			}, func(up bool, note string) {
+				h.note(s.ID, func(x *Health) {
+					if x.State, x.Err = "ok", ""; !up {
+						x.State, x.Err = "failing", clip(note)
+					}
+				})
 			})
+			return nil
 		})
 		stop()
+		if err != nil {
+			h.log("%s: %v", s.ID, err)
+			h.note(s.ID, func(x *Health) { x.State, x.Err = "failing", clip(err.Error()) })
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Minute):
+			}
+		}
 	}
 }
 
@@ -356,14 +368,11 @@ func clip(s string) string {
 func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int, retry time.Duration) {
 	h.note(s.ID, func(x *Health) { x.State = "running" })
 	began := time.Now()
-	r, err := func() (r *sources.Result, err error) {
-		defer func() { // a feed that changes shape must not take the system down
-			if p := recover(); p != nil {
-				err = fmt.Errorf("parser failed: %v", p)
-			}
-		}()
-		return s.Fetch(ctx, h.env)
-	}()
+	var r *sources.Result
+	err := model.Guard(func() (err error) { // a feed that changes shape must not take the system down
+		r, err = s.Fetch(ctx, h.env)
+		return err
+	})
 	if ctx.Err() != nil {
 		return 0, 0
 	}

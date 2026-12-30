@@ -1,6 +1,8 @@
 package report
 
 import (
+	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -49,5 +51,67 @@ At the time of writing, the highest modelled US AQI values are in Sokoto, Nigeri
 	}
 	if got := told(riyadh); got != "" {
 		t.Errorf("said about no city: %s", got)
+	}
+}
+
+// The cities are told of twice, first by their air and then by their
+// temperature. One whose air is in doubt is missing from the first list only.
+func TestADoubtfulCityStaysOnTheList(t *testing.T) {
+	const now = int64(1798668000)
+	world, err := geo.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "gios.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	v := func(v float64) *float64 { return &v }
+	list, err := json.Marshal([]*sources.CityNow{
+		{ID: 1642911, AQI: v(80), Temp: v(30), Norm: v(29)}, {ID: 108410, AQI: v(2397), Temp: v(31), Norm: v(18.6), Doubt: &sources.Doubt{ID: "OERK", Far: 29, Sees: 9.7, Most: 2.4}}, {ID: 1816670, AQI: v(160), Temp: v(-4), Norm: v(-3)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetKV("blob:cities", now, []byte(hub.Label("cities", "application/json")+"\n"+string(list))); err != nil {
+		t.Fatal(err)
+	}
+	env := &sources.Env{HTTP: egress.New(), Geo: world, Store: st, Now: func() time.Time { return time.Unix(now, 0) }}
+	h := hub.New(env, t.Logf)
+	if err := h.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	p := &pack{h: h, env: env, now: now, from: now - 86400, n: map[string]int{}}
+	for _, id := range []string{"openmeteo", "openmeteo-air"} {
+		p.feeds = append(p.feeds, hub.Health{ID: id, Name: id, Every: 7200, State: "ok", Last: now - 60})
+	}
+	p.fires(context.Background())
+	said := ""
+	for _, f := range p.facts {
+		said += f.Text + "\n"
+	}
+	for _, want := range []string{"1 of the 2 monitored cities is above", "The air of Riyadh, Saudi Arabia is not counted", "The largest temperature departure is in Riyadh, Saudi Arabia, 12°C warmer"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("not said: %s\n%s", want, said)
+		}
+	}
+}
+
+// A slip in the writing costs the report, not the program, and the page says so.
+func TestTheDeskSurvivesASlip(t *testing.T) {
+	world, err := geo.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := &sources.Env{HTTP: egress.New(), Geo: world, Now: time.Now}
+	h, logged := hub.New(env, t.Logf), ""
+	d := NewDesk(h, env, t.TempDir(), func(format string, args ...any) { logged += format })
+	env.Now = func() time.Time { panic("no clock") }
+	if d.write(context.Background(), false) {
+		t.Error("a report without a clock")
+	}
+	if s := d.Status(); s.Busy || !strings.Contains(s.Err, "an error in GIOS itself: no clock, in air_test.go line ") || !strings.HasPrefix(logged, "no report was written") {
+		t.Errorf("%+v, logged %q", s, logged)
 	}
 }

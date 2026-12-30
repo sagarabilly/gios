@@ -4,7 +4,7 @@ import type { Airports, Entry, Metar, Numbers, Stats } from '../src/lib/types'
 import { numbersOf } from '../src/lib/facts'
 import { compression } from '../src/lib/fault'
 import { feet, flightLevel, inCountry, nearestReport, warning, weatherWords } from '../src/lib/flying'
-import { moon, moonAngle, nextMoon, nextPass } from '../src/lib/heavens'
+import { moon, moonAngle, nextMoon, nextPass, sunspots } from '../src/lib/heavens'
 import { merge } from '../src/lib/journal'
 import { pictureDate } from '../src/lib/overlays'
 import { borders, byFact, table } from '../src/lib/shading'
@@ -62,6 +62,24 @@ describe('the moon', () => {
     for (const [t, name] of Object.entries(phases)) expect([t, moon(at(t)).name]).toEqual([t, name])
     expect(moon(at('2026-08-28T04:18Z')).lit).toBeGreaterThan(0.995)
     expect(Math.abs(moonAngle(at('2026-08-20T02:46Z')) - 90)).toBeLessThan(1)
+  })
+})
+
+describe('the picture of the sun', () => {
+  const group = (region: number, latitude: number | null, longitude: number | null) => ({ region, latitude, longitude })
+  it('writes no number over another one or over another group', () => {
+    // The sun of 30 December 2026, where four numbers covered each other.
+    const l = sunspots([group(4602, 20, 38), group(4598, 18, -39), group(4600, 9, 19), group(4597, -9, -17), group(4604, -12, 4), group(4603, -3, 62), group(4601, 7, 33), group(4599, -4, -3)], 73, 92)
+    expect(l.map((g) => g.n)).toEqual([4602, 4598, 4600, 4597, 4604, 4603, 4601, 4599])
+    for (const a of l) {
+      expect(Math.hypot(a.tx - a.x, a.ty - a.y)).toBeLessThan(24)
+      for (const b of l) if (a !== b) expect([a.n, b.n, Math.abs(a.tx - b.tx) >= 25 || Math.abs(a.ty - b.ty) >= 9, Math.abs(a.tx - b.x) >= 20 || Math.abs(a.ty - b.y) >= 12]).toEqual([a.n, b.n, true, true])
+    }
+  })
+  it('puts north up and west to the right, and leaves out what is on the rim', () => {
+    const [g, ...more] = sunspots([group(1, 30, 60), group(2, 0, 85), group(3, null, null)], 100, 120)
+    expect([more.length, Math.round(g.x), Math.round(g.y), Math.round(g.tx), Math.round(g.ty)]).toEqual([0, 75, -50, 75, -66])
+    expect(sunspots([], 100, 120)).toEqual([])
   })
 })
 

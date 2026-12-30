@@ -113,6 +113,77 @@ func TestTheBoardGathersEverySource(t *testing.T) {
 	}
 }
 
+// TestAStrayTokenMovesNoMarket: the token of a Korean fund lost 8.8 % within an
+// hour on 28 December 2026 at 08:00 UTC, and won it back within another on the
+// 30th at 08:00. In Seoul and New York nobody traded at either hour.
+func TestAStrayTokenMovesNoMarket(t *testing.T) {
+	now := time.Date(2026, 12, 30, 23, 10, 0, 0, time.UTC)
+	line := make([]float64, 168) // until 22:00
+	for i := range line {
+		line[i] = 138 + math.Sin(float64(i))
+		if i >= 105 && i < 153 {
+			line[i] -= 13
+		}
+	}
+	left, back := time.Date(2026, 12, 28, 7, 0, 0, 0, time.UTC).Unix(), time.Date(2026, 12, 30, 8, 0, 0, 0, time.UTC).Unix()
+	if got := strayed(line, now.Truncate(time.Hour).Unix()-3600); !slices.Equal(got, []int64{left, back}) {
+		t.Fatalf("away %v, want %d to %d", got, left, back)
+	}
+	fell := slices.Clone(line)
+	for i := 153; i < len(fell); i++ { // it never came back, as after bad news
+		fell[i] -= 13
+	}
+	climbed := slices.Clone(line)
+	for i := 153; i < len(climbed); i++ { // it came back step by step, as people trade
+		climbed[i] -= 13 - min(13, float64(i-152)*2)
+	}
+	for name, l := range map[string][]float64{"a fall": fell, "a climb": climbed, "missing hours": line[20:], "nothing": nil, "a line of zeros": make([]float64, 168)} {
+		if got := strayed(l, 0); got != nil {
+			t.Errorf("%s counts as astray: %v", name, got)
+		}
+	}
+
+	b, at := newBoard(), now
+	ask := func(id string, line []float64) Quote {
+		t.Helper()
+		body, _ := json.Marshal([]map[string]any{{
+			"id": id, "current_price": 135.5, "high_24h": 139.1, "low_24h": 124.8, "last_updated": at.Format(time.RFC3339),
+			"price_change_percentage_24h_in_currency": 8.1, "price_change_percentage_7d_in_currency": -2.3, "price_change_percentage_30d_in_currency": -6.4,
+			"sparkline_in_7d": map[string]any{"price": line},
+		}})
+		r, err := b.parseGecko(body, &Env{Now: func() time.Time { return at }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return quotes(t, r)[instruments[slices.IndexFunc(instruments, func(x instrument) bool { return x.gecko == id })].id]
+	}
+	const korea = "ishares-msci-south-korea-etf-ondo-tokenized"
+	told := func(q Quote) [4]bool { return [4]bool{q.Day != nil, q.Week != nil, q.Month != nil, q.High > 0} }
+	if q := ask(korea, line); told(q) != [4]bool{false, true, true, false} || q.Price != 135.5 {
+		t.Errorf("on the day it came back: %+v", q)
+	}
+	flat := slices.Repeat([]float64{138}, 168)
+	for _, c := range []struct {
+		after time.Duration
+		want  [4]bool
+	}{ // each change is left out as long as it would begin while the token was away
+		{24 * time.Hour, [4]bool{true, true, true, true}},
+		{5 * 24 * time.Hour, [4]bool{true, false, true, true}},
+		{8 * 24 * time.Hour, [4]bool{true, true, true, true}},
+		{28 * 24 * time.Hour, [4]bool{true, true, false, true}},
+		{33 * 24 * time.Hour, [4]bool{true, true, true, true}},
+	} {
+		at = now.Add(c.after)
+		if q := ask(korea, flat); told(q) != c.want {
+			t.Errorf("after %v: %v, want %v", c.after, told(q), c.want)
+		}
+	}
+	at = now
+	if q := ask("bitcoin", line); told(q) != [4]bool{true, true, true, true} {
+		t.Errorf("a coin that follows nothing: %+v", q)
+	}
+}
+
 func TestKrakenStream(t *testing.T) {
 	b := newBoard()
 	at1000 := &Env{Now: func() time.Time { return time.Unix(1000, 0) }}

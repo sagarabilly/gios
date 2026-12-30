@@ -399,6 +399,15 @@ func TestHeadlinesAreNews(t *testing.T) {
 	if err != nil || len(ev) != 2 || ev[0].Title != "Another train derails" || ev[1].Title != "Newly promoted club wins" {
 		t.Fatalf("%v, %d stories", err, len(ev))
 	}
+	for title, no := range map[string]bool{
+		"(EDITORIAL from Korea Herald on Dec. 31)": true, "Trump’s Cuba strikes: A dangerous violation of sovereignty | The Hindu Editorial": true, "Today in Korean history": true, "Yonhap News Summary": true,
+		"Top headlines in major S. Korean newspapers": true, "Morning news brief": true, "Daily Quiz: On the Cuban revolution": true, "Can you get 10/10 in our last history quiz for 2026?": true,
+		"Special counsel quizzes ex-NEC chief over alleged fund misuse": false, "Peter Obi, PREMIUM TIMES and the test of Editorial Independence": false, "Trump set to sign bill seeking AI chip curbs on China: What we know": false,
+	} {
+		if filler.MatchString(title) != no {
+			t.Errorf("%q: filler %v", title, !no)
+		}
+	}
 }
 
 // TestSilentNewsroomIsNamed: a feed that answers with nothing for years must not go unnoticed.

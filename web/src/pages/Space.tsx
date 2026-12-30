@@ -1,7 +1,7 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js'
 import type { Dsn, Launch, Series } from '../lib/types'
 import { ago, clock, compass, localDay, num, plural, span, stamp, utc, utcDay, xrayClass } from '../lib/fmt'
-import { moon, moonPath, nextMoon, nextPass, timed, type Pass } from '../lib/heavens'
+import { moon, moonPath, nextMoon, nextPass, sunspots, timed, type Pass } from '../lib/heavens'
 import { homeCity } from '../lib/home'
 import { AMBER, INK, MAGENTA, RED } from '../lib/theme'
 import { asleep, beat, binary, chooseEvent, data, dataAt, events, fed, get, none, now, rev, stale } from '../state'
@@ -227,20 +227,17 @@ const sentence = (s: string) => {
 
 /** The sun right now, with its active regions numbered. */
 function Sun(p: { regions: Region[]; at: number }) {
-  // The solar disc fills 0.8 of the picture's half-width in these images.
-  const R = 92 * 0.795
   return (
     <figure style={{ position: 'relative', width: '184px' }}>
       <div style={{ position: 'relative', width: '184px', height: '184px' }}>
         <Show when={p.at} fallback={<div style={{ width: '184px', height: '184px', 'border-radius': '50%', border: '1px solid var(--line)' }} />}>
           <img src={`/api/blob/sun?at=${p.at}`} width="184" height="184" alt="The sun in extreme ultraviolet light" style={{ display: 'block', 'border-radius': '3px' }} />
         </Show>
-        <svg width="184" height="184" style={{ position: 'absolute', inset: 0 }} aria-hidden="true">
-          <For each={p.regions.filter((r) => r.latitude != null && r.longitude != null && Math.abs(r.longitude) < 80)}>{(r) => {
-            const la = (r.latitude! * Math.PI) / 180, lo = (r.longitude! * Math.PI) / 180
-            const x = 92 + R * Math.cos(la) * Math.sin(lo), y = 92 - R * Math.sin(la)
-            return <g><circle cx={x} cy={y} r="9" fill="none" stroke="#4fdcff" stroke-width="1.3" /><text x={x} y={y - 13} text-anchor="middle" style={{ font: '10px var(--num)', fill: '#e9eff3', 'paint-order': 'stroke', stroke: '#000', 'stroke-width': '3px' }}>{r.region}</text></g>
-          }}</For>
+        <svg width="184" height="184" viewBox="-92 -92 184 184" style={{ position: 'absolute', inset: 0 }} aria-hidden="true">
+          {/* The solar disc fills 0.8 of the picture's half-width in these images. */}
+          <For each={sunspots(p.regions, 92 * 0.795, 92)}>{(g) => (
+            <g><circle cx={g.x} cy={g.y} r="9" fill="none" stroke="#4fdcff" stroke-width="1.3" /><text x={g.tx} y={g.ty + 3.5} text-anchor="middle" style={{ font: '10px var(--num)', fill: '#e9eff3', 'paint-order': 'stroke', stroke: '#000', 'stroke-width': '3px' }}>{g.n}</text></g>
+          )}</For>
         </svg>
       </div>
       <figcaption class="note" style={{ 'font-size': '11px' }}>NASA SDO, {p.at ? `${stamp(p.at)}` : 'waiting'}</figcaption>

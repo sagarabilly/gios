@@ -103,7 +103,8 @@ vec3 dress(vec3 ground, vec3 n, vec2 uv, vec2 dx, vec2 dy, vec3 view, float phot
   }
   if (uAuroraOn > 0.0) {
     float a = texture2D(uAurora, vec2(fract(uv.x + 0.5), 1.0 - uv.y)).r * 2.55; // chance, 0 to 1
-    c = lay(c, uAuroraInk, smoothstep(0.02, 0.55, a) * uAuroraOn * mix(0.75, 0.16, day));
+    float far = mix(0.25, 1.0, smoothstep(0.1, 1.2, uAlt)); // up close it would paint over the map
+    c = lay(c, uAuroraInk, smoothstep(0.02, 0.55, a) * uAuroraOn * mix(0.75, 0.16, day) * far);
   }
   if (uShadeOn > 0.0) {
     vec4 s = shading(uv);

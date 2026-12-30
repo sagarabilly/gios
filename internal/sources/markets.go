@@ -152,7 +152,8 @@ type Quote struct {
 	Thin  bool      `json:"thin,omitempty"` // hardly anyone is trading it now
 	Shut  bool      `json:"shut,omitempty"` // its market is closed
 	Src   string    `json:"src"`
-	Spark []float64 `json:"s,omitempty"` // the past week
+	Spark []float64 `json:"s,omitempty"`    // the past week
+	Away  []int64   `json:"away,omitempty"` // from when to when a token had left the price it follows
 }
 
 // Tick is a price that has just moved: identifier, price, percent over a day.
@@ -324,6 +325,43 @@ func geckoURL() string {
 	return gecko + "/coins/markets?vs_currency=usd&per_page=250&sparkline=true&price_change_percentage=24h%2C7d%2C30d&ids=" + url.QueryEscape(strings.Join(ids, ","))
 }
 
+// strayed finds when the price of a token had left that of its share or fund:
+// it leapt by more than 5 % within an hour, and later leapt back to where it had
+// been. That of a Korean fund did so in December 2026, both times at an hour when
+// no exchange was open. The line has a price for each hour of the week until end.
+func strayed(line []float64, end int64) []int64 {
+	if len(line) < 160 { // hours without a trade are missing, so nobody knows which these are
+		return nil
+	}
+	leap := func(k int) float64 {
+		if v := line[k]/line[k-1] - 1; math.Abs(v) > 0.05 {
+			return v
+		}
+		return 0
+	}
+	at := func(k int) int64 { return end - int64(len(line)-1-k)*3600 }
+	for back := len(line) - 1; back > 0; back-- {
+		if leap(back) == 0 {
+			continue
+		}
+		for left := back - 1; left > 0; left-- {
+			if v := leap(left); v*leap(back) < 0 && math.Abs(line[back]/line[left-1]-1) < math.Abs(v)/3 {
+				return []int64{at(left - 1), at(back)}
+			}
+		}
+	}
+	return nil
+}
+
+// since passes on how much a price has changed in so many days, unless it was
+// away from its share when they began.
+func (q *Quote) since(days, now int64, change *float64) *float64 {
+	if t := now - days*86400; len(q.Away) == 2 && t > q.Away[0]-2*3600 && t < q.Away[1]+2*3600 {
+		return nil
+	}
+	return change
+}
+
 func (b *board) parseGecko(body []byte, env *Env) (*Result, error) {
 	var rows []struct {
 		ID      string
@@ -349,8 +387,17 @@ func (b *board) parseGecko(body []byte, env *Env) (*Result, error) {
 			continue
 		}
 		n++
+		var away []int64
+		if g := instruments[i].group; g == "index" || g == "share" { // a coin follows nothing
+			away = strayed(r.Spark.Price, now-now%3600-3600)
+		}
 		b.set(instruments[i].id, func(q *Quote) {
-			q.Week, q.Month = r.Week, r.Month
+			if away != nil {
+				q.Away = away
+			} else if len(q.Away) == 2 && now-q.Away[1] > 32*86400 {
+				q.Away = nil
+			}
+			q.Week, q.Month = q.since(7, now, r.Week), q.since(30, now, r.Month)
 			if len(r.Spark.Price) > 1 {
 				q.Spark = thinned(r.Spark.Price, 56)
 			}
@@ -358,9 +405,11 @@ func (b *board) parseGecko(body []byte, env *Env) (*Result, error) {
 				return // the stream or the exchange knows better
 			}
 			q.Live = false
-			q.Price, q.Day, q.At, q.Src = r.Price, r.Day, unix(r.Updated), "CoinGecko"
+			q.Price, q.Day, q.At, q.Src = r.Price, q.since(1, now, r.Day), unix(r.Updated), "CoinGecko"
 			q.Thin = now-q.At > 7200
-			if r.High != nil && r.Low != nil {
+			if len(q.Away) == 2 && now-q.Away[1] < 86400 {
+				q.High, q.Low = 0, 0
+			} else if r.High != nil && r.Low != nil {
 				q.High, q.Low = *r.High, *r.Low
 			}
 		})
@@ -496,15 +545,25 @@ func listenWith(ctx context.Context, client *http.Client, address string, hello 
 					}
 				}
 			}()
+			slip := make(chan error, 1)
 			if beside != nil {
-				go beside(run, ws)
+				go func() {
+					if err := model.Guard(func() error { beside(run, ws); return nil }); err != nil {
+						slip <- err
+						ws.CloseNow()
+					}
+				}()
 			}
 			for {
 				_, body, err := ws.Read(run)
-				if err != nil {
-					return err
+				if err == nil {
+					err = model.Guard(func() error { return take(body) })
 				}
-				if err := take(body); err != nil {
+				if err != nil {
+					select {
+					case err = <-slip: // which is why the line is closed
+					default:
+					}
 					return err
 				}
 			}

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gios/internal/egress"
+	"gios/internal/model"
 )
 
 // This file is about people: who governs them, how they vote, how they live
@@ -363,7 +364,7 @@ func tables(ctx context.Context, env *Env, list []string, use func(i int, body [
 			mu.Lock()
 			defer mu.Unlock()
 			if err == nil {
-				err = use(i, r.Body)
+				err = model.Guard(func() error { return use(i, r.Body) })
 			}
 			if err != nil {
 				missed, last = missed+1, fmt.Errorf("%s: %w", t, err)

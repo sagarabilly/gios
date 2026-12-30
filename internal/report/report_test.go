@@ -330,8 +330,27 @@ func TestEachPlaceIsNamedOnce(t *testing.T) {
 	}
 }
 
-// TestTheDayIsClosed takes the desk past midnight UTC with a set clock. There
-// is nothing in the record, as on a first launch without internet.
+func TestEachCountryIsNamedOnce(t *testing.T) {
+	const sau, ecu, uk, aus = "Saudi Arabia", "Ecuador", "United Kingdom", "Australia"
+	many := []spot{}
+	for _, n := range strings.Fields("A B C D E F G H") {
+		many = append(many, spot{n, sau})
+	}
+	for want, l := range map[string][]spot{
+		"Saudi Arabia (Mecca and Tabuk)":                                  {{"Mecca", sau}, {"Tabuk", sau}, {"Mecca", sau}},
+		"Ecuador (Napo and elsewhere) and Nevada":                         {{"", ecu}, {"Napo", ecu}, {"Nevada", ""}, {"Nevada", ""}},
+		"Scotland, United Kingdom and Ecuador":                            {{"Scotland", uk}, {"", ecu}, {"", ecu}},
+		"the United Kingdom (Scotland and Wales) and Mecca, Saudi Arabia": {{"Scotland", uk}, {"Mecca", sau}, {"Wales", uk}},
+		"Saudi Arabia (A, B, C, D, E, F and 2 more places)":               many,
+		"Australia (Queensland and Western Australia)":                    {{"Queensland", aus}, {"Western Australia", aus}},
+		"Western Australia and Ecuador":                                   {{"Western Australia", aus}, {"", ecu}},
+	} {
+		if got := join(spots(l)); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
 func TestAFireBeginsASentence(t *testing.T) {
 	for title, want := range map[string]string{
 		"Fire cluster, 25 km N of Tamale, Ghana": "A fire cluster 25 km N of Tamale, Ghana,",
@@ -346,6 +365,8 @@ func TestAFireBeginsASentence(t *testing.T) {
 	}
 }
 
+// TestTheDayIsClosed takes the desk past midnight UTC with a set clock. There
+// is nothing in the record, as on a first launch without internet.
 func TestTheDayIsClosed(t *testing.T) {
 	world, err := geo.Load()
 	if err != nil {

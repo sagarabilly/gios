@@ -334,7 +334,7 @@ func gdeltHistory(span time.Duration) func(context.Context, *Env) (*Result, erro
 					r, err := env.HTTP.Get(ctx, egress.Req{URL: gdeltURL(t), Fresh: true, Timeout: 40 * time.Second})
 					var got []CodedEvent
 					if err == nil {
-						got, err = ParseGDELT(r.Body, env.Geo)
+						err = model.Guard(func() (err error) { got, err = ParseGDELT(r.Body, env.Geo); return err })
 					}
 					mu.Lock()
 					if err == nil {
@@ -449,8 +449,9 @@ var outlets = []outlet{
 // in "(2nd LD)", or its urgency.
 var marked = regexp.MustCompile(`^\((?:LEAD|\d+[a-z]{2} LD|URGENT)\) *`)
 
-// opinion is what the papers of the day think, or a page of the calendar, and no news.
-var opinion = regexp.MustCompile(`^\(EDITORIAL\b|^Today in Korean history$`)
+// filler is no news: what papers think, pages of a calendar, tables of contents
+// and quizzes. (To quiz somebody is news, as it means to question them.)
+var filler = regexp.MustCompile(`(?i)^\(editorial\b|\| the hindu editorial$|^today in korean history$|^yonhap news summary$|^top headlines in major |^morning news brief$|\bquiz\b`)
 
 // ParseHeadlines places each story by the places its headline names. A
 // national outlet's story with no place named is filed under its own country.
@@ -471,7 +472,7 @@ func ParseHeadlines(b []byte, o outlet, env *Env) ([]*model.Event, error) {
 				}
 			}
 		}
-		if title == "" || link == "" || t < now-10*86400 || it.paid() || seen[title] || opinion.MatchString(title) {
+		if title == "" || link == "" || t < now-10*86400 || it.paid() || seen[title] || filler.MatchString(title) {
 			continue
 		}
 		seen[title] = true
@@ -507,7 +508,7 @@ func newHeadlines() func(context.Context, *Env) (*Result, error) {
 				if g.err = err; err == nil && r.NotModified {
 					g.same = true
 				} else if err == nil {
-					g.ev, g.err = ParseHeadlines(r.Body, o, env)
+					g.err = model.Guard(func() (err error) { g.ev, err = ParseHeadlines(r.Body, o, env); return err })
 				}
 			})
 		}
@@ -1038,13 +1039,17 @@ func fetchWorldBank(ctx context.Context, env *Env) (*Result, error) {
 			}
 			mu.Lock()
 			defer mu.Unlock()
+			if err == nil {
+				err = model.Guard(func() error {
+					if rows, err := parseWB(r.Body); err == nil { // otherwise the Bank has retired the table
+						t.use(rows)
+						res.Count += len(rows)
+					}
+					return nil
+				})
+			}
 			if err != nil {
 				missed, last = missed+1, err
-				return
-			}
-			if rows, err := parseWB(r.Body); err == nil { // otherwise the Bank has retired the table
-				t.use(rows)
-				res.Count += len(rows)
 			}
 		})
 	}

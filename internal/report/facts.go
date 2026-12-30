@@ -308,7 +308,7 @@ func (p *pack) warnings() {
 	all := append(p.events(model.Weather, p.now, official), p.events(model.Flood, p.now, official)...)
 	type group struct {
 		first  *event
-		places []string
+		places []spot
 		areas  float64 // counted only while every rating names a number of areas
 		why    string
 	}
@@ -340,7 +340,17 @@ func (p *pack) warnings() {
 		if g.why != e.Why {
 			g.why = "Rated severe or extreme"
 		}
-		g.places = append(g.places, the(where))
+		at := spot{name: where}
+		if c := p.env.Geo.ByISO3(e.ISO3); c != nil {
+			if where == c.Name {
+				at = spot{land: c.Name}
+			} else if part, ok := strings.CutSuffix(where, ", "+c.Name); ok {
+				at = spot{part, c.Name}
+			} else if strings.Contains(where, c.Name) { // Western Australia
+				at = spot{where, c.Name}
+			}
+		}
+		g.places = append(g.places, at)
 	}
 	sort.SliceStable(order, func(i, j int) bool {
 		a, b := order[i], order[j]
@@ -359,7 +369,7 @@ func (p *pack) warnings() {
 		if g.areas > 0 && !math.IsInf(g.areas, 0) {
 			why = fmt.Sprintf("rated severe across %.0f areas", g.areas)
 		}
-		places := g.places
+		places := spots(g.places)
 		if n := len(places) - 6; n > 0 {
 			places = append(places[:6:6], fmt.Sprintf("%d more places", n))
 		}
@@ -390,6 +400,49 @@ func (p *pack) warnings() {
 		}
 		p.add("storms", model.Advisory, false, "", []string{"WMO", "US NWS", "BMKG"}, "Severe weather warnings are in force in %s, most of them in %s.", count(len(isos), "country", "countries"), join(top))
 	}
+}
+
+// spot is a place that a warning is for, and its country if the title names it.
+type spot struct{ name, land string }
+
+// spots names the places of several warnings, and each country only once:
+// "Queensland, Australia" but "Saudi Arabia (Mecca, Tabuk and elsewhere)".
+func spots(l []spot) (out []string) {
+	parts, whole, done := map[string][]string{}, map[string]bool{}, map[string]bool{}
+	for _, x := range l {
+		if x.name == "" {
+			whole[x.land] = true
+		} else if !slices.Contains(parts[x.land], x.name) {
+			parts[x.land] = append(parts[x.land], x.name)
+		}
+	}
+	for _, x := range l {
+		if x.land == "" {
+			if !done[", "+x.name] {
+				done[", "+x.name] = true
+				out = append(out, the(x.name))
+			}
+			continue
+		}
+		if done[x.land] {
+			continue
+		}
+		done[x.land] = true
+		switch in := parts[x.land]; {
+		case len(in) == 0:
+			out = append(out, the(x.land))
+		case len(in) == 1 && !whole[x.land]:
+			out = append(out, in[0]+pick(strings.Contains(in[0], x.land), "", ", "+x.land))
+		default:
+			if n := len(in) - 6; n > 0 {
+				in = append(in[:6:6], fmt.Sprintf("%d more places", n))
+			} else if whole[x.land] {
+				in = append(in, "elsewhere")
+			}
+			out = append(out, the(x.land)+" ("+join(in)+")")
+		}
+	}
+	return out
 }
 
 func pick[T any](ok bool, a, b T) T {
@@ -481,6 +534,7 @@ func (p *pack) fires(ctx context.Context) {
 
 // air tells how the monitored cities stand by the Copernicus model.
 func (p *pack) air(cities []*sources.CityNow) {
+	cities = slices.Clone(cities) // some are taken out below, and the caller goes on with all of them
 	sort.Slice(cities, func(i, j int) bool { return val(cities[i].AQI) > val(cities[j].AQI) })
 	named := func(c *sources.CityNow) string {
 		if g := p.env.Geo.City(c.ID); g != nil {
