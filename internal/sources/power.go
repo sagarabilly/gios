@@ -48,7 +48,13 @@ type operator struct {
 	parse                            func([]byte, time.Time) ([]PowerGrid, error)     // the present first, then what else the answer holds
 	fetch                            func(context.Context, *Env) ([]PowerGrid, error) // when one address is not enough
 	late                             bool                                             // the figure is a sum, and the power stations report one after the other during the hour
+	anew                             int                                              // hours ahead of UTC of one whose table begins empty at each midnight
 	note                             string
+}
+
+// empty tells that the table of the new day may hold nothing yet.
+func (o operator) empty(now time.Time) bool {
+	return o.anew != 0 && (now.Unix()+int64(o.anew)*3600)%86400 < 90*60
 }
 
 func at(u string) func(time.Time) string { return func(time.Time) string { return u } }
@@ -586,10 +592,10 @@ var operators = []operator{
 	{id: "ca", name: "California", iso3: "USA", org: "California ISO", home: "https://www.caiso.com/todays-outlook/supply", terms: "Public data", every: 10 * time.Minute, url: at("https://www.caiso.com/outlook/current/fuelsource.csv"), parse: parseCalifornia},
 	{id: "miso", name: "US Midwest and South", iso3: "USA", org: "MISO", home: "https://www.misoenergy.org/markets-and-operations/real-time--market-data/markets-displays/", terms: "Public data", every: 10 * time.Minute, url: at("https://public-api.misoenergy.org/api/FuelMix"), parse: parseMidwest, note: "Fifteen states from Minnesota to Louisiana."},
 	{id: "tw", name: "Taiwan", iso3: "TWN", org: "Taiwan Power Company", home: "https://www.taipower.com.tw/", terms: "Taiwan open government data licence", every: 10 * time.Minute, url: at("https://service.taipower.com.tw/data/opendata/apply/file/d006001/001.json"), parse: parseTaiwan},
-	{id: "bd", name: "Bangladesh", iso3: "BGD", org: "Power Grid Bangladesh", home: "https://erp.powergrid.gov.bd/w/generations/view_generations", terms: "Public data", every: 30 * time.Minute, url: at("https://erp.powergrid.gov.bd/w/generations/view_generations"), parse: parseBangladesh},
+	{id: "bd", name: "Bangladesh", iso3: "BGD", org: "Power Grid Bangladesh", home: "https://erp.powergrid.gov.bd/w/generations/view_generations", terms: "Public data", every: 30 * time.Minute, url: at("https://erp.powergrid.gov.bd/w/generations/view_generations"), parse: parseBangladesh, anew: 6},
 	{id: "mx", name: "Mexico", iso3: "MEX", org: "CENACE", home: "https://www.cenace.gob.mx/GraficaDemanda.aspx", terms: "Public data", every: 10 * time.Minute, url: at("https://www.cenace.gob.mx/GraficaDemanda.aspx"), parse: parseMexico, note: "The operator tells how much is used, not how it is made."},
-	{id: "jp", name: "Tokyo region", iso3: "JPN", org: "TEPCO Power Grid", home: "https://www.tepco.co.jp/en/forecast/html/index-e.html", terms: "Public data, credit TEPCO", every: 10 * time.Minute, url: at("https://www.tepco.co.jp/forecast/html/images/juyo-d1-j.csv"), parse: parseTokyo, note: "The operator tells how much is used and what the sun adds."},
-	{id: "ng", name: "Nigeria", iso3: "NGA", org: "Nigerian Independent System Operator", home: "https://niggrid.org/Dashboard", terms: "Public data", every: 30 * time.Minute, url: at("https://niggrid.org/Dashboard"), parse: parseNigeria, late: true, note: "The sum of what its power stations report, once an hour."},
+	{id: "jp", name: "Tokyo region", iso3: "JPN", org: "TEPCO Power Grid", home: "https://www.tepco.co.jp/en/forecast/html/index-e.html", terms: "Public data, credit TEPCO", every: 10 * time.Minute, url: at("https://www.tepco.co.jp/forecast/html/images/juyo-d1-j.csv"), parse: parseTokyo, anew: 9, note: "The operator tells how much is used and what the sun adds."},
+	{id: "ng", name: "Nigeria", iso3: "NGA", org: "Nigerian Independent System Operator", home: "https://niggrid.org/Dashboard", terms: "Public data", every: 30 * time.Minute, url: at("https://niggrid.org/Dashboard"), parse: parseNigeria, late: true, anew: 1, note: "The sum of what its power stations report, once an hour."},
 }
 
 type grids struct {
@@ -739,6 +745,9 @@ func powerFeeds() []Source {
 				return nil, err
 			}
 			l, err := o.parse(r.Body, env.Now())
+			if err != nil && o.empty(env.Now()) {
+				return &Result{Same: true, Retry: 10 * time.Minute}, nil // the figure before stays
+			}
 			if err != nil {
 				return nil, err
 			}

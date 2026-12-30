@@ -3,8 +3,10 @@ package sources
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"fmt"
 	"math"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -89,6 +91,58 @@ func TestNigeriaIsNotCountedTooEarly(t *testing.T) {
 	}
 	if l, _ = parseNigeria(bytes.Replace(body, []byte("4,190.86 MW"), []byte("5,190.86 MW"), 1), hour.Add(time.Hour)); len(l[0].MW) != 0 || l[0].Make != 5190.86 {
 		t.Errorf("%+v", l[0])
+	}
+}
+
+// TestANewDayBeginsEmpty: the table of Nigeria's operator says "0.00 MW as
+// reported by 0 Gencos" from midnight in Lagos until the first station reports.
+// That is no fault, and at other hours it would be one.
+func TestANewDayBeginsEmpty(t *testing.T) {
+	full := string(fixture(t, "niggrid.html"))
+	bare := strings.NewReplacer(">10:00<", "><", ">4,190.86 MW<", ">0.00 MW<", ">20<", ">0<").Replace(full)
+	if bare == full || !strings.Contains(bare, ">0.00 MW<") {
+		t.Fatal("the page of midnight is not what it should be")
+	}
+	feeds := map[string]Source{}
+	for _, s := range powerFeeds() {
+		feeds[s.ID] = s
+	}
+	page, now := "", time.Time{}
+	env := testEnv()
+	env.Now = func() time.Time { return now }
+	env.HTTP = egress.New()
+	env.HTTP.HTTP = &http.Client{Transport: web(func(string) (int, string) { return 200, page })}
+	for _, host := range []string{"niggrid.org", "www.tepco.co.jp", "erp.powergrid.gov.bd", "data.elexon.co.uk"} {
+		rule := egress.Allow[host]
+		quick := rule
+		quick.Gap = 0
+		egress.Allow[host] = quick
+		defer func() { egress.Allow[host] = rule }()
+	}
+	const tokyo = "DATE,TIME,A,B,C\n2026/12/31,0:00,,,\n2026/12/31,0:05,,,\n"
+	for _, c := range []struct {
+		id, page, now string
+		waits         bool
+	}{
+		{"power-ng", bare, "2026-12-30T23:17:00Z", true},
+		{"power-ng", bare, "2026-12-31T00:29:00Z", true},
+		{"power-ng", bare, "2026-12-31T00:31:00Z", false}, // half past one in Lagos
+		{"power-ng", bare, "2026-12-30T22:59:00Z", false},
+		{"power-jp", tokyo, "2026-12-30T15:04:00Z", true},
+		{"power-jp", tokyo, "2026-12-30T17:04:00Z", false},
+		{"power-bd", "<table></table>", "2026-12-30T18:20:00Z", true},
+		{"power-bd", "<table></table>", "2026-12-30T17:20:00Z", false},
+		{"power-gb", "[]", "2026-12-31T00:05:00Z", false}, // it tells the past 24 hours, whatever the day
+	} {
+		page, now = c.page, time.Unix(unix(c.now), 0)
+		r, err := feeds[c.id].Fetch(context.Background(), env)
+		if waits := err == nil && r.Same && r.Retry == 10*time.Minute; waits != c.waits || !c.waits && err == nil {
+			t.Errorf("%s at %s: waits %v, %v", c.id, c.now, waits, err)
+		}
+	}
+	page, now = full, time.Date(2026, 12, 31, 9, 58, 0, 0, time.UTC)
+	if r, err := feeds["power-ng"].Fetch(context.Background(), env); err != nil || r.Same {
+		t.Errorf("a full table: %+v, %v", r, err)
 	}
 }
 

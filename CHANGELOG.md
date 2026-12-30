@@ -22,6 +22,7 @@ All countries of the G20 are on the list.
 - The daily report gave air quality above 500, where the scale ends. When it lists warnings, it now names each country once.
 - A token that leaves the price of its share or fund and comes back days later no longer looks like a move of the market.
 - Quizzes, editorials and summaries of the day no longer stand among the headlines.
+- Power in Nigeria, Bangladesh and Tokyo no longer counts as failing just after midnight there, while the table of the new day is still empty.
 - An error in one part, such as the report, no longer ends the whole program. GIOS notes it in the log and goes on.
 - Northern lights fade as you come closer, and the numbers of sunspots no longer cover each other.
 
