@@ -20,8 +20,8 @@ Follow any aircraft that is heard: where it came from, where it is going, when i
 
 | Ships, live | Straits, canals and ports |
 |---|---|
-| ![A cruise ship on its way to Tallinn, among cargo ships and tankers](docs/ships.webp) | ![The Strait of Hormuz on the globe, with its number of ships a day](docs/straits.webp) |
-| Cargo ships, tankers and ferries in the Baltic and off Norway as they move, with flag, size and destination. A free key adds most other coasts. | How many ships pass 28 straits and canals and call at nearly 2,000 ports, against what is usual. Here the Strait of Hormuz in December 2026: 4 ships a day instead of 89. |
+| ![A ferry on its way to Turku, among cargo ships and tankers](docs/ships.webp) | ![The Strait of Hormuz on the globe, with its number of ships a day](docs/straits.webp) |
+| Cargo ships, tankers and ferries in the Baltic and off Norway as they move, with flag, size and destination. A free key adds most other coasts. | How many ships pass 28 straits and canals and call at nearly 2,000 ports, against what is usual. Here the Strait of Hormuz in December 2026: 2 ships a day instead of 89. |
 
 ### Money and electricity
 
@@ -37,9 +37,9 @@ Follow any aircraft that is heard: where it came from, where it is going, when i
 | ![Japan with its cities, their weather and air](docs/country.webp) | ![New York with rain radar, airports and live aircraft](docs/city.webp) |
 | Alerts, emergency numbers, travel advice, measured weather, money, trade, headlines, and yearly figures with the country's rank. | Streets, rain radar for the past two hours, live aircraft, weather, air, and the nearest tide gauge. |
 
-GIOS watches 23 countries closely, with twelve cities each: the ten with the most people and all nineteen of the G20. **Up to eight others can join them:** open a country and press Watch. Here it is Norway, with a gale off its coast.
+GIOS watches 23 countries closely, with twelve cities each: the ten with the most people and all nineteen of the G20. **Up to eight others can join them:** open a country and press Watch. Here it is Norway just after midnight, with the northern lights that NOAA expects over it.
 
-![Norway with its cities, aircraft, currency, power grid and yearly figures](docs/watch.webp)
+![Norway with its cities, weather, currency, power grid, politics and trade](docs/watch.webp)
 
 | Whom to call, anywhere | Radio from around the world |
 |---|---|
@@ -184,7 +184,7 @@ Prices and traffic are left out on purpose. They react to everything, so a searc
 **It is not an emergency service.** Feeds can be late, wrong or missing. When safety is at stake, follow your local authorities.
 
 - **Emergency numbers can change.** They come from GOV.UK, the ITU, Wikidata and national pages, and were compared in December 2026. Where lists disagree, GIOS shows both.
-- **Share prices are those of tokens.** Stock exchanges sell their live prices. GIOS shows tokens that follow a share or a fund on a public market instead. They stay close to the real price while the exchange is open and can drift at night and at weekends. For countries without one there is the official share index by month, if there is any. Nothing here is advice.
+- **Share prices are those of tokens.** Stock exchanges sell their live prices. GIOS shows tokens that follow a share or a fund on a public market instead. They stay close to the real price while the exchange is open and can drift at night and at weekends. If one leaps away and back within a week, GIOS measures no change from the days between. For countries without one there is the official share index by month, if there is any. Nothing here is advice.
 - **Aircraft are heard by volunteers,** so oceans and some countries look empty. The world picture is renewed every 16 minutes, a region that you zoom in on every 10 seconds, and the aircraft you follow every 6. When no receiver hears that one, GIOS shows what either of two networks heard last, and how long ago. Where an aircraft comes from and goes to is looked up by its call sign and can be wrong.
 - **Few airports publish a free board.** Hong Kong, Taoyuan and 16 airports in Norway do. Elsewhere GIOS works out arrivals and departures from the aircraft in the air, and shows them in magenta.
 - **Ships are live only where they are published,** see [above](#optional-free-keys). Ports and straits are counted by the IMF, about a week late.
