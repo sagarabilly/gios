@@ -692,30 +692,59 @@ func sameHourMean(past []store.Point, at int64) *float64 {
 	return &m
 }
 
-func fetchCityAir(ctx context.Context, env *Env) (*Result, error) {
-	before, airports := latestCities(env), lastReports(env)
-	return airs.look(ctx, env, func(c geo.City, o *outlook, past []store.Point, res *Result) func(*CityNow) {
+// newCityAir looks at the air of the cities. Just after a start no airport may
+// have reported yet. Air so thick that one could contradict it is then left out
+// until they have, or for ten minutes, so that no start raises a false alarm.
+func newCityAir() func(context.Context, *Env) (*Result, error) {
+	var began int64         // the first look
+	var reach time.Duration // of the looks since the last one that left nothing out
+	return func(ctx context.Context, env *Env) (*Result, error) {
 		now := env.Now().Unix()
-		var norm *float64
-		if m := median(past); !math.IsNaN(m) {
-			norm = &m
+		began = cmp.Or(began, now)
+		before, airports, left := latestCities(env), lastReports(env), 0
+		wait := began + grace - now
+		if airports.speak(now) {
+			wait = 0
 		}
-		var doubt *Doubt
-		if n := before[c.ID]; n != nil {
-			doubt = n.Doubt
+		r, err := airs.look(ctx, env, func(c geo.City, o *outlook, past []store.Point, res *Result) func(*CityNow) {
+			var norm *float64
+			if m := median(past); !math.IsNaN(m) {
+				norm = &m
+			}
+			var doubt *Doubt
+			if n := before[c.ID]; n != nil {
+				doubt = n.Doubt
+			}
+			fine, all, dust := o.at(1, now, 1), o.at(2, now, 1), o.at(7, now, 0)
+			if wait > 0 && doubt == nil && murky(fine, all, dust) {
+				left++
+				return func(*CityNow) {}
+			}
+			doubt = airports.judge(c, doubt, fine, all, dust, now)
+			res.Events = append(res.Events, AirEpisodes(c, past, doubt)...)
+			return func(n *CityNow) {
+				n.AQI, n.AQNorm, n.Doubt = o.at(0, now, 0), norm, doubt
+				n.PM25, n.PM10, n.O3, n.NO2, n.SO2 = fine, all, o.at(3, now, 0), o.at(4, now, 1), o.at(5, now, 1)
+				n.CO, n.Dust, n.UV = o.at(6, now, 0), dust, o.at(8, now, 1)
+			}
+		})
+		if err != nil {
+			return nil, err
 		}
-		doubt = airports.judge(c, doubt, o.at(1, now, 1), o.at(2, now, 1), o.at(7, now, 0), now)
-		res.Events = append(res.Events, AirEpisodes(c, past, doubt)...)
-		return func(n *CityNow) {
-			n.AQI, n.AQNorm, n.Doubt = o.at(0, now, 0), norm, doubt
-			n.PM25, n.PM10, n.O3, n.NO2, n.SO2 = o.at(1, now, 1), o.at(2, now, 1), o.at(3, now, 0), o.at(4, now, 1), o.at(5, now, 1)
-			n.CO, n.Dust, n.UV = o.at(6, now, 0), o.at(7, now, 0), o.at(8, now, 1)
+		if left > 0 && r.Retry == 0 {
+			r.Retry, r.Note = time.Duration(wait)*time.Second, fmt.Sprintf("Cities with very thick air wait for the word of an airport: %d.", left)
 		}
-	})
+		r.Reach, reach = max(r.Reach, reach), 0
+		if r.Retry > 0 {
+			reach = r.Reach
+		}
+		return r, nil
+	}
 }
 
 // cityHistory gives every city a thirty-day baseline on first launch, so
-// "unusual for here" means something straight away.
+// "unusual for here" means something straight away. The spells of bad air in it
+// are found by the look at the air that follows.
 func cityHistory(ctx context.Context, env *Env) (*Result, error) {
 	res := &Result{}
 	cities := env.Geo.Cities()
@@ -727,13 +756,8 @@ func cityHistory(ctx context.Context, env *Env) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	changes, known := map[int]func(*CityNow){}, latestCities(env)
+	changes := map[int]func(*CityNow){}
 	for _, c := range cities {
-		var doubt *Doubt
-		if n := known[c.ID]; n != nil {
-			doubt = n.Doubt
-		}
-		res.Events = append(res.Events, AirEpisodes(c, air[c.ID], doubt)...)
 		changes[c.ID] = func(n *CityNow) { n.compare(temp[c.ID], air[c.ID]) }
 	}
 	res.Count = len(res.Samples)

@@ -1159,7 +1159,7 @@ func TestCityWeather(t *testing.T) {
 	}
 	clock = clock.Add(25 * time.Minute)
 	visit("a new country", fetchCityWeather, 12, 12)
-	all, _ = visit("the air of all", fetchCityAir, 288, 12)
+	all, _ = visit("the air of all", newCityAir(), 288, 12)
 	if c := all[kl]; c == nil || *c.Temp != 25.4 || c.Norm == nil || *c.Norm != 25.5 || *c.Day != 0 || *c.AQI != 92 || c.AQNorm == nil {
 		t.Errorf("at 10:45 Kuala Lumpur has %+v", c)
 	}
@@ -1247,7 +1247,7 @@ func TestCountriesOfANewRelease(t *testing.T) {
 	if err := env.Store.PutSamples(old); err != nil {
 		t.Fatal(err)
 	}
-	r, err := fetchCityAir(context.Background(), env)
+	r, err := newCityAir()(context.Background(), env)
 	if err != nil || m.present != 276 || m.month != 132 || r.Count != 276 {
 		t.Errorf("asked for %d and the month of %d, %v", m.present, m.month, err)
 	}

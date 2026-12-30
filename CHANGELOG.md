@@ -9,7 +9,7 @@ All countries of the G20 are on the list.
 - Headlines from 24 newsrooms instead of 16. New are Anadolu Agency, ANSA, the Buenos Aires Times, CBC, RFI, SABC News, the Saudi Gazette and Yonhap, and the pages of the BBC and Deutsche Welle about their own countries.
 - 21 more checked radio stations, so that every country on the list has its own.
 - The weather and air of the cities need half as many requests. GIOS keeps the coming hours of every city and asks about each one every second time.
-- **Air that an airport contradicts:** if an airport nearby sees much further than the dust or smoke of the air model would allow, GIOS shows a question mark, says why, and raises no alarm. In December 2026 the model had Riyadh in thick dust for weeks, while its airport saw ten kilometres and more.
+- **Air that an airport contradicts:** if an airport nearby sees much further than the dust or smoke of the air model would allow, GIOS shows a question mark, says why, and raises no alarm. In December 2026 the model had Riyadh in thick dust for weeks, while its airport saw ten kilometres and more. Just after a start GIOS waits for the word of the airports, ten minutes at most, before it raises an alarm about such air.
 - Parliaments whose members are appointed are told apart from those that are elected.
 
 ### Corrected
@@ -23,6 +23,7 @@ All countries of the G20 are on the list.
 - A token that leaves the price of its share or fund and comes back days later no longer looks like a move of the market.
 - Quizzes, editorials and summaries of the day no longer stand among the headlines.
 - Power in Nigeria, Bangladesh and Tokyo no longer counts as failing just after midnight there, while the table of the new day is still empty.
+- If a feed first answered after the download of its history was done, as can happen on a first launch, the statistics left that history out.
 - An error in one part, such as the report, no longer ends the whole program. GIOS notes it in the log and goes on.
 - Northern lights fade as you come closer, and the numbers of sunspots no longer cover each other.
 

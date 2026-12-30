@@ -112,13 +112,7 @@ func TestANewDayBeginsEmpty(t *testing.T) {
 	env.Now = func() time.Time { return now }
 	env.HTTP = egress.New()
 	env.HTTP.HTTP = &http.Client{Transport: web(func(string) (int, string) { return 200, page })}
-	for _, host := range []string{"niggrid.org", "www.tepco.co.jp", "erp.powergrid.gov.bd", "data.elexon.co.uk"} {
-		rule := egress.Allow[host]
-		quick := rule
-		quick.Gap = 0
-		egress.Allow[host] = quick
-		defer func() { egress.Allow[host] = rule }()
-	}
+	hurry(t, "niggrid.org", "www.tepco.co.jp", "erp.powergrid.gov.bd", "data.elexon.co.uk")
 	const tokyo = "DATE,TIME,A,B,C\n2026/12/31,0:00,,,\n2026/12/31,0:05,,,\n"
 	for _, c := range []struct {
 		id, page, now string

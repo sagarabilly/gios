@@ -345,6 +345,17 @@ func TestCoverageBooks(t *testing.T) {
 	if since() != 720+6*24 || r.hole(past) {
 		t.Errorf("after a gap that was filled: %d h, history needed %v", since(), r.hole(past))
 	}
+	for late, want := range map[int64]int64{60: 720, 6 * day: 72} { // the history is there before the feed answers for the first time
+		r = newRig(t)
+		r.done(past)
+		r.persist()
+		r.clock += late
+		r.open()
+		r.done(live)
+		if since() != want || r.hole(past) != (want == 72) {
+			t.Errorf("first answer %d s after the history: %d h, needed %v", late, since(), r.hole(past))
+		}
+	}
 }
 
 // TestAdvisoriesBecomeATrack: the hurricane centre only gives the current
@@ -472,6 +483,33 @@ func TestOneBrokenAnswerIsNoAlarm(t *testing.T) {
 	}
 	if a, b, c := patience(time.Minute, 1), patience(time.Minute, 2), patience(time.Minute, 20); a != 30*time.Second || b != 2*time.Minute || c != time.Hour {
 		t.Errorf("waits %v, %v, %v", a, b, c)
+	}
+}
+
+// TestOneFeedRunsAnother: always, or because of what one answer says.
+func TestOneFeedRunsAnother(t *testing.T) {
+	r := newRig(t)
+	then := ""
+	answer := func(context.Context, *sources.Env) (*sources.Result, error) { return &sources.Result{Then: then}, nil }
+	list := []sources.Source{{ID: "a", Every: time.Minute, Fetch: answer}, {ID: "b", Every: time.Minute, Then: "c", Fetch: answer}, {ID: "c", Every: time.Minute}}
+	r.enrol(list)
+	for _, c := range []struct {
+		runs       int
+		says, want string
+	}{{0, "", ""}, {0, "c", "c"}, {0, "nobody", ""}, {1, "", "c"}} {
+		then = c.says
+		r.fetch(context.Background(), &list[c.runs])
+		woken := ""
+		for id, w := range r.wake {
+			select {
+			case <-w:
+				woken += id
+			default:
+			}
+		}
+		if woken != c.want {
+			t.Errorf("%s says %q: %q runs, want %q", list[c.runs].ID, c.says, woken, c.want)
+		}
 	}
 }
 

@@ -65,13 +65,12 @@ func all() []Source {
 		{ID: "bmkgw", Feeds: []string{"bmkgw"}, Snapshot: true, Name: "Indonesia weather warnings", Org: "BMKG Indonesia", Class: "official", Home: "https://www.bmkg.go.id/", Terms: "Open data, credit BMKG", Every: 10 * minute,
 			Fetch: simple("https://www.bmkg.go.id/alerts/nowcast/id", ParseBMKGWarn)},
 		{ID: "openmeteo", Name: "City weather", Org: "Open-Meteo", Class: "open", Home: "https://open-meteo.com/", Terms: "CC BY 4.0, non-commercial", Every: skies.every, Rev: 1, Fetch: fetchCityWeather},
-		{ID: "openmeteo-air", Feeds: []string{"aqi"}, Look: time.Hour, Name: "City air quality", Org: "Open-Meteo / Copernicus CAMS", Class: "open", Home: "https://open-meteo.com/", Terms: "CC BY 4.0, non-commercial", Every: airs.every, Rev: 1, Fetch: fetchCityAir},
+		{ID: "openmeteo-air", Feeds: []string{"aqi"}, Look: time.Hour, Name: "City air quality", Org: "Open-Meteo / Copernicus CAMS", Class: "open", Home: "https://open-meteo.com/", Terms: "CC BY 4.0, non-commercial", Every: airs.every, Rev: 1, Fetch: newCityAir()},
 		{ID: "gfs", Name: "Global weather model", Org: "NOAA GFS via University of Hawaii", Class: "official", Home: "https://www.pacioos.hawaii.edu/", Terms: "Free to use", Every: 3 * time.Hour, Fetch: fetchGFS},
 		{ID: "clouds", Name: "Global cloud mosaic", Org: "NOAA nowCOAST", Class: "official", Home: "https://nowcoast.noaa.gov/", Terms: "Public domain", Every: 60 * minute, Fetch: fetchClouds},
 
 		// Flying and the sea
-		{ID: "metar", Name: "Airport weather reports", Org: "NOAA Aviation Weather Center", Class: "official", Home: "https://aviationweather.gov/", Terms: "Public domain", Every: 15 * minute, Demand: true,
-			Fetch: simple(awc+"/data/cache/metars.cache.csv.gz", ParseMETAR)},
+		{ID: "metar", Name: "Airport weather reports", Org: "NOAA Aviation Weather Center", Class: "official", Home: "https://aviationweather.gov/", Terms: "Public domain", Every: 15 * minute, Demand: true, Fetch: fetchReports},
 		{ID: "stations", Name: "Airport names", Org: "NOAA Aviation Weather Center", Class: "official", Home: "https://aviationweather.gov/", Terms: "Public domain", Every: 14 * days,
 			Fetch: simple(awc+"/data/cache/stations.cache.json.gz", ParseStations)},
 		{ID: "sigmet", Name: "Warnings to aircraft", Org: "NOAA Aviation Weather Center, for every state", Class: "official", Home: "https://aviationweather.gov/gfa/#sigmet", Terms: "Public domain", Every: 10 * minute, Demand: true, Fetch: fetchSigmets},
@@ -144,7 +143,7 @@ func all() []Source {
 		// some of these claim a day less than they fetch.
 		Source{ID: "usgs-year", Feeds: []string{"usgs"}, Look: 365 * days, Name: "Earthquakes, past year", Org: "US Geological Survey", Class: "official", Home: "https://earthquake.usgs.gov/", Terms: "Public domain", Once: true, Fetch: usgsHistory},
 		Source{ID: "kp-year", Feeds: []string{"kp"}, Look: 365 * days, Name: "Geomagnetic index, past year", Org: "GFZ Potsdam", Class: "academic", Home: "https://kp.gfz.de/", Terms: "CC BY 4.0", Once: true, Fetch: kpHistory},
-		Source{ID: "city-month", Feeds: []string{"aqi"}, Look: 29 * days, Name: "City baselines, past month", Org: "Open-Meteo", Class: "open", Home: "https://open-meteo.com/", Terms: "CC BY 4.0, non-commercial", Once: true, Fetch: cityHistory},
+		Source{ID: "city-month", Feeds: []string{"aqi"}, Look: 29 * days, Then: "openmeteo-air", Name: "City baselines, past month", Org: "Open-Meteo", Class: "open", Home: "https://open-meteo.com/", Terms: "CC BY 4.0, non-commercial", Once: true, Fetch: cityHistory},
 		Source{ID: "ioda-month", Feeds: []string{"ioda"}, Look: 34 * days, Name: "Internet outages, past month", Org: "IODA, Georgia Tech", Class: "academic", Home: "https://ioda.inetintel.cc.gatech.edu/", Terms: "Research and personal use", Once: true, Fetch: fetchIODA(35)},
 		Source{ID: "gdelt-week", Feeds: []string{"gdelt"}, Look: 7 * days, Name: "Coded news events, past week", Org: "The GDELT Project", Class: "academic", Home: "https://www.gdeltproject.org/", Terms: "Free to use, credit GDELT", Once: true, Rev: newsRule, Fetch: gdeltHistory(7 * days)},
 		Source{ID: "gdacs-year", Feeds: []string{"gdacs"}, Look: 364 * days, Name: "Disaster alerts, past year", Org: "United Nations / European Commission", Class: "official", Home: "https://www.gdacs.org/", Terms: "Free to use, credit GDACS", Once: true,

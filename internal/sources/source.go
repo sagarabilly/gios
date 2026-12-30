@@ -66,6 +66,7 @@ type Result struct {
 	Grid    *Grid
 	Ticks   []Tick        // prices that have just moved
 	Retry   time.Duration // part of it was missing: ask again this soon
+	Then    string        // source to rerun now, because of this answer
 	Reach   time.Duration // how far back it has no holes, if that is further than the source's Look
 }
 

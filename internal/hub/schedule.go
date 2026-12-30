@@ -426,8 +426,8 @@ func (h *Hub) fetch(ctx context.Context, s *sources.Source) (fails int, retry ti
 		}
 	})
 	h.delivered(s, r, changed, time.Duration(took)*time.Millisecond, fails)
-	if s.Then != "" {
-		poke(h.wake[s.Then])
+	if then := cmp.Or(r.Then, s.Then); then != "" {
+		poke(h.wake[then])
 	}
 	return 0, r.Retry
 }
@@ -439,10 +439,13 @@ func (h *Hub) succeeded(s *sources.Source, look time.Duration) {
 	now := h.now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	last := cmp.Or(h.runs[s.ID], h.before[s.ID])
 	from := now - int64(look.Seconds())
 	for _, f := range s.Feeds {
 		at, known := h.since[f]
+		// Until when it was complete, thanks to this feed or to the download of
+		// its history, which may be there before the feed answers for the first time.
+		last := max(h.runs[s.ID], h.before[s.ID], h.runs["upto:"+f])
+		h.runs["upto:"+f] = now
 		switch {
 		case s.Once: // a backfill reaches back from now without holes
 			if !known || from < at {
