@@ -48,5 +48,8 @@ test('links between the documents lead somewhere', () => {
     for (const m of read(d).matchAll(/\]\((?!https?:|#|\.\.\/\.\.\/)([^)#\s]+)/g)) {
       expect(existsSync(new URL(m[1], new URL(`../../${d}`, import.meta.url))), `${d} links to ${m[1]}`).toBe(true)
     }
+    // GitHub makes the address of a heading from its words.
+    const heads = [...read(d).matchAll(/^#+ (.+)$/gm)].map((m) => m[1].toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replaceAll(' ', '-'))
+    for (const m of read(d).matchAll(/\]\(#([^)\s]+)\)/g)) expect(heads, `${d} links to a heading that is not there`).toContain(m[1])
   }
 })

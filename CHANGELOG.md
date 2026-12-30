@@ -1,5 +1,26 @@
 # Changelog
 
+## 4.2.0 (31 December 2026)
+
+All countries of the G20 are on the list.
+
+- **Eleven more countries from the start:** Argentina, Australia, Canada, France, Germany, Italy, Saudi Arabia, South Africa, South Korea, Turkey and the United Kingdom. With the ten most populous countries, Mexico and Japan that makes 23, each with twelve cities. Eight others can still join them.
+- The list shows all of them, the ten most populous or the G20, and each heading sorts it.
+- Headlines from 24 newsrooms instead of 16. New are Anadolu Agency, ANSA, the Buenos Aires Times, CBC, RFI, SABC News, the Saudi Gazette and Yonhap, and the pages of the BBC and Deutsche Welle about their own countries.
+- 21 more checked radio stations, so that every country on the list has its own.
+- The weather and air of the cities need half as many requests. GIOS keeps the coming hours of every city and asks about each one every second time.
+- **Air that an airport contradicts:** if an airport nearby sees much further than the dust or smoke of the air model would allow, GIOS shows a question mark, says why, and raises no alarm. In December 2026 the model had Riyadh in thick dust for weeks, while its airport saw ten kilometres and more.
+- Parliaments whose members are appointed are told apart from those that are elected.
+
+### Corrected
+
+- Rain in the cities was that of the last 15 minutes, although it was shown as millimetres in an hour.
+- Official warnings of the United Kingdom never appeared, some of China stood in the wrong province, and those of Argentina were counted several times.
+- Adding a country with a single city, such as Singapore, could stop the weather of all cities.
+- Headlines are now also placed by words such as "Cuban" or "S. Korea", and "US$" no longer counts as the United States.
+- Some parliaments had broken names, such as Russia's, or were houses that no longer exist. The parties in Mexico's were missing. Many names of parties are now written out.
+- The daily report gave air quality above 500, where the scale ends.
+
 ## 4.1.0 (29 December 2026)
 
 Settings of its own, and more room along the edge.

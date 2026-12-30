@@ -75,7 +75,7 @@ This list is written by `tools/sources.mjs` from the running program. The same l
 | [Our World in Data](https://ourworldindata.org/) | How people live, eat, work and believe (every 7 days) | CC BY 4.0 |
 | [Panama Canal Authority, German Waterways Administration, US Geological Survey](https://pancanal.com/en/) | Water levels that freight depends on (every 3 hours) | Public data |
 | [Power Grid Bangladesh](https://erp.powergrid.gov.bd/w/generations/view_generations) | Electricity: Bangladesh (every 30 minutes) | Public data |
-| Public broadcasters and newspapers | Headlines from 16 newsrooms (every 10 minutes) | Headline and link only |
+| Public broadcasters and newspapers | Headlines from 24 newsrooms (every 10 minutes) | Headline and link only |
 | [RTE](https://www.rte-france.com/en/eco2mix) | Electricity: France (every 15 minutes) | Etalab open licence |
 | [Smithsonian Global Volcanism Program](https://volcano.si.edu/) | Every volcano of the last 12,000 years (every 30 days) | Credit Global Volcanism Program |
 | [Smithsonian Institution / USGS](https://volcano.si.edu/) | Weekly volcanic activity (every 6 hours) | Credit Global Volcanism Program |

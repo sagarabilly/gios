@@ -37,14 +37,14 @@ Follow any aircraft that is heard: where it came from, where it is going, when i
 | ![Japan with its cities, their weather and air](docs/country.webp) | ![New York with rain radar, airports and live aircraft](docs/city.webp) |
 | Alerts, emergency numbers, travel advice, measured weather, money, trade, headlines, and yearly figures with the country's rank. | Streets, rain radar for the past two hours, live aircraft, weather, air, and the nearest tide gauge. |
 
-GIOS watches the 12 countries with the most people closely, with 12 cities each. **Up to eight others can join them:** open a country and press Watch. Here it is Norway, with a gale off its coast.
+GIOS watches 23 countries closely, with twelve cities each: the ten with the most people and all nineteen of the G20. **Up to eight others can join them:** open a country and press Watch. Here it is Norway, with a gale off its coast.
 
 ![Norway with its cities, aircraft, currency, power grid and yearly figures](docs/watch.webp)
 
 | Whom to call, anywhere | Radio from around the world |
 |---|---|
 | ![Emergency numbers and travel advice for Japan](docs/safety.webp) | ![The list of radio stations](docs/radio.webp) |
-| Emergency numbers for 229 countries and territories, compared across official lists, with travel advice and holidays. | 45 checked public stations, and a community directory for every other country. It keeps playing while you look around. |
+| Emergency numbers for 229 countries and territories, compared across official lists, with travel advice and holidays. | 66 checked stations, most of them public, and a community directory for every other country. It keeps playing while you look around. |
 
 ### What countries are like
 
@@ -130,7 +130,7 @@ It fetches llama.cpp and Qwen3-4B, both free and open source, about 2.5 GB, and 
 | Key | Page | What is there |
 |---|---|---|
 | `1` | Overview | Every instrument at a glance, for the world, a country or a city |
-| `2` | Alerts | What needs attention, the latest events, headlines from 16 newsrooms |
+| `2` | Alerts | What needs attention, the latest events, headlines from 24 newsrooms |
 | `3` | Links | Relationships between events, and how they were tested |
 | `4` | Seismic | Earthquakes, tsunami bulletins, volcanoes and their cameras |
 | `5` | Weather | Cyclones with their forecast tracks, floods, droughts, warnings, seas |
@@ -187,9 +187,9 @@ Prices and traffic are left out on purpose. They react to everything, so a searc
 - **Share prices are those of tokens.** Stock exchanges sell their live prices. GIOS shows tokens that follow a share or a fund on a public market instead. They stay close to the real price while the exchange is open and can drift at night and at weekends. For countries without one there is the official share index by month, if there is any. Nothing here is advice.
 - **Aircraft are heard by volunteers,** so oceans and some countries look empty. The world picture is renewed every 16 minutes, a region that you zoom in on every 10 seconds, and the aircraft you follow every 6. When no receiver hears that one, GIOS shows what either of two networks heard last, and how long ago. Where an aircraft comes from and goes to is looked up by its call sign and can be wrong.
 - **Few airports publish a free board.** Hong Kong, Taoyuan and 16 airports in Norway do. Elsewhere GIOS works out arrivals and departures from the aircraft in the air, and shows them in magenta.
-- **Ships are live only where they are published,** see [above](#optional-ships-on-most-coasts). Ports and straits are counted by the IMF, about a week late.
-- **Weather warnings are uneven.** So far none has come from India, Pakistan, Nigeria, Brazil, Bangladesh, Ethiopia or Japan through the worldwide feed GIOS uses. The country view says so.
-- **Air quality** comes from a global model, not from sensors in the street.
+- **Ships are live only where they are published,** see [above](#optional-free-keys). Ports and straits are counted by the IMF, about a week late.
+- **Weather warnings are uneven.** So far none has come from India, Pakistan, Nigeria, Brazil, Bangladesh, Ethiopia, Japan, Turkey or South Africa through the worldwide feed GIOS uses. The country view says so.
+- **Air quality** comes from a global model, not from sensors in the street. The model can be far off about desert dust. Where an airport nearby sees much further than such air would allow, GIOS shows a question mark instead of the figure and raises no alarm.
 - **Civil unrest** is coded by software from news text and can be misplaced or wrong. That software likes to put a war where somebody speaks about it, so GIOS counts violence in a capital only if it was aimed at that country. It never rises above the lowest alert level.
 - **Rain radar** covers only some regions, and an empty picture does not prove a dry sky.
 - **Some questions about relationships** need weeks or months of record before they can be answered.

@@ -33,6 +33,8 @@ cd web && npm ci && npx vite
 
 **A new feed.** Add its host to the list in `internal/egress/egress.go` with a pace and a daily limit, write the parser in `internal/sources` with a shortened sample in `testdata` and a test, and register it in `registry.go` or in the list at the end of its own file. Then run `node tools/sources.mjs` against the running program to update `docs/sources.md`.
 
+**A country on the list.** Add its code to `Theatres` in `internal/geo/geo.go` and the names of twelve cities to `THEATRES` in `tools/prep-geo.mjs`, then run that script. Give it a radio station and, if there is one, a newsroom in `internal/sources/society.go`. Its cities ask Open-Meteo about 220 times a day, and all countries together have to stay below 10,000.
+
 **A radio station.** Edit `internal/radio/stations.json`. Take the address from the broadcaster's own player, then run `node tools/listen.mjs`, which presses play on every station and lists those that stay silent.
 
 **An emergency number.** Edit `tools/numbers-checked.json`, name the official page, then run `node tools/prep-numbers.mjs <cache folder>`. Do not edit `internal/safety/numbers.json` itself, as it is generated.
