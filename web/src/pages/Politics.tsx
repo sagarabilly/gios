@@ -39,7 +39,7 @@ function World() {
   const [ahead, setAhead] = createSignal<number>(12)
   const next = createMemo(() => {
     const end = new Date((now() + ahead() * 30.44 * 86400) * 1000).toISOString().slice(0, 10)
-    return (elections() ?? []).filter((e) => e.next && e.next >= today() && e.next <= end).sort((a, b) => a.next!.localeCompare(b.next!) || countryName(a.iso3).localeCompare(countryName(b.iso3)))
+    return (elections() ?? []).filter((e) => !e.named && e.next && e.next >= today() && e.next <= end).sort((a, b) => a.next!.localeCompare(b.next!) || countryName(a.iso3).localeCompare(countryName(b.iso3)))
   })
   return (
     <>
@@ -113,9 +113,9 @@ function Country(p: { iso: string }) {
         <h3>Parliament</h3>
         <For each={chambers()} fallback={<p class="note">{absent('The Inter-Parliamentary Union lists no elected parliament.', 'elections')}</p>}>{(e) => (
           <div class="ballot">
-            <div class="kv"><span><b>{e.chamber || 'Parliament'}</b></span><span>elected {utcDay(dayAt(e.day), true)}{e.early ? ', early' : ''}</span></div>
-            <Show when={e.by?.length} fallback={<p class="note">How the seats are shared is not told.</p>}><Seats e={e} /></Show>
-            <div class="dim">{[e.seats && `${plural(e.seats, 'seat')}${e.part ? ' of this chamber were at stake' : ''}`, e.turnout && `${num(e.turnout, 1)}% voted`, e.women && `${num(e.women, 1)}% of members are women`, e.next && `next ${due(e.next)}`].filter(Boolean).join(', ')}</div>
+            <div class="kv"><span><b>{e.chamber || 'Parliament'}</b></span><span>{e.named ? 'appointed' : 'elected'} {utcDay(dayAt(e.day), true)}{e.early ? ', early' : ''}</span></div>
+            <Show when={e.by?.length} fallback={<p class="note">{e.named ? 'Its members are appointed. The people do not vote for them.' : 'How the seats are shared is not told.'}</p>}><Seats e={e} /></Show>
+            <div class="dim">{[e.seats && `${plural(e.seats, 'seat')}${e.part ? ' of this chamber were at stake' : ''}`, e.turnout && `${num(e.turnout, 1)}% voted`, e.women && `${num(e.women, 1)}% of members are women`, e.next && `next ${e.named ? 'term ' : ''}${due(e.next)}`].filter(Boolean).join(', ')}</div>
             <Show when={e.about}><p class="note">{e.about}</p></Show>
           </div>
         )}</For>

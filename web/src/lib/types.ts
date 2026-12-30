@@ -47,7 +47,7 @@ export interface Audit {
 export interface Analysis { at: number; relations: Relation[]; verdicts: Verdict[]; matrix: Cell[]; situations: Situation[]; audit: Audit }
 
 export interface City { id: number; name: string; iso3: string; admin: string; lat: number; lon: number; pop: number; elev: number; tz: string; capital?: boolean }
-export interface Theatre { id: number; iso3: string; iso2: string; name: string; short: string; region: string; lat: number; lon: number; rank: number; pop: number; cities: City[]; /** by the reader */ added?: boolean }
+export interface Theatre { id: number; iso3: string; iso2: string; name: string; short: string; region: string; lat: number; lon: number; rank: number; pop: number; cities: City[]; /** one of the G20 */ g20?: boolean; /** by the reader */ added?: boolean }
 export interface KindInfo { kind: Kind; code: string; name: string; about: string }
 /** One set of satellite pictures: how fine it gets, how often it comes and how late. */
 export interface Picture { max: number; step: '' | 'day' | 'half'; lag: number }
@@ -79,6 +79,8 @@ export type N = number | null
 export interface CityNow {
   id: number; t: number; temp: N; feels: N; rh: N; rain: N; code: N; cloud: N; press: N; wind: N; dir: N; day: N
   aqi: N; pm25: N; pm10: N; o3: N; no2: N; so2: N; co: N; dust: N; uv: N; norm: N; aqNorm: N
+  /** an airport `far` km away sees `sees` km, where the air of the model would leave `most` */
+  doubt?: { at: number; id: string; far: number; sees: number; most: number }
 }
 export interface Stats { facts: Record<string, { v: number; y: number }>; history?: [number, number][] }
 /** Aircraft of the whole world, column by column. Heights and speeds are null where a plane sends none. */
@@ -165,7 +167,7 @@ export interface Food { t: number[]; v: Record<'all' | 'meat' | 'dairy' | 'cerea
 /** Who leads a country, by Wikipedia's list and Wikidata. */
 export interface Leader { id?: string; name: string; role?: string; page?: string; since?: string; party?: string }
 export interface Heads { state?: Leader[]; gov?: Leader[]; /** whom Wikidata names instead */ other?: string[] }
-export interface Election { iso3: string; chamber: string; upper?: boolean; day: string; next?: string; seats?: number; turnout?: number; women?: number; part?: boolean; early?: boolean; by?: { p: string; n: number }[]; more?: number; about?: string }
+export interface Election { iso3: string; chamber: string; upper?: boolean; day: string; next?: string; seats?: number; turnout?: number; women?: number; part?: boolean; early?: boolean; /** nobody voted: all its members are appointed */ named?: boolean; by?: { p: string; n: number }[]; more?: number; about?: string }
 /** Figures from Our World in Data, and two facts in words. */
 export interface Living { facts: Record<string, { v: number; y: number }>; words?: Record<string, { v: string; y: number }> }
 export interface Site { id: number; name: string; lat: number; lon: number; iso3: string[]; kind: 'c' | 'n' | 'm'; year: number; danger?: boolean; about?: string }

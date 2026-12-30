@@ -35,6 +35,7 @@ type Election struct {
 	Women   float64 `json:"women,omitempty"` // percent of the seats
 	Part    bool    `json:"part,omitempty"`  // only some of the seats were at stake
 	Early   bool    `json:"early,omitempty"`
+	Named   bool    `json:"named,omitempty"` // nobody voted: all its members are appointed
 	By      []Bench `json:"by,omitempty"`
 	More    int     `json:"more,omitempty"` // parties beyond those listed
 	About   string  `json:"about,omitempty"`
@@ -64,19 +65,53 @@ var endings = map[string]bool{"new": true, "one": true, "now": true, "all": true
 
 var small = map[string]bool{"as": true, "of": true, "the": true, "and": true, "for": true, "de": true, "la": true, "du": true, "des": true, "del": true, "y": true, "et": true, "in": true, "do": true, "da": true, "e": true, "to": true, "a": true}
 
+// parties of the countries on the list whose addresses have lost too much.
+var parties = map[string]string{
+	"au-katters_australian_party": "Katter's Australian Party", "au-liberal": "Liberal Party", "au-liberalnationals": "Liberals and Nationals, joint list", "au-pauline_hansons_one_nation": "Pauline Hanson's One Nation",
+	"br-brazil_union_uni_o": "Brazil Union", "br-communist_party_brazil_pc_do_b": "Communist Party of Brazil (PCdoB)", "br-socialism_and_liberty_party_psol": "Socialism and Liberty Party (PSOL)",
+	"ca-bloc_qu__b__cois_bq": "Bloc Québécois", "ca-ndp_new_democratic_party_ndp": "New Democratic Party (NDP)",
+	"de-alternative_germany_afd": "Alternative for Germany (AfD)", "de-christian_social_union_bavaria_csu": "Christian Social Union in Bavaria (CSU)", "de-green_party": "Greens", "de-left_party_die_linke": "The Left",
+	"fr-ensemble_presidential_majority": "Ensemble, the president's majority", "fr-new-popular-front-(nfp)-ug": "New Popular Front (NFP)", "gb-sinn_fein": "Sinn Féin",
+	"in-lok-jan-shakti-party-(ram-vilas)-ljprv-002": "Lok Janshakti Party (Ram Vilas)", "in-nationalist-congress-party-party-sharadchandra-pawar-(ncpsp)": "Nationalist Congress Party (Sharadchandra Pawar)",
+	"it-action_italia_viva": "Action and Italia Viva", "it-associative_movement_italians_abroad_maie": "Associative Movement of Italians Abroad (MAIE)",
+	"it-coalition_brothers_of_italy_fdi_lega_forza_italia_us_moderates_noi_moderati_nm":                                   "Brothers of Italy, Lega, Forza Italia and Us Moderates",
+	"it-democratic_party_democratic_and_progressive_italy_dp_idp_greens_and_left_alliance_avs_europa_civic_commitment_ic": "Democratic Party, Greens and Left, More Europe and Civic Commitment",
+	"it-south_calls_north_sud_chiama_nord": "South Calls North", "it-south_tyrolean_people_s_party_patt_svp_patt": "South Tyrolean People's Party and PATT",
+	"mx-national_regeneration_movement_morena": "National Regeneration Movement (Morena)", "mx-green_party_mexico_pvem": "Ecologist Green Party of Mexico (PVEM)", "mx-ecologist_green_party_of_mexico_pvem": "Ecologist Green Party of Mexico (PVEM)",
+	"jp-nippon_ishin_no_japan_restoration_party": "Japan Innovation Party (Ishin)",
+	"pk-jamiat-ulama-e-islam-pakistan-jui-p":     "Jamiat Ulema-e-Islam (JUI)", "pk-majlis-wahdat-e-muslimeen-pakistan-mwm-(p)": "Majlis Wahdat-e-Muslimeen (MWM)",
+	"pk-pakistan-muslim-league-(zia)-pml-(z)": "Pakistan Muslim League, Zia (PML-Z)", "pk-pakistan_muslim_league_pakistanaise_n_pml_n": "Pakistan Muslim League, Nawaz (PML-N)",
+	"tr-good_pqrty_i_yi_parti": "Good Party (İYİ)", "tr-green_and_the_left_party_of_the_future_ysgp": "Party of Greens and the Left Future (YSGP)", "tr-workers_party_of_t_rkiye_ti_p": "Workers' Party of Türkiye (TİP)",
+}
+
+// counted is what the IPU adds to an address that exists already.
+var counted = regexp.MustCompile(`[_-]\d{1,3}$`)
+
 // partyName turns "jp-liberal_democratic_party_ldp" into words. The IPU keeps
 // the proper names in another table that is far too large to ask for daily.
 func partyName(s string) string {
+	if name := parties[strings.TrimRight(s, "_")]; name != "" {
+		return name
+	}
 	if len(s) > 3 && s[2] == '-' {
 		s = s[3:]
 	}
-	s = strings.TrimSuffix(strings.Replace(s, "_pdi_p", "_pdip", 1), "_uni_o") // "UNIÃO", without the letter their addresses cannot hold
-	w := strings.FieldsFunc(s, func(r rune) bool { return r == '_' || r == '-' || r == ' ' })
+	s = strings.Replace(counted.ReplaceAllString(s, ""), "_pdi_p", "_pdip", 1)
+	apart := strings.HasSuffix(s, "_") || strings.HasSuffix(s, ")") // the last word stood in brackets
+	var w []string
+	for x := range strings.FieldsFuncSeq(s, func(r rune) bool { return strings.ContainsRune("_- ()", r) }) {
+		if x == "s" && len(w) > 0 { // "people_s_party"
+			w[len(w)-1] += "'s"
+		} else {
+			w = append(w, x)
+		}
+	}
 	if len(w) == 0 {
 		return ""
 	}
 	// The last word is an abbreviation if it is made of the first letters.
 	short, last := "", w[len(w)-1]
+	plain := func(x string) bool { return !strings.ContainsAny(x, "aeiouy") }
 	if len(w) > 1 && len(last) > 1 && len(last) < 7 {
 		big, all := "", ""
 		for _, x := range w[:len(w)-1] {
@@ -85,14 +120,20 @@ func partyName(s string) string {
 				big += x[:1]
 			}
 		}
-		if last == big || last == all || last == "pdip" || !strings.ContainsAny(last, "aeiouy") || len(last) == 3 && !endings[last] { // "liberal_party_pl" is short for the name in Portuguese
+		if last == big || last == all || last == "pdip" || plain(last) || len(last) == 3 && !endings[last] { // "liberal_party_pl" is short for the name in Portuguese
 			short, w = strings.ToUpper(last), w[:len(w)-1]
 		}
 	}
+	upper := func(x string) string { r := []rune(x); return strings.ToUpper(string(r[:1])) + string(r[1:]) }
+	if apart && short == "" && len(w) > 1 && !ordinary[last] {
+		short, w = upper(last), w[:len(w)-1]
+	}
 	for i, x := range w {
-		if i == 0 || !small[x] {
-			r := []rune(x)
-			w[i] = strings.ToUpper(string(r[:1])) + string(r[1:])
+		switch {
+		case x == "uk" || len(w) == 1 && plain(x):
+			w[i] = strings.ToUpper(x)
+		case i == 0 || !small[x]:
+			w[i] = upper(x)
 		}
 	}
 	name := strings.Join(w, " ")
@@ -102,12 +143,22 @@ func partyName(s string) string {
 	return name
 }
 
+// ordinary words end the longer remarks that some names have in brackets.
+var ordinary = map[string]bool{"party": true, "parti": true, "partido": true, "movement": true, "majority": true, "alliance": true, "union": true, "front": true, "coalition": true, "democracy": true, "nord": true, "north": true, "independents": true, "society": true}
+
 var titled = regexp.MustCompile(`(?i)\s*(January|February|March|April|May|June|July|August|September|October|November|December)?\s*(19|20)\d\d\s*Elections?\s*$`)
 
 // bracket holds what the IPU adds to a name, such as "[The]", and the numbers of its notes.
 var bracket = regexp.MustCompile(`^\([^)]*\)\s*|\s*\((?:see )?notes? [\d, and]+\)|\[[^\]]*\]\s*`)
 
-// ParseElections reads the newest election of every chamber.
+// formal names of countries as the IPU puts them in front of a chamber.
+var formal = map[string]string{
+	"BRN": "Brunei Darussalam", "KOR": "Republic of Korea", "LAO": "Lao People's Democratic Republic", "MDA": "Republic of Moldova", "PRK": "Democratic People's Republic of Korea", "RUS": "Russian Federation",
+	"STP": "Sao Tome and Principe", "SYR": "Syrian Arab Republic", "TUR": "Türkiye", "TZA": "United Republic of Tanzania", "USA": "United States of America", "VNM": "Viet Nam",
+}
+
+// ParseElections reads the newest election of the lower and the upper house of
+// every parliament. Houses of a time of transition are left out once others follow.
 func ParseElections(b []byte, env *Env) (*Result, error) {
 	var d struct {
 		Data []struct {
@@ -129,7 +180,11 @@ func ParseElections(b []byte, env *Env) (*Result, error) {
 		}
 		c := env.Geo.ByISO2(chamber[:2])
 		day := date.From[:10]
-		if c == nil || day > today || latest[chamber] != nil && latest[chamber].Day >= day {
+		house := chamber
+		if len(house) > 5 {
+			house = house[:5] // "BF-LC05" follows "BF-LC04"
+		}
+		if c == nil || day > today || latest[house] != nil && latest[house].Day >= day {
 			continue
 		}
 		e := &Election{ISO3: c.ISO3, Day: day, Upper: strings.Contains(chamber, "-UC"), Next: a["expect_date_next_election"].day()}
@@ -138,27 +193,35 @@ func ParseElections(b []byte, env *Env) (*Result, error) {
 		}
 		var title struct{ En string }
 		if a["election_title"].into(&title) {
-			name := strings.TrimSpace(titled.ReplaceAllString(bracket.ReplaceAllString(title.En, ""), ""))
-			for _, n := range []string{"United States of America", c.Name, c.Short} {
-				name = strings.TrimSpace(strings.TrimPrefix(name, n))
+			e.Chamber = strings.TrimSpace(titled.ReplaceAllString(bracket.ReplaceAllString(title.En, ""), ""))
+			for _, n := range []string{formal[c.ISO3], c.Name, c.Short} {
+				if rest, ok := strings.CutPrefix(e.Chamber, n+" "); ok && n != "" {
+					e.Chamber = bracket.ReplaceAllString(rest, "") // "Iran (Islamic Republic of)"
+					break
+				}
 			}
-			e.Chamber = name
 		}
 		a["number_of_seats_at_stake"].into(&e.Seats)
 		a["turnout"].into(&e.Turnout)
 		a["per_women_after_election"].into(&e.Women)
+		// The IPU tells an appointed council only by how its women got in.
+		var named, won, seated, other int
+		a["num_women_elected"].into(&won)
+		a["num_women_after_election"].into(&seated)
+		voted := a["women_directly_elected"].into(&other) || a["women_indirectly_elected"].into(&other)
+		e.Named = a["women_appointed"].into(&named) && named > 0 && !voted && (named == won || named == seated)
 		var scope, timing struct{ Term string }
 		a["scope_of_elections"].into(&scope)
 		a["election_timing"].into(&timing)
 		e.Part, e.Early = strings.Contains(scope.Term, "partial"), strings.HasPrefix(timing.Term, "early")
 		var by []struct {
 			Party any
-			Seats int `json:"total_number_of_seats"`
+			Seats loose `json:"total_number_of_seats"` // now and then the number stands in quotes
 		}
 		if a["seats_per_parties"].into(&by) {
 			for _, p := range by {
-				if s, ok := p.Party.(string); ok && p.Seats > 0 {
-					e.By = append(e.By, Bench{partyName(s), p.Seats})
+				if s, ok := p.Party.(string); ok && p.Seats >= 1 {
+					e.By = append(e.By, Bench{partyName(s), int(p.Seats)})
 				}
 			}
 			slices.SortStableFunc(e.By, func(a, b Bench) int { return b.Seats - a.Seats })
@@ -171,7 +234,7 @@ func ParseElections(b []byte, env *Env) (*Result, error) {
 			first, _, _ := strings.Cut(strings.TrimSpace(about.En), "\n")
 			e.About = clip(bracket.ReplaceAllString(first, ""), 420)
 		}
-		latest[chamber] = e
+		latest[house] = e
 	}
 	if len(latest) < 100 {
 		return nil, fmt.Errorf("unexpected format: elections of only %d chambers", len(latest))
@@ -488,7 +551,7 @@ func fetchHeritage(ctx context.Context, env *Env) (*Result, error) {
 func peopleFeeds() []Source {
 	return []Source{
 		{ID: "leaders", Name: "Heads of state and government", Org: "Wikipedia and Wikidata", Class: "open", Home: "https://en.wikipedia.org/wiki/List_of_current_heads_of_state_and_government", Terms: "CC BY-SA 4.0; CC0", Every: 12 * time.Hour, Fetch: fetchLeaders},
-		{ID: "elections", Name: "Elections to parliaments", Org: "Inter-Parliamentary Union", Class: "official", Home: "https://data.ipu.org/", Terms: "CC BY-NC-SA 4.0", Every: 24 * time.Hour,
+		{ID: "elections", Name: "Elections to parliaments", Org: "Inter-Parliamentary Union", Class: "official", Home: "https://data.ipu.org/", Terms: "CC BY-NC-SA 4.0", Every: 24 * time.Hour, Rev: 1,
 			Fetch: simple("https://api.data.ipu.org/v1/elections?page%5Bsize%5D=420&sort=-election_date", ParseElections)},
 		{ID: "habits", Name: "How people live, eat, work and believe", Org: "Our World in Data", Class: "academic", Home: "https://ourworldindata.org/", Terms: "CC BY 4.0", Every: 7 * days, Fetch: fetchHabits},
 		{ID: "heritage", Name: "World Heritage and living traditions", Org: "UNESCO", Class: "official", Home: "https://data.unesco.org/", Terms: "CC BY-SA 4.0", Every: 14 * days, Fetch: fetchHeritage},

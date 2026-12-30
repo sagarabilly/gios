@@ -122,11 +122,57 @@ func TestElections(t *testing.T) {
 	}
 }
 
+// The IPU also lists councils nobody votes for, houses that are no more, formal names of countries and numbers in quotes.
+func TestHousesOfParliament(t *testing.T) {
+	var all, more struct {
+		Data []json.RawMessage `json:"data"`
+	}
+	if json.Unmarshal(fixture(t, "ipu-houses.json"), &all) != nil || json.Unmarshal(fixture(t, "ipu-elections.json"), &more) != nil {
+		t.Fatal("the examples cannot be read")
+	}
+	all.Data = append(all.Data, more.Data...)
+	whole, _ := json.Marshal(all)
+	r, err := ParseElections(whole, newYear())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var l []Election
+	if err := json.Unmarshal(r.Blobs["elections"].Data, &l); err != nil {
+		t.Fatal(err)
+	}
+	type house struct {
+		iso, name string
+		named     bool
+	}
+	got := map[house]Election{}
+	for _, e := range l {
+		got[house{e.ISO3, e.Chamber, e.Named}] = e
+		if e.ISO3 == "BFA" && e.Chamber != "People's Legislative Assembly" {
+			t.Errorf("Burkina Faso still has its %s", e.Chamber)
+		}
+	}
+	for _, h := range []house{
+		{"SAU", "Shura Council", true}, {"ZAF", "National Council of Provinces", true}, {"JOR", "Senate", true}, {"ARE", "Federal National Council", false}, {"TJK", "National Assembly", false},
+		{"RUS", "State Duma", false}, {"TUR", "Grand National Assembly of Türkiye", false}, {"KOR", "National Assembly", false}, {"HRV", "Croatian Parliament", false}, {"GMB", "National Assembly", false},
+		{"IRN", "Islamic Parliament of Iran", false}, {"BOL", "Chamber of Deputies", false}, {"BFA", "People's Legislative Assembly", false},
+	} {
+		if _, ok := got[h]; !ok {
+			t.Errorf("%s: no %s (appointed: %v)", h.iso, h.name, h.named)
+		}
+	}
+	if m := got[house{"MEX", "Chamber of Deputies", false}]; len(m.By) != 4 || m.By[0] != (Bench{"National Regeneration Movement (Morena)", 236}) {
+		t.Errorf("Mexico: %+v", m.By)
+	}
+}
+
 func TestPartyNames(t *testing.T) {
 	for in, want := range map[string]string{
 		"jp-liberal_democratic_party_ldp": "Liberal Democratic Party (LDP)", "br-liberal_party_pl": "Liberal Party (PL)", "in-samajwadi_party_sp": "Samajwadi Party (SP)", "br-brazil_union_uni_o": "Brazil Union",
 		"jp-democratic_party_for_the_people": "Democratic Party for the People", "independents": "Independents", "br-novo": "Novo", "": "", "id-national_mandate_party_pan": "National Mandate Party (PAN)",
 		"id-indonesian_democratic_party_struggle_pdi_p": "Indonesian Democratic Party Struggle (PDIP)", "xx-forward_as_one": "Forward as One",
+		"id-party_of_functional_groups_golkar_": "Party of Functional Groups (Golkar)", "tr-felicity_party_saadet_": "Felicity Party (Saadet)", "gb-green_party_0": "Green Party", "gb-reform-uk": "Reform UK", "de-ssw": "SSW",
+		"fr-republicans_lr": "Republicans (LR)", "bd-national-citizen-party-(ncp)": "National Citizen Party (NCP)", "dk-socialist_people_s_party_sf_": "Socialist People's Party (SF)", "fr-horizons-(hor)": "Horizons (HOR)",
+		"ca-bloc_qu__b__cois_bq": "Bloc Québécois", "de-alternative_germany_afd": "Alternative for Germany (AfD)",
 	} {
 		if got := partyName(in); got != want {
 			t.Errorf("%s: %q, want %q", in, got, want)
