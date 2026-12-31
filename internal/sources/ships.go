@@ -20,8 +20,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/coder/websocket"
-
 	"gios/internal/egress"
 )
 
@@ -79,7 +77,7 @@ type ship struct {
 }
 
 // Who the positions come from.
-var watchers = []string{"Fintraffic", "Norwegian Coastal Administration", "aisstream.io"}
+var watchers = []string{"Fintraffic", "Norwegian Coastal Administration"}
 
 // sea is every ship heard of lately, whoever heard it.
 type sea struct {
@@ -359,94 +357,6 @@ func (s *sea) fetchNorway(ctx context.Context, env *Env) (*Result, error) {
 		return nil, err
 	}
 	return s.result(env, n, "")
-}
-
-// The third watcher is a volunteer network that covers most coasts of the
-// world. It wants a key, which is free, so it stays off until there is one.
-
-func (s *sea) streamMessage(body []byte, now int64) error {
-	var m struct {
-		Error       string `json:"error"`
-		MessageType string
-		MetaData    struct {
-			MMSI     int64
-			ShipName string
-		}
-		Message struct {
-			PositionReport *struct {
-				Latitude, Longitude, Sog, Cog, TrueHeading float64
-				NavigationalStatus                         int
-			}
-			StandardClassBPositionReport *struct {
-				Latitude, Longitude, Sog, Cog, TrueHeading float64
-			}
-			ShipStaticData *struct {
-				CallSign, Destination, Name string
-				ImoNumber                   int64
-				MaximumStaticDraught        float64
-				Type                        int
-				Dimension                   struct{ A, B, C, D float64 }
-				Eta                         struct{ Month, Day, Hour, Minute int64 }
-			}
-		}
-	}
-	if json.Unmarshal(body, &m) != nil {
-		return nil
-	}
-	if m.Error != "" {
-		return errors.New("aisstream.io says: " + plain(m.Error, 120))
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	id := m.MetaData.MMSI
-	place := func(lat, lon, sog, cog, heading float64, nav int) {
-		s.see(id, now, 2, func(x *ship) {
-			x.lat, x.lon, x.speed, x.course, x.heading, x.nav = lat, lon, known(sog, 102.3), known(cog, 360), heading, nav
-			if x.name == "" {
-				x.name = typed(m.MetaData.ShipName)
-			}
-		})
-	}
-	if p := m.Message.PositionReport; p != nil {
-		place(p.Latitude, p.Longitude, p.Sog, p.Cog, p.TrueHeading, p.NavigationalStatus)
-	} else if p := m.Message.StandardClassBPositionReport; p != nil {
-		place(p.Latitude, p.Longitude, p.Sog, p.Cog, p.TrueHeading, 15)
-	} else if d := m.Message.ShipStaticData; d != nil {
-		if x := s.ships[id]; x != nil {
-			x.name, x.call, x.dest, x.imo, x.kind = typed(d.Name), typed(d.CallSign), typed(d.Destination), d.ImoNumber, d.Type
-			x.length, x.width, x.draught = d.Dimension.A+d.Dimension.B, d.Dimension.C+d.Dimension.D, d.MaximumStaticDraught
-			x.eta = arrival(d.Eta.Month<<16 | d.Eta.Day<<11 | d.Eta.Hour<<6 | d.Eta.Minute)
-		}
-	}
-	return nil
-}
-
-func (s *sea) stream(ctx context.Context, env *Env, deliver func(*Result), status func(bool, string)) {
-	hello, _ := json.Marshal(map[string]any{"APIKey": env.Key("aisstream"), "BoundingBoxes": [][][]float64{{{-90, -180}, {90, 180}}},
-		"FilterMessageTypes": []string{"PositionReport", "ShipStaticData", "StandardClassBPositionReport"}})
-	listen(ctx, env, "wss://stream.aisstream.io/v0/stream", hello, status, func(ctx context.Context, _ *websocket.Conn) {
-		wait := 20 * time.Second // the first picture soon, then one a minute
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(wait):
-			}
-			wait = time.Minute
-			s.mu.Lock()
-			n := 0
-			for _, x := range s.ships {
-				if x.from == 2 {
-					n++
-				}
-			}
-			r, err := s.result(env, n, "")
-			s.mu.Unlock()
-			if err == nil {
-				deliver(r)
-			}
-		}
-	}, func(body []byte) error { return s.streamMessage(body, env.Now().Unix()) })
 }
 
 // ---------------------------------------------------------------- ships that watch the weather
@@ -1362,7 +1272,6 @@ func shipFeeds() []Source {
 	return []Source{
 		{ID: "ships-fi", Name: "Ships in the Baltic, live", Org: "Fintraffic (Finland)", Class: "official", Home: "https://www.digitraffic.fi/en/marine-traffic/", Terms: "CC BY 4.0", Every: time.Minute, Demand: true, Fetch: s.fetchFinland},
 		{ID: "ships-no", Name: "Ships off Norway, live", Org: "Norwegian Coastal Administration", Class: "official", Home: "https://kystdatahuset.kystverket.no/", Terms: "NLOD 1.0", Every: 2 * time.Minute, Demand: true, Fetch: s.fetchNorway},
-		{ID: "ships-world", Name: "Ships on most coasts, live", Org: "aisstream.io volunteers", Class: "open", Home: "https://aisstream.io/", Terms: "Free with a key of your own", Demand: true, Key: "aisstream", Stream: s.stream},
 		{ID: "havens", Name: "Codes of the world's ports", Org: "Fintraffic (Finland)", Class: "official", Home: "https://www.digitraffic.fi/en/marine-traffic/", Terms: "CC BY 4.0", Every: 30 * 24 * time.Hour, Fetch: s.fetchRegister},
 		{ID: "wxships", Name: "Ships that report the weather", Org: "NOAA National Data Buoy Center", Class: "official", Home: "https://www.ndbc.noaa.gov/ship_obs.php", Terms: "Public domain", Every: 30 * time.Minute,
 			Fetch: simple("https://www.ndbc.noaa.gov/data/realtime2/ship_obs.txt", parseWeatherShips)},
@@ -1370,7 +1279,7 @@ func shipFeeds() []Source {
 		{ID: "ports", Name: "Ships and goods at 2,000 ports", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 24 * time.Hour, Fetch: patient(fetchPorts)},
 		{ID: "trade", Name: "Sea trade of every country", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 24 * time.Hour, Rev: 1, Fetch: patient(fetchTrade)},
 		{ID: "disruptions", Name: "Disrupted sea routes", Org: imf, Class: "official", Home: "https://portwatch.imf.org/", Terms: "Free to use, credit IMF PortWatch", Every: 6 * time.Hour, Fetch: patient(fetchDisruptions)},
-		{ID: "portcalls", Name: "Arrivals at ports of Finland and Hong Kong", Org: "Fintraffic and Hong Kong Marine Department", Class: "official", Home: "https://www.mardep.gov.hk/en/public-services/enquiry-services/arrival-departure/index.html", Terms: "CC BY 4.0 and DATA.GOV.HK terms", Every: 10 * time.Minute, Demand: true, Fetch: fetchPortCalls},
+		{ID: "portcalls", Name: "Arrivals at ports of Finland and Hong Kong", Org: "Fintraffic and Hong Kong Marine Department", Class: "official", Home: "https://data.gov.hk/en-data/dataset/hk-md-mardep-vessel-arrivals-and-departures", Terms: "CC BY 4.0 and DATA.GOV.HK terms", Every: 10 * time.Minute, Demand: true, Fetch: fetchPortCalls},
 		{ID: "borders", Name: "Waits at US land borders", Org: "US Customs and Border Protection", Class: "official", Home: "https://bwt.cbp.gov/", Terms: "Public domain", Every: 15 * time.Minute, Demand: true,
 			Fetch: simple("https://bwt.cbp.gov/api/waittimes", parseBorders)},
 		{ID: "waterways", Name: "Water levels that freight depends on", Org: "Panama Canal Authority, German Waterways Administration, US Geological Survey", Class: "official", Home: "https://pancanal.com/en/", Terms: "Public data", Every: 3 * time.Hour, Fetch: fetchWaterways},

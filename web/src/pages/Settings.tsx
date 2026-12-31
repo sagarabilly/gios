@@ -142,7 +142,7 @@ function Data() {
   }
   return (
     <>
-      <p class="note">GIOS needs no key: all but two of its feeds work without one. These services give a free key to whoever signs up, and each adds something. A key stays on this computer and is sent only to the service it belongs to.</p>
+      <p class="note">GIOS needs no key: all but one of its feeds work without one. These services give a free key to whoever signs up, and each adds something. A key stays on this computer and is sent only to the service it belongs to.</p>
       <For each={cfg.latest?.services.map((s) => s.name)}>{(name) => <OneKey s={() => cfg.latest!.services.find((s) => s.name === name)!} say={() => say()[name]} send={(path, body) => send(name, path, body)} />}</For>
       <Item name="Settings file" about={<>The same keys as plain text, for editing by hand. GIOS notices within a few seconds when you save it. <span class="mono" style={{ 'overflow-wrap': 'anywhere', 'user-select': 'text' }}>{cfg.latest?.path}</span> <span class="l2">{say().file}</span></>}>
         <Key onPress={() => void send('file', '/api/config/edit')}>Open gios.cfg</Key>
@@ -166,7 +166,7 @@ function OneKey(p: { s: () => Service; say: () => string | undefined; send: (pat
     if (!s().kept) return ['No key yet.', false]
     if (!s().used) return ['Switched off. The key is kept.', false]
     if (f?.err) return [f.err, true]
-    return [own && f?.count && f.state !== 'off' ? `Works: ${plural(f.count, s().feed === 'finnhub' ? 'price' : 'ship')} received.` : 'The key is in use.', false]
+    return [own && f?.count && f.state !== 'off' ? `Works: ${plural(f.count, 'price')} received.` : 'The key is in use.', false]
   }
   return (
     <Item name={s().title} about={<>{s().adds} <Out url={s().home}>Get a free key</Out>. <span class={state()[1] ? 'l2' : s().kept && s().used ? 'good' : ''}>{state()[0]}</span></>}>

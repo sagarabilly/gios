@@ -346,7 +346,7 @@ func TestAWarIsNotWhereOneSpeaksOfIt(t *testing.T) {
 		}
 	}
 	chicago := [2]float64{41.88, -87.63}
-	for _, c := range []struct { // stored by version 2
+	for _, c := range []struct { // stored by an early build
 		place string
 		at    [2]float64
 		days  int

@@ -1,4 +1,3 @@
-import { openKeys } from './Settings'
 import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from 'solid-js'
 import type { Crossing, Disruption, PortCall, Straits, Trade, Waterway, WxShips } from '../lib/types'
 import { harbour, seaView, setHarbour, setSeaView, setShip, setStrait, ship, strait, type SeaView } from '../lib/chosen'
@@ -7,7 +6,7 @@ import { change, heat } from '../lib/market'
 import { CARRIES, classOf, empty, goalOf, hush, KINDS, kindOf, lately, lies, NAV, ports, ships } from '../lib/sea'
 import { distance } from '../lib/sphere'
 import { pen } from '../lib/theme'
-import { asleep, city, countryName, data, feeds, now, place, theatre } from '../state'
+import { asleep, city, countryName, data, now, place, theatre } from '../state'
 import { Spark, TimeChart, type Pt } from '../ui/chart'
 import { Choice, Key, lines, Live, Out, sorted, Th, type Order } from '../ui/bits'
 import { lookAt } from '../ui/Scope'
@@ -42,7 +41,6 @@ function Fleet() {
   const [only, setOnly] = createSignal<number | null>(null)
   const [most, setMost] = createSignal(lines())
   const [order, setOrder] = createSignal<Order<Col>>(['len', -1])
-  const world = () => feeds.find((f) => f.id === 'ships-world')
   createEffect(on([theatre, city, only], () => setMost(40), { defer: true }))
   const here = createMemo(() => {
     const s = ships(), c = city(), iso = theatre()
@@ -70,7 +68,6 @@ function Fleet() {
         <div><span>Ships heard{theatre() && !city() ? ', by flag' : ''}</span><b><Live v={ships() ? num(here().length) : '–'} /></b></div>
         <div><span>Under way</span><b>{ships() ? num(moving()) : '–'}</b></div>
         <div><span>Reporting the weather</span><b>{num(wx()?.lat.length)}</b></div>
-        <div><span>Whole world</span><b class={world()?.state === 'ok' ? 'good' : ''}>{world()?.state === 'off' ? 'off' : world()?.state === 'ok' ? 'live' : world()?.state ?? '–'}<small>{world()?.state === 'off' ? 'needs a free key' : ''}</small></b></div>
       </div>
       <div class="bars" style={{ height: '9px' }}><For each={KINDS}>{(k, i) => <Show when={count()[i()]}><i title={`${k.name}: ${count()[i()]}`} style={{ flex: count()[i()], background: k.ink, opacity: i() < 3 ? 1 : 0.55 - (i() - 3) * 0.14 }} /></Show>}</For></div>
       <div class="keys"><For each={KINDS}>{(k, i) => <Key on={only() === i()} title={k.about} onPress={() => setOnly(only() === i() ? null : i())}><i class="spot" style={{ background: k.ink, opacity: i() < 3 ? 1 : 0.55 - (i() - 3) * 0.14 }} />{k.name} {ships() ? num(count()[i()]) : '–'}</Key>}</For></div>
@@ -78,7 +75,7 @@ function Fleet() {
         <div class="row"><h3>Ships{q() ? '' : place() ? ` ${city() ? 'near' : 'under the flag of'} ${place()}` : ' on the air'}</h3><Show when={hush()}><span class="l2">heard {hush()} ago</span></Show><span class="dim">{q() ? plural(rows().length, 'match', 'matches') : ''}</span><span class="fill" /><input class="field" style={{ width: '210px' }} type="text" placeholder="Name, number, flag or goal: Maersk" aria-label="Find a ship" spellcheck={false} value={q()} onInput={(e) => { setQ(e.currentTarget.value); setMost(40) }} /></div>
         <table class="rows" style={{ 'margin-top': '4px' }}>
           <thead><tr>{head('name', 'Name', 1)}{head('kind', 'Kind', 1)}{head('flag', 'Flag', 1)}{head('dest', 'Goal', 1)}{head('spd', 'Knots', -1, true)}{head('len', 'Length', -1, true)}</tr></thead>
-          <tbody><For each={rows().slice(0, most())} fallback={<tr><td colspan="6" class="dim all">{ships() ? (q() ? 'No ship on the air matches.' : 'No ship is heard here. Live ships reach GIOS only from the coasts of Finland, the Baltic and Norway, unless you add a free key.') : asleep('ships-fi', 'ships-no') ? 'No ships have been reported lately.' : 'Waiting for the first ships. This takes up to two minutes.'}</td></tr>}>{(i) => {
+          <tbody><For each={rows().slice(0, most())} fallback={<tr><td colspan="6" class="dim all">{ships() ? (q() ? 'No ship on the air matches.' : 'No ship is heard here. Live ships reach GIOS only from the coasts of Finland, the Baltic and Norway.') : asleep('ships-fi', 'ships-no') ? 'No ships have been reported lately.' : 'Waiting for the first ships. This takes up to two minutes.'}</td></tr>}>{(i) => {
             const s = ships()!, g = () => goalOf(s, i)
             return (
               <tr class="go" aria-selected={ship() === s.id[i]} onClick={() => { setShip(ship() === s.id[i] ? null : s.id[i]); if (ship()) lookAt(s.lat[i], s.lon[i], 0.12) }}>
@@ -92,9 +89,6 @@ function Fleet() {
       </section>
       <Show when={flags().length > 3 && !theatre()}>
         <section><h3>Flags</h3><div class="flags"><For each={flags()}>{([f, n]) => <div class="kv"><span>{countryName(f)}</span><span>{n}</span></div>}</For></div></section>
-      </Show>
-      <Show when={world()?.state === 'off'}>
-        <section class="rel"><b>See ships on every coast</b><p class="note" style={{ margin: '3px 0 6px' }}>Two countries give away what their coast stations hear: Finland for the Baltic, and Norway. For the rest of the world, the volunteers of aisstream.io share theirs with everyone who signs up. The key is free, without a card, and stays on this computer.</p><Key onPress={openKeys}>Add the key in Settings</Key></section>
       </Show>
       <p class="note">From <Out url="https://www.digitraffic.fi/en/marine-traffic/">Fintraffic</Out> (CC BY 4.0) and the <Out url="https://kystdatahuset.kystverket.no/">Norwegian Coastal Administration</Out> (NLOD), renewed every one to two minutes. Sailing boats and pleasure craft are left out, because they are private. The nameless ships are merchant and research ships that measure the weather for <Out url="https://www.ndbc.noaa.gov/ship_obs.php">NOAA</Out> on every ocean, once an hour. Never use this for navigation.</p>
     </>
@@ -177,7 +171,7 @@ function Harbours() {
                 </tr>
               )}</For></tbody>
             </table>
-            <p class="note" style={{ 'margin-top': '4px' }}>Only Finland and Hong Kong publish the calls at their ports for everyone. From <Out url="https://www.digitraffic.fi/en/marine-traffic/">Fintraffic</Out> and the <Out url="https://www.mardep.gov.hk/en/public-services/enquiry-services/arrival-departure/index.html">Hong Kong Marine Department</Out>.</p>
+            <p class="note" style={{ 'margin-top': '4px' }}>Only Finland and Hong Kong publish the calls at their ports for everyone. From <Out url="https://www.digitraffic.fi/en/marine-traffic/">Fintraffic</Out> and the <Out url="https://data.gov.hk/en-data/dataset/hk-md-mardep-vessel-arrivals-and-departures">Hong Kong Marine Department</Out>.</p>
           </section>
         </Show>
       </>

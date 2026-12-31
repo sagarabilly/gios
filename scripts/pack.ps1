@@ -1,7 +1,7 @@
 # Packs a finished GIOS.exe for a release into bin\release: a zip, its checksum
 # and the notes, taken from CHANGELOG.md. The release workflow runs this.
 #
-#   scripts\pack.ps1 -Tag v3.0.0
+#   scripts\pack.ps1 -Tag v1.0.0
 
 param([Parameter(Mandatory)][string]$Tag)
 $ErrorActionPreference = 'Stop'
@@ -30,6 +30,8 @@ $plain = New-Object Text.UTF8Encoding $false
 
 $start = @"
 **To start:** download ``$name.zip``, unpack the folder and double-click ``GIOS.exe``. It needs Windows 10 or 11 with Microsoft Edge or Google Chrome.
+
+**For personal, non-commercial use only.** Several sources of the data, among them Open-Meteo, OpenSky, adsb.fi and CoinGecko, allow their free service only on that condition. The README tells more.
 
 Windows will warn about an unknown publisher, because the program is not signed. This file was built from the source code of this tag by GitHub, and its SHA-256 is ``$sum``.
 "@

@@ -104,31 +104,6 @@ func TestArrivalOfAShip(t *testing.T) {
 	}
 }
 
-func TestWorldwideShips(t *testing.T) {
-	s := newSea()
-	now := time.Now().Unix()
-	for _, m := range []string{
-		`{"Message":{"PositionReport":{"Cog":308.2,"CommunicationState":81982,"Latitude":-6.02695,"Longitude":106.8821,"MessageID":1,"NavigationalStatus":0,"PositionAccuracy":true,"Raim":false,"RateOfTurn":4,"RepeatIndicator":0,"Sog":12.4,"Spare":0,"SpecialManoeuvreIndicator":0,"Timestamp":31,"TrueHeading":305,"UserID":525000420,"Valid":true}},"MessageType":"PositionReport","MetaData":{"MMSI":525000420,"MMSI_String":525000420,"ShipName":"KM NUSANTARA        ","latitude":-6.02695,"longitude":106.8821,"time_utc":"2026-12-27 00:22:32.318353 +0000 UTC"}}`,
-		`{"Message":{"ShipStaticData":{"AisVersion":1,"CallSign":"YBAB@@@","Destination":"SURABAYA@@@@","Dimension":{"A":100,"B":20,"C":9,"D":9},"Dte":false,"Eta":{"Day":28,"Hour":6,"Minute":30,"Month":12},"FixType":1,"ImoNumber":9241061,"MaximumStaticDraught":7.4,"MessageID":5,"Name":"KM NUSANTARA","RepeatIndicator":0,"Spare":false,"Type":71,"UserID":525000420,"Valid":true}},"MessageType":"ShipStaticData","MetaData":{"MMSI":525000420,"ShipName":"KM NUSANTARA"}}`,
-		`{"MessageType":"Unheard","MetaData":{"MMSI":1}}`, `not json`,
-	} {
-		if err := s.streamMessage([]byte(m), now); err != nil {
-			t.Fatal(err)
-		}
-	}
-	r, err := s.result(&Env{Geo: world, Now: time.Now}, 1, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	o, _ := ships(t, r)
-	if len(o.ID) != 1 || o.Name[0] != "KM NUSANTARA" || o.Flag[0] != "IDN" || o.Dest[0] != "SURABAYA" || o.Call[0] != "YBAB" || o.Length[0] != 120 || o.ETA[0] != "12-28 06:30" || o.Kind[0] != 71 || o.From[0] != 2 {
-		t.Errorf("%+v", o)
-	}
-	if err := s.streamMessage([]byte(`{"error":"Api Key Is Not Valid"}`), now); err == nil || !strings.Contains(err.Error(), "Not Valid") {
-		t.Errorf("a wrong key gave %v", err)
-	}
-}
-
 // The listener must greet, pass messages on, and come back after a dropped line.
 func TestListenComesBack(t *testing.T) {
 	calls := make(chan string, 4)
@@ -382,7 +357,7 @@ func TestBordersAndWaterways(t *testing.T) {
 }
 
 func TestEveryKeyHasItsFeed(t *testing.T) {
-	if (&Env{}).Key("aisstream") != "" {
+	if (&Env{}).Key("finnhub") != "" {
 		t.Error("a key out of nothing")
 	}
 	for _, k := range config.Services {

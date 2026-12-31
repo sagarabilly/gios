@@ -101,20 +101,6 @@ type Source struct {
 // in gios.cfg and goes to that service alone.
 func (env *Env) Key(name string) string { return env.Config.Key(name) }
 
-// MoveKeys takes the key that an older version kept in the database to gios.cfg.
-func (env *Env) MoveKeys() error {
-	b, _, err := env.Store.GetKV("key:aisstream")
-	if err != nil || len(b) == 0 {
-		return err
-	}
-	if env.Key("aisstream") == "" {
-		if err := env.Config.SetKey("aisstream", string(b)); err != nil {
-			return err
-		}
-	}
-	return env.Store.SetKV("key:aisstream", env.Now().Unix(), []byte{})
-}
-
 // nasa is the key for api.nasa.gov.
 func (env *Env) nasa() string { return cmp.Or(env.Key("nasa"), env.NASA) }
 

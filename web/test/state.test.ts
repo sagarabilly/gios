@@ -171,7 +171,7 @@ describe('silence is not calm', () => {
     expect(s.liveFeeds().map((f) => f.id)).toEqual(['usgs', 'emsc-live', 'metar'])
   })
   it('does not complain about a feed that waits for a key', () => {
-    s.setFeeds([feed('usgs', 60), feed('ships-world', -1, { every: 60, state: 'off', fails: 3 })] as never)
+    s.setFeeds([feed('usgs', 60), feed('finnhub', -1, { every: 60, state: 'off', fails: 3 })] as never)
     expect([s.silent().length, s.hushed(), s.feeds.filter(s.inTrouble).length, s.feeds.filter(s.awake).length, s.liveFeeds().length]).toEqual([0, null, 0, 1, 1])
   })
   it('tells a dead line from a few broken feeds, and never calls a silent feed a working one', () => {

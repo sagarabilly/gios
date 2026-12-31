@@ -116,7 +116,6 @@ var Allow = map[string]Rule{
 	"meri.digitraffic.fi":              {time.Second, 0, 16, "Fintraffic (Finland)", "ships and port calls"},
 	"kystdatahuset.kystverket.no":      {2 * time.Second, 0, 24, "Norwegian Coastal Administration", "ships"},
 	"finnhub.io":                       {1300 * time.Millisecond, 30000, 1, "Finnhub", "US share prices, with a key of your own"},
-	"stream.aisstream.io":              {time.Second, 0, 1, "aisstream.io", "ships, with a key of your own"},
 	"services9.arcgis.com":             {500 * time.Millisecond, 0, 24, "IMF PortWatch", "ports, straits and sea trade"},
 	"www.mardep.gov.hk":                {time.Second, 0, 4, "Hong Kong Marine Department", "arrivals of ships"},
 	"bwt.cbp.gov":                      {time.Second, 0, 4, "US Customs and Border Protection", "waits at land borders"},

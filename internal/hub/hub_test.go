@@ -139,10 +139,10 @@ func TestOldFormsAreLeftBehind(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	put("flights", "application/json\n{\"t\":1,\"call\":[\"KLM1\"]}") // as version 2 wrote it
+	put("flights", "application/json\n{\"t\":1,\"call\":[\"KLM1\"]}") // as an early build wrote it
 	put("power", "application/json\n{\"form\":\"as ever\"}")
 	put("airports", "application/json\n{\"WIII\":[\"Jakarta, Hatta International\",\"CGK\",\"IDN\"]}")
-	r.done(&sources.Source{ID: "opensky", Every: time.Hour, Rev: 2}) // yet the feed has run, as when someone went back to version 2 for a while
+	r.done(&sources.Source{ID: "opensky", Every: time.Hour, Rev: 2}) // yet the feed has run, as when someone went back to that build for a while
 	r.done(&sources.Source{ID: "power-gb", Every: time.Hour})
 	r.save("runs", r.runs)
 	r.Store().Close()

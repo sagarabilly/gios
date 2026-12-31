@@ -129,9 +129,6 @@ func run(port int, data, models string, serve bool) (failed error) {
 	if env.Config, err = config.Open(filepath.Join(data, "gios.cfg")); err != nil { // only the optional keys depend on it
 		log.Printf("the settings file cannot be used: %v", err)
 	}
-	if err := env.MoveKeys(); err != nil {
-		log.Printf("the key of an older version cannot be moved: %v", err)
-	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -302,7 +299,7 @@ func running(url string) *other {
 	if json.NewDecoder(r.Body).Decode(&o) != nil || o.App != "gios" {
 		return nil
 	}
-	o.Version = cmp.Or(o.Version, "1") // the first release did not say
+	o.Version = cmp.Or(o.Version, "1") // early builds did not say
 	return &o
 }
 

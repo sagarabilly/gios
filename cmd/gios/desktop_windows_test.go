@@ -43,7 +43,7 @@ func TestDismiss(t *testing.T) {
 		_ = http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case r.Method == http.MethodGet:
-				_, _ = io.WriteString(w, `{"app":"gios","version":"2.0.0"}`)
+				_, _ = io.WriteString(w, `{"app":"gios","version":"0.9.0"}`)
 			case kind == "polite" && r.URL.Path == "/api/quit" && r.Header.Get("X-GIOS") == "1":
 				w.WriteHeader(http.StatusNoContent)
 				time.AfterFunc(100*time.Millisecond, func() { os.Exit(7) })
@@ -77,7 +77,7 @@ func TestDismiss(t *testing.T) {
 			t.Fatalf("%s: port %d belongs to %d, not to %d", kind, port, c.Process.Pid, got)
 		}
 		_, url, there, err := listen(port)
-		if err != nil || there == nil || there.Version != "2.0.0" || there.port != port {
+		if err != nil || there == nil || there.Version != "0.9.0" || there.port != port {
 			t.Fatalf("%s: found %v, %v", kind, there, err)
 		}
 		if err := dismiss(url, there.port); err != nil {

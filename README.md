@@ -4,9 +4,12 @@
 
 ![The main screen: countries on the left, the globe with live events in the middle, instruments on the right](docs/gios.webp)
 
-GIOS reads more than 110 live feeds from 94 organisations, such as USGS, NASA, NOAA, the World Meteorological Organization, the IMF and the World Bank. It keeps its own record, and it looks for relationships between events without claiming that one caused another.
+GIOS reads more than 110 live feeds from 93 organisations, such as USGS, NASA, NOAA, the World Meteorological Organization, the IMF and the World Bank. It keeps its own record, and it looks for relationships between events without claiming that one caused another.
 
 It is one program that runs on your own computer. **It is free, and it needs no account, no key and no cloud.**
+
+> [!IMPORTANT]
+> **For personal use, not for commercial use.** The code is open source, but the data belongs to its sources. Several of them, among them Open-Meteo, OpenSky, adsb.fi and CoinGecko, give it away only for private, non-commercial purposes. That also holds for you if you clone, fork or change GIOS. [What this means](#not-for-commercial-use)
 
 ## A look inside
 
@@ -21,7 +24,7 @@ Follow any aircraft that is heard: where it came from, where it is going, when i
 | Ships, live | Straits, canals and ports |
 |---|---|
 | ![A ferry on its way to Turku, among cargo ships and tankers](docs/ships.webp) | ![The Strait of Hormuz on the globe, with its number of ships a day](docs/straits.webp) |
-| Cargo ships, tankers and ferries in the Baltic and off Norway as they move, with flag, size and destination. A free key adds most other coasts. | How many ships pass 28 straits and canals and call at nearly 2,000 ports, against what is usual. Here the Strait of Hormuz in December 2026: 2 ships a day instead of 89. |
+| Cargo ships, tankers and ferries in the Baltic and off Norway as they move, with flag, size and destination. | How many ships pass 28 straits and canals and call at nearly 2,000 ports, against what is usual. Here the Strait of Hormuz in December 2026: 2 ships a day instead of 89. |
 
 ### Money and electricity
 
@@ -105,13 +108,12 @@ Windows will warn about an unknown publisher, because the program is not signed.
 
 ### Optional: free keys
 
-GIOS works without any key. Three services give one away to whoever signs up, and each adds something:
+GIOS works without any key. Two services give one away to whoever signs up, and each adds something:
 
 | Service | What it adds |
 |---|---|
 | [Finnhub](https://finnhub.io/register) | Prices of US shares themselves, every two minutes. Without it GIOS shows tokens that follow them. For personal use only |
-| [aisstream.io](https://aisstream.io/) | Ships on most coasts, from volunteers. Without it GIOS has those of Finland and Norway |
-| [NASA](https://api.nasa.gov/) | Solar eruptions sooner |
+| [NASA](https://api.nasa.gov/) | Solar eruptions sooner. Without it GIOS uses the key that everybody shares, which allows few requests |
 
 Paste a key in Settings, under Data and keys, where each service can also be switched off. The keys stand as plain text in `data/gios.cfg`, which you can edit by hand. A key is sent only to the service it belongs to. Never share that file.
 
@@ -187,7 +189,7 @@ Prices and traffic are left out on purpose. They react to everything, so a searc
 - **Share prices are those of tokens.** Stock exchanges sell their live prices. GIOS shows tokens that follow a share or a fund on a public market instead. They stay close to the real price while the exchange is open and can drift at night and at weekends. If one leaps away and back within a week, GIOS measures no change from the days between. For countries without one there is the official share index by month, if there is any. Nothing here is advice.
 - **Aircraft are heard by volunteers,** so oceans and some countries look empty. The world picture is renewed every 16 minutes, a region that you zoom in on every 10 seconds, and the aircraft you follow every 6. When no receiver hears that one, GIOS shows what either of two networks heard last, and how long ago. Where an aircraft comes from and goes to is looked up by its call sign and can be wrong.
 - **Few airports publish a free board.** Hong Kong, Taoyuan and 16 airports in Norway do. Elsewhere GIOS works out arrivals and departures from the aircraft in the air, and shows them in magenta.
-- **Ships are live only where they are published,** see [above](#optional-free-keys). Ports and straits are counted by the IMF, about a week late.
+- **Ships are live only where countries publish them,** which Finland and Norway do. Ports and straits are counted by the IMF, about a week late.
 - **Weather warnings are uneven.** So far none has come from India, Pakistan, Nigeria, Brazil, Bangladesh, Ethiopia, Japan, Turkey or South Africa through the worldwide feed GIOS uses. The country view says so.
 - **Air quality** comes from a global model, not from sensors in the street. The model can be far off about desert dust. Where an airport nearby sees much further than such air would allow, GIOS shows a question mark instead of the figure and raises no alarm.
 - **Civil unrest** is coded by software from news text and can be misplaced or wrong. That software likes to put a war where somebody speaks about it, so GIOS counts violence in a capital only if it was aimed at that country. It never rises above the lowest alert level.
@@ -199,21 +201,27 @@ Prices and traffic are left out on purpose. They react to everything, so a searc
 - **Works are estimates.** Climate TRACE works out most of them from satellite pictures. The lists of car plants, chip plants and shipyards come from Wikidata and miss many.
 - **Borders** come from Natural Earth, which draws who controls land in practice. That is not a statement about who should.
 
-## Privacy and terms
+## Privacy
 
 GIOS has no telemetry and no server of its own. It fetches public data over encrypted connections from a fixed list of hosts, at a set pace, and System, Traffic shows every one of them. Like any website, they see your internet address and what is asked for, such as the map of a city or the place of a flight. The requests say nothing else about you. More in [SECURITY.md](SECURITY.md).
 
-**The data is for personal, non-commercial use.** Open-Meteo, OpenSky, adsb.fi, CoinGecko, IODA, RainViewer, the Inter-Parliamentary Union and the World Health Organization allow their free service only on that condition. [All sources and their terms](docs/sources.md)
-
 GIOS does not store or show who owns an aircraft, and it leaves out sailing boats and pleasure craft.
 
-NASA's shared key allows few requests, so solar eruptions sometimes arrive late. A free key of your own from [api.nasa.gov](https://api.nasa.gov/) lifts that. Enter it in Settings, under Data and keys.
+## Not for commercial use
+
+**The code is free for everyone, the data is not.** The [MIT licence](LICENSE) covers the code in this repository. The data belongs to its sources, and these allow their free service only for personal, non-commercial purposes: Open-Meteo, OpenSky, adsb.fi, CoinGecko, Finnhub, RainViewer, the Inter-Parliamentary Union, the World Health Organization and many newsrooms. IODA reserves all rights.
+
+So GIOS as it stands must not be sold, offered as a paid service or used by a business. The same holds for every clone, fork or other program that asks these sources. If you have something commercial in mind, get their permission or a paid plan first, or take them out.
+
+[What each of them gives to GIOS, and where its terms are](docs/sources.md#not-for-commercial-use). Terms change, so read them yourself before you build on GIOS.
 
 ## Build it yourself
 
-You need Go 1.26 and Node.js 24.
+You need Git, Go 1.26 and Node.js 24. Before you share or build on your copy, read [Not for commercial use](#not-for-commercial-use).
 
 ```powershell
+git clone https://github.com/sagarabilly/gios.git
+cd gios
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1          # makes GIOS.exe
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Test    # runs all tests first
 ```
@@ -239,6 +247,6 @@ Corrections and code are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the hou
 
 ## Licence and thanks
 
-GIOS is under the [MIT licence](LICENSE). It is built with Go, SQLite, Solid, Three.js, satellite.js and others, and set in B612, the typeface Airbus had made for its cockpits. Their licences are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+The code of GIOS is under the [MIT licence](LICENSE), the data is not: see [Not for commercial use](#not-for-commercial-use). GIOS is built with Go, SQLite, Solid, Three.js, satellite.js and others, and set in B612, the typeface Airbus had made for its cockpits. Their licences are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 The real work is done by the agencies, universities, volunteers and newsrooms who give their data away. None of them has anything to do with GIOS or stands behind it.

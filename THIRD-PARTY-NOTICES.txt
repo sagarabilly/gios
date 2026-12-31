@@ -30,6 +30,8 @@ Data inside the program
 
 What the program fetches while it runs belongs to its sources. They and their
 terms are listed in docs/sources.md and on the page About, Sources and thanks.
+Several allow their free service only for personal, non-commercial use, so GIOS as
+it stands must not be used commercially.
 
 Software inside the program
 

@@ -72,7 +72,9 @@ const data = `Data inside the program
   internal/safety/numbers.json.
 
 What the program fetches while it runs belongs to its sources. They and their
-terms are listed in docs/sources.md and on the page About, Sources and thanks.`
+terms are listed in docs/sources.md and on the page About, Sources and thanks.
+Several allow their free service only for personal, non-commercial use, so GIOS as
+it stands must not be used commercially.`
 
 // Packages with word-for-word the same terms share one copy of them.
 const groups = new Map()

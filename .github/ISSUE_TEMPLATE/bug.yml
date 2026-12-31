@@ -22,7 +22,7 @@ body:
     attributes:
       label: Version
       description: On the page About, under Version. "Source state" helps too.
-      placeholder: 3.0.0
+      placeholder: 1.0.0
     validations:
       required: true
   - type: input

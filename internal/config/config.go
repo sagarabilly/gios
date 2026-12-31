@@ -36,7 +36,6 @@ type Service struct {
 // Services are all of them, in the order of the file.
 var Services = []Service{
 	{"finnhub", "Finnhub", "Prices of the shares themselves from US exchanges, in place of tokens that follow them.", "https://finnhub.io/register", "finnhub"},
-	{"aisstream", "aisstream.io", "Ships on most coasts of the world, live.", "https://aisstream.io/", "ships-world"},
 	{"nasa", "NASA", "Solar eruptions sooner. Without it GIOS uses the key that everybody shares.", "https://api.nasa.gov/", "donki"},
 }
 

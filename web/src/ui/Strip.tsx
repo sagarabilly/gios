@@ -61,7 +61,7 @@ export function Strip() {
       <button class="gauge" onClick={() => setPage('flights')} title="Aircraft in the air whose position was received by OpenSky volunteers">
         <span>Aircraft{nowadays()}</span><b><Live v={num(craft())} /></b><span>in the air</span>
       </button>
-      <button class="gauge" onClick={() => { setSeaView('ships'); setPage('shipping') }} title="Ships heard live by the coast stations of Finland and Norway, and with a free key by those of volunteers all over the world">
+      <button class="gauge" onClick={() => { setSeaView('ships'); setPage('shipping') }} title="Ships heard live by the coast stations of Finland and Norway">
         <span>Ships{nowadays()}</span><b><Live v={num(ships()?.id.length)} /></b><span>heard {hush() ? `${hush()} ago` : 'live'}</span>
       </button>
       <PriceGauge id="SPY" name="S&P 500" />

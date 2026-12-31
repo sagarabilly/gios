@@ -56,7 +56,7 @@ export function About() {
                 <li>Air quality and city weather come from models, and news events are labelled by software. Both can be wrong in places.</li>
                 <li>Exchanges sell their live share prices. GIOS shows tokens that stand for a share and follow its price: closely while the exchange is open, loosely at night and at weekends. With a free Finnhub key of your own it shows US shares themselves. Nothing here is advice.</li>
                 <li>Aircraft are those that volunteers receive. Their routes are looked up by call sign and can be out of date, and landing times are estimates, except on the boards that airports publish themselves.</li>
-                <li>Ships are heard live only where a country shares them, which Finland and Norway do. A free key of your own adds stations around the world. Ports and straits are counted by the IMF about a week later.</li>
+                <li>Ships are heard live only where a country shares them, which Finland and Norway do. Ports and straits are counted by the IMF about a week later.</li>
                 <li>Figures about a country are averages, often from surveys that are some years old. They say nothing about any one person. GIOS shows the year and the source, and does not explain why countries differ.</li>
                 <li>Kinds of government are the judgement of the researchers of V-Dem. Names of leaders come from lists that volunteers keep. Profiles of countries stop at January 2026, when the World Factbook closed.</li>
                 <li>The size of most works is estimated from satellite pictures by Climate TRACE. Car plants, chip plants and shipyards come from Wikidata, where many are missing.</li>
@@ -74,7 +74,7 @@ export function About() {
                 <li>The window itself can reach only this program. Links open in your browser, and unknown sites ask first.</li>
               </ul>
             </section>
-            <section class="prose"><h3>For personal use</h3><p>GIOS is free software for private, non-commercial use of the data: several sources, among them OpenSky, adsb.fi, Open-Meteo, CoinGecko, Finnhub and RainViewer, allow their free service only on that condition. The program itself is under the MIT licence.</p></section>
+            <section class="prose"><h3>For personal use, not for commercial use</h3><p>The code of GIOS is under the MIT licence, but the data belongs to its sources. Several of them, among them Open-Meteo, OpenSky, adsb.fi, CoinGecko, Finnhub and RainViewer, allow their free service only for personal, non-commercial purposes. So GIOS as it stands must not be sold, offered as a paid service or used by a business, and neither must a changed copy that asks the same sources.</p></section>
           </Match>
 
           <Match when={view() === 'build'}>
@@ -86,7 +86,7 @@ export function About() {
                   <dt>Runs on</dt><dd class="mono">{x().system}, Go {x().go}</dd><dt>Running since</dt><dd class="mono">{stamp(x().began, true)}</dd>
                   <dt>Record on disk</dt><dd class="mono">{num(x().db / 1e6)} MB, map pictures {num(x().tiles / 1e6)} MB</dd><dt>Memory</dt><dd class="mono">{num(x().memory / 1e6)} MB</dd>
                   <Show when={REPO}><dt>Source code</dt><dd><Out url={REPO}>{REPO.replace('https://', '')}</Out>, <Out url={`${REPO}/issues`}>report something wrong</Out></dd></Show>
-                  <dt>Licence</dt><dd>MIT. <a href="/licences.txt" target="_blank" rel="noopener">Licences of everything inside</a></dd>
+                  <dt>Licence</dt><dd>MIT for the code, not for the data. <a href="/licences.txt" target="_blank" rel="noopener">Licences of everything inside</a></dd>
                 </dl>
                 <section><h3>What each version brought</h3><dl class="pairs" style={{ 'margin-top': '4px' }}><For each={NEWS}>{([v, what]) => <><dt class="mono">{v}</dt><dd>{what}</dd></>}</For></dl></section>
                 <section><h3>Built with</h3><p class="note" style={{ 'margin-top': '3px' }}>Go, SQLite, Solid, Three.js, satellite.js, Vite and the B612 typeface, which Airbus had drawn for cockpit screens. All open source.</p>

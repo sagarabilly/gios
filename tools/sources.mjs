@@ -29,7 +29,24 @@ GIOS only gathers. The work is done by the agencies, universities, volunteers an
 
 This list is written by \`tools/sources.mjs\` from the running program. The same list, with live status, is in the program under System and About.
 
-**The terms matter.** GIOS is built for personal, non-commercial use, and several sources allow only that: Open-Meteo, OpenSky, adsb.fi, CoinGecko, IODA, RainViewer, the Inter-Parliamentary Union and the World Health Organization. If you build something else on this code, read their terms first.
+## Not for commercial use
+
+The MIT licence covers the code of GIOS, not the data. The sources in this table allow their free service only for personal, non-commercial purposes, or reserve their rights. So GIOS as it stands must not be sold, offered as a paid service or used by a business, and neither must a clone, a fork or another program that asks them. For anything commercial, get their permission or a paid plan first, or take them out.
+
+| Source | What it gives to GIOS | Its terms, as read in December 2026 |
+|---|---|---|
+| Open-Meteo | Weather and air quality of every city | [Free service for non-commercial use only](https://open-meteo.com/en/terms). Paid plans include a commercial licence |
+| OpenSky Network | Aircraft around the world | [Non-profit research and education](https://opensky-network.org/about/terms-of-use). A company needs a written licence, whatever the purpose |
+| adsb.fi | Aircraft near a city, the one you follow, alarm codes, military aircraft | [Personal, non-commercial use only](https://github.com/adsbfi/opendata) |
+| CoinGecko | Share tokens and currencies | [Free for personal use](https://www.coingecko.com/en/api/pricing). Paid plans include a commercial licence |
+| Finnhub | US share prices, only with a key of your own | [Personal use, and no passing on of the data](https://finnhub.io/terms-of-service) |
+| RainViewer | Rain radar over cities | [Personal and educational use only](https://www.rainviewer.com/api.html) |
+| IODA, Georgia Tech | Internet disruptions | [All rights reserved](https://github.com/InetIntel/ioda-api). Made for research and education |
+| Inter-Parliamentary Union | Parliaments and elections | [CC BY-NC-SA 4.0, non-commercial](https://www.ipu.org/terms-use) |
+| World Health Organization | Outbreak notices | [CC BY-NC-SA 3.0 IGO, non-commercial](https://www.who.int/about/policies/publishing/copyright) |
+| Newsrooms | Headlines | Personal, non-commercial use at [The Guardian](https://www.theguardian.com/help/terms-of-service), [NPR](https://www.npr.org/about-npr/179876898/terms-of-use), [Al Jazeera](https://www.aljazeera.com/terms-and-conditions/) and others |
+
+This is a help, not legal advice, and it may miss something. Terms change, so read those of every source that you keep. Many others ask to be named, which GIOS does here and in the program.
 
 ## Read on a schedule
 

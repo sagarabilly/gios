@@ -4,14 +4,30 @@ GIOS only gathers. The work is done by the agencies, universities, volunteers an
 
 This list is written by `tools/sources.mjs` from the running program. The same list, with live status, is in the program under System and About.
 
-**The terms matter.** GIOS is built for personal, non-commercial use, and several sources allow only that: Open-Meteo, OpenSky, adsb.fi, CoinGecko, IODA, RainViewer, the Inter-Parliamentary Union and the World Health Organization. If you build something else on this code, read their terms first.
+## Not for commercial use
+
+The MIT licence covers the code of GIOS, not the data. The sources in this table allow their free service only for personal, non-commercial purposes, or reserve their rights. So GIOS as it stands must not be sold, offered as a paid service or used by a business, and neither must a clone, a fork or another program that asks them. For anything commercial, get their permission or a paid plan first, or take them out.
+
+| Source | What it gives to GIOS | Its terms, as read in December 2026 |
+|---|---|---|
+| Open-Meteo | Weather and air quality of every city | [Free service for non-commercial use only](https://open-meteo.com/en/terms). Paid plans include a commercial licence |
+| OpenSky Network | Aircraft around the world | [Non-profit research and education](https://opensky-network.org/about/terms-of-use). A company needs a written licence, whatever the purpose |
+| adsb.fi | Aircraft near a city, the one you follow, alarm codes, military aircraft | [Personal, non-commercial use only](https://github.com/adsbfi/opendata) |
+| CoinGecko | Share tokens and currencies | [Free for personal use](https://www.coingecko.com/en/api/pricing). Paid plans include a commercial licence |
+| Finnhub | US share prices, only with a key of your own | [Personal use, and no passing on of the data](https://finnhub.io/terms-of-service) |
+| RainViewer | Rain radar over cities | [Personal and educational use only](https://www.rainviewer.com/api.html) |
+| IODA, Georgia Tech | Internet disruptions | [All rights reserved](https://github.com/InetIntel/ioda-api). Made for research and education |
+| Inter-Parliamentary Union | Parliaments and elections | [CC BY-NC-SA 4.0, non-commercial](https://www.ipu.org/terms-use) |
+| World Health Organization | Outbreak notices | [CC BY-NC-SA 3.0 IGO, non-commercial](https://www.who.int/about/policies/publishing/copyright) |
+| Newsrooms | Headlines | Personal, non-commercial use at [The Guardian](https://www.theguardian.com/help/terms-of-service), [NPR](https://www.npr.org/about-npr/179876898/terms-of-use), [Al Jazeera](https://www.aljazeera.com/terms-and-conditions/) and others |
+
+This is a help, not legal advice, and it may miss something. Terms change, so read those of every source that you keep. Many others ask to be named, which GIOS does here and in the program.
 
 ## Read on a schedule
 
 | Source | What, and how often | Terms |
 |---|---|---|
 | [adsb.fi](https://adsb.fi/) | Aircraft with an alarm code (every 3 minutes), Military aircraft that show themselves (every 5 minutes) | Personal, non-commercial; credit adsb.fi |
-| [aisstream.io volunteers](https://aisstream.io/) | Ships on most coasts, live (kept open, with a free key of your own) | Free with a key of your own |
 | [Bank for International Settlements](https://data.bis.org/topics/CBPOL) | Central bank interest rates (every 3 days) | Free to use, credit BIS |
 | [Bitso (Mexico)](https://bitso.com/) | Mexican peso, live (every minute) | Public market data |
 | [BMKG Indonesia](https://data.bmkg.go.id/) | BMKG earthquakes (every 2 minutes), Indonesia weather warnings (every 10 minutes) | Open data, credit BMKG |
@@ -30,7 +46,7 @@ This list is written by `tools/sources.mjs` from the running program. The same l
 | [Federal Reserve Bank of New York](https://www.newyorkfed.org/research/policy/gscpi) | Supply chain pressure (every day) | Free to use, credit New York Fed |
 | [Finnhub](https://finnhub.io/) | US share prices (every 2 minutes) | Free for personal use with a key of your own |
 | [Fintraffic (Finland)](https://www.digitraffic.fi/en/marine-traffic/) | Ships in the Baltic, live (every minute), Codes of the world's ports (every 30 days) | CC BY 4.0 |
-| [Fintraffic and Hong Kong Marine Department](https://www.mardep.gov.hk/en/public-services/enquiry-services/arrival-departure/index.html) | Arrivals at ports of Finland and Hong Kong (every 10 minutes) | CC BY 4.0 and DATA.GOV.HK terms |
+| [Fintraffic and Hong Kong Marine Department](https://data.gov.hk/en-data/dataset/hk-md-mardep-vessel-arrivals-and-departures) | Arrivals at ports of Finland and Hong Kong (every 10 minutes) | CC BY 4.0 and DATA.GOV.HK terms |
 | [Frankfurter, central bank rates](https://frankfurter.dev/) | Exchange rates of 200 countries (every 12 hours) | Free to use |
 | [GFZ Potsdam](https://kp.gfz.de/) | Geomagnetic index, past year (once, on the first start) | CC BY 4.0 |
 | [GMO Coin (Japan)](https://coin.z.com/jp/) | Currency market, live (every 20 seconds), Currency history (every 4 hours) | Public market data |
@@ -39,7 +55,7 @@ This list is written by `tools/sources.mjs` from the running program. The same l
 | [Inter-Parliamentary Union](https://data.ipu.org/) | Elections to parliaments (every day) | CC BY-NC-SA 4.0 |
 | [International Monetary Fund](https://www.imf.org/en/Publications/WEO) | Economic forecasts for every country (every 7 days) | Free to use, credit IMF |
 | [IOC of UNESCO / Flanders Marine Institute](https://www.ioc-sealevelmonitoring.org/) | Tide gauges (every 7 days) | Credit VLIZ and IOC; not quality checked |
-| [IODA, Georgia Tech](https://ioda.inetintel.cc.gatech.edu/) | Internet outages (every 15 minutes), Internet outages, past month (once, on the first start) | Research and personal use |
+| [IODA, Georgia Tech](https://ioda.inetintel.cc.gatech.edu/) | Internet outages (every 15 minutes), Internet outages, past month (once, on the first start) | All rights reserved by Georgia Tech, made for research |
 | [Japan Meteorological Agency](https://www.jma.go.jp/) | JMA earthquakes (every 2 minutes) | Government of Japan standard terms |
 | [Kraken](https://www.kraken.com/) | Share tokens and coins, live (kept open) | Public market data |
 | [Kraken Futures](https://www.kraken.com/) | Gold, silver, oil and gas (every minute) | Public market data |

@@ -107,7 +107,7 @@ func TestListen(t *testing.T) {
 		t.Fatalf("second launch: got %v %q %v %v, want the running copy at %q", again, same, there, err, url)
 	}
 	// Without a window there is nobody to ask, whichever version it is.
-	for older, answer := range map[string]string{"1": `{"app":"gios"}`, "1.9.0": `{"app":"gios","version":"1.9.0"}`, api.Version: says.Load().(string)} {
+	for older, answer := range map[string]string{"1": `{"app":"gios"}`, "0.9.0": `{"app":"gios","version":"0.9.0"}`, api.Version: says.Load().(string)} {
 		says.Store(answer)
 		if err := run(port, t.TempDir(), t.TempDir(), true); err == nil || !strings.HasPrefix(err.Error(), "GIOS "+older+" is already running at "+url) {
 			t.Errorf("version %s is open: got %v", older, err)
